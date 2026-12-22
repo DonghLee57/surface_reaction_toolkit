@@ -41,3 +41,11 @@
   noise; and the lattice of adsorption sites on a surface, whose pair
   classes are orbits of pairs and whose supercell permutations reduce
   adsorbate arrangements to orbits with their multiplicities.
+- `srxnkit.graphs`: one table per question asked of an element (metal or
+  not, closed-shell and surface valences, Pauling electronegativity, van der
+  Waals radius); the one bond rule (covalent radii times a scale, to the
+  nearest periodic image) giving the bonded pairs of a structure or of a
+  molecule inside one as plain data, bond-graph isomorphisms by refined
+  colors, and the atom permutations of a slab's layer operations; and the
+  relabeling of one structure's atoms onto another's by the least motion
+  that keeps every bond, fragments moving as one through a periodic cell.
