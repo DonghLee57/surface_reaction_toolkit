@@ -1,3 +1,21 @@
 """Bond graphs of structures, the element tables they assume, and relabeling
 one structure's atoms onto another's without breaking a bond.
+
+    elements  one table per question asked of an element: is it a metal,
+              its closed-shell and surface valences, its electronegativity,
+              its van der Waals radius
+    bonds     the bond rule -- covalent radii times a scale, nearest periodic
+              image -- and bonded pairs of a structure or of a molecule
+              inside one, as plain data; bond-graph isomorphisms
+    relabeling  one structure's atoms renumbered onto another's by the least
+              motion that keeps every bond
+
+Nothing here computes an energy: these graphs are the input of the reaction
+networks, the adsorption geometry and the band starts built on top.
 """
+
+from __future__ import annotations
+
+from . import bonds, elements, relabeling
+
+__all__ = ["bonds", "elements", "relabeling"]
