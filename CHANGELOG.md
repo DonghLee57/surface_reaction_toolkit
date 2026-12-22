@@ -32,3 +32,12 @@
   versions of every loaded package, the ASE calculator and only the
   arguments a run read; `evidence.files`: JSON records written atomically
   that keep their previous revisions.
+- `srxnkit.symmetry`: a symmetry operation as data (Cartesian rotation,
+  translation and the atom permutation it induces), orbits and stabilizers;
+  the space group of a crystal and the layer group of a slab from spglib,
+  split into the operations that keep the surface and those that exchange
+  its faces, with the point group and primitive lattice; the rotational
+  symmetry number of a molecule from its coordinates, robust to relaxation
+  noise; and the lattice of adsorption sites on a surface, whose pair
+  classes are orbits of pairs and whose supercell permutations reduce
+  adsorbate arrangements to orbits with their multiplicities.
