@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+build/
+dist/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.venv/
+venv/
+# calculation output
+runs/
+*.log
+# maintainer's local planning, not published
+docs/PLAN.md
+docs/MIGRATION.md
+CLAUDE.local.md

@@ -1,0 +1,33 @@
+name: Bug report
+description: A result that is wrong, a crash, or behavior that contradicts the documentation
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you ran, what you expected, and what you got instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Smallest example that shows it
+      description: A short script, and the structure (extxyz or a few lines of ASE) if one is needed. Please use a cheap calculator (EMT, a toy potential) when it reproduces the problem.
+      render: python
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Output and verdicts
+      description: The traceback, or the result with the verdicts it carried.
+      render: text
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: srxnkit, Python, numpy, ase, and the calculator (model and version)
+      placeholder: "srxnkit 0.0.1.dev0, Python 3.12, numpy 2.1, ase 3.24, EMT"
+    validations:
+      required: true
