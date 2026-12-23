@@ -199,7 +199,8 @@ class SearchOutcome:
 
 
 def restarted_search(search: Callable, x0, mode0=None, *, max_restarts: int = 5,
-                     least_gain: float = 0.1) -> SearchOutcome:
+                     least_gain: float = 0.1,
+                     worth_restarting: Callable | None = None) -> SearchOutcome:
     """``search(x, mode)``, started again from its last point until it
     converges.
 
@@ -207,13 +208,16 @@ def restarted_search(search: Callable, x0, mode0=None, *, max_restarts: int = 5,
     ``fmax``, and begins afresh at each call: a new Hessian, the full trust
     radius.  Give it a few tens of steps, not hundreds: a stalled search
     gains nothing from more.  After two restarts in a row that lower the
-    force by less than ``least_gain`` of it, the search is given up.
+    force by less than ``least_gain`` of it, the search is given up; so is one
+    whose result ``worth_restarting(result)`` turns down (one that ran away
+    rather than stalled).
     """
     x, mode, forces, idle = x0, mode0, [], 0
     for restart in range(max_restarts + 1):
         result = search(x, mode)
         forces.append(float(result.fmax))
-        if result.converged:
+        if result.converged or (worth_restarting is not None
+                                and not worth_restarting(result)):
             break
         if len(forces) > 1:
             idle = idle + 1 if forces[-1] > (1 - least_gain) * min(forces[:-1]) else 0
