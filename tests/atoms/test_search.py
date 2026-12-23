@@ -78,9 +78,18 @@ def test_a_symmetric_start_is_relaxed_off_its_saddle():
     assert out["escaped_saddles"] >= 1
     assert out["cycles"][0]["lowest_curvature_eV_A2"] < 0.0
     assert out["verification"]["order"] == 0 and out["trusted"]
-    # it fell into the same hollow as a relaxation started there
+    # it fell into a hollow equivalent to one a relaxation started there
+    # reaches: the adatoms differ by a lattice vector of the 2x2 surface
     hollow = relax_to_minimum(_slab(), EMT(), verify=False, tag="hollow")
-    assert out["energy_eV"] == pytest.approx(hollow["energy_eV"], abs=1e-4)
+    spacing = out["atoms"].get_cell()[0, 0] / 2.0
+    lateral = (out["atoms"].positions[-1] - hollow["atoms"].positions[-1])[:2]
+    assert np.abs(lateral - np.round(lateral / spacing) * spacing).max() < 0.05
+    # and the same energy, to what two relaxations stopped at fmax can agree:
+    # up to fmax^2 / 2k for each of the five active atoms, with the lateral
+    # mode of the adatom as soft as k ~ 0.75 eV/A^2 (a 4 meV mode)
+    fmax, soft_k = 0.01, 0.75
+    bound = 5 * fmax**2 / (2 * soft_k)
+    assert out["energy_eV"] == pytest.approx(hollow["energy_eV"], abs=2 * bound)
 
 
 def test_the_band_finds_the_known_hop_barrier(hop):
