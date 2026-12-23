@@ -1,0 +1,50 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "srxnkit"
+dynamic = ["version"]
+description = "Reaction analysis on a potential energy surface, driven by bond graphs: networks to structures, graph-started bands, paths and saddles with their evidence"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "LGPL-2.1-or-later"
+license-files = ["LICENSE"]
+authors = [{name = "Dongheon Lee"}]
+keywords = ["reaction-network", "nudged-elastic-band", "transition-state",
+            "saddle-point", "surface-chemistry", "atomic-layer-deposition"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering :: Chemistry",
+    "Topic :: Scientific/Engineering :: Physics",
+]
+dependencies = ["numpy>=1.24", "scipy>=1.10", "ase>=3.23", "spglib>=2.1",
+                "networkx>=3"]
+
+[project.optional-dependencies]
+draw = ["rdkit>=2023.9"]
+plot = ["matplotlib>=3.7"]
+# ruff is pinned: its default rule set changes between versions
+dev = ["pytest>=7", "pytest-xdist>=3", "ruff==0.16.4"]
+
+[tool.setuptools.dynamic]
+version = {attr = "srxnkit.__version__"}
+
+[tool.setuptools.packages.find]
+include = ["srxnkit*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+filterwarnings = ["error::RuntimeWarning"]
+
+[tool.ruff]
+target-version = "py310"
+line-length = 88
+
+[tool.ruff.lint]
+extend-ignore = [
+    "C408",     # dict(key=value) is the style for records
+    "B008",     # a frozen settings dataclass is a safe default argument
+    "RUF009",   # the same, as a dataclass field default
+    "RUF046",   # int(round(x)) keeps counts and indices integers
+]

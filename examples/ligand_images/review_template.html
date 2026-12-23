@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Ligand images: side by side</title>
+<style>
+:root{color-scheme:light dark;--bg:#f7f8f9;--panel:#fff;--ink:#1c2227;--soft:#5d6870;--line:#d6dbdf;--bad:#b3261e;--good:#19704a}
+@media(prefers-color-scheme:dark){:root{--bg:#14181b;--panel:#1c2226;--ink:#e6eaed;--soft:#9ba7af;--line:#343d43;--bad:#ff8a80;--good:#6fd3a3}}
+*{box-sizing:border-box}body{margin:0;padding:20px;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,sans-serif}
+main{max-width:1100px;margin:auto}h1{font-size:20px;margin:0 0 12px}select,button{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:5px 9px;max-width:100%}
+.row{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:10px 0}.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px;min-width:0}canvas{width:100%;height:380px;display:block;touch-action:none;cursor:grab}
+input[type=range]{flex:1;min-width:160px}.verdict{margin:6px 0 0;min-height:44px}.bad{color:var(--bad)}.good{color:var(--good)}#q{color:var(--soft)}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;margin-top:16px;font-variant-numeric:tabular-nums}th,td{text-align:right;padding:5px 9px;border-bottom:1px solid var(--line);white-space:nowrap}th:first-child,td:first-child,th:nth-child(2),td:nth-child(2){text-align:left}th{color:var(--soft);font-weight:500}
+</style></head><body><main>
+<h1>Images between two structures, side by side</h1>
+<div class="row"><select id="case" aria-label="Case"></select><span id="q"></span></div>
+<div class="two" id="panels"></div>
+<div class="row"><button id="play">Play</button><input id="t" type="range" min="0" max="1" step="0.005" value="0.5" aria-label="Position along the path"><span id="tv"></span></div>
+<p>Drag to turn both. Between images atoms move in straight lines. An atom inside the metal is ringed.</p>
+<div class="scroll"><table id="table"></table></div>
+</main><script>
+const DATA=/*DATA*/[];
+const COLOR={H:"#e8e8e8",C:"#6d757b",N:"#3f6fd8",O:"#d8463c",Si:"#d9b36c"},SIZE={H:.31,C:.55,N:.55,O:.55,Si:.8},RC={H:.31,C:.76,N:.71,O:.66,Si:1.11,Ti:1.6,Mo:1.54,Zr:1.75,Co:1.5,Al:1.21};
+const NON=new Set(Object.keys(COLOR)),$=i=>document.getElementById(i),el=(t,p,x)=>{const e=document.createElement(t);if(x!=null)e.textContent=x;p&&p.append(e);return e};
+let rot=[[1,0,0],[0,0,1],[0,-1,0]],timer=null;const mul=(a,b)=>a.map(r=>b[0].map((_,j)=>r.reduce((s,v,k)=>s+v*b[k][j],0)));
+const sides=[["by fragment","straight"],["by path","ligands"]].map(want=>{const d=el("div",$("panels"));d.className="panel";const s=el("select",d);s.setAttribute("aria-label","Numbering and images");const c=el("canvas",d),v=el("p",d);v.className="verdict";s.onchange=draw;
+ c.onpointerdown=e=>{c.setPointerCapture(e.pointerId);let x=e.clientX,y=e.clientY;c.onpointermove=m=>{const a=(m.clientX-x)*.01,b=(m.clientY-y)*.01;x=m.clientX;y=m.clientY;rot=mul([[1,0,0],[0,Math.cos(b),-Math.sin(b)],[0,Math.sin(b),Math.cos(b)]],mul([[Math.cos(a),0,Math.sin(a)],[0,1,0],[-Math.sin(a),0,Math.cos(a)]],rot));draw()}};c.onpointerup=c.onpointercancel=()=>c.onpointermove=null;return{s,c,v,want}});
+DATA.forEach((c,i)=>{const o=el("option",$("case"),c.name);o.value=i});
+const num=(v,n=2)=>v==null?"–":v.toFixed(n);
+function load(){const c=DATA[$("case").value];$("q").textContent=c.question;for(const p of sides){p.s.replaceChildren();c.results.forEach((r,i)=>{const o=el("option",p.s,"numbered "+r.numbering+", "+r.images);o.value=i});let k=c.results.findIndex(r=>r.numbering==p.want[0]&&r.images==p.want[1]);if(k<0)k=c.results.findIndex(r=>r.images==p.want[1]);p.s.value=k}
+ const t=$("table");t.replaceChildren();const h=el("tr",el("thead",t));["Numbering","Images","Sound","Bonds torn","Nearest to metal","Contact","Longest bond","Shortest bond","Path (Å)","Peak (eV)","After band (eV)"].forEach(x=>el("th",h,x));const b=el("tbody",t);
+ for(const r of c.results){const w=el("tr",b);el("td",w,r.numbering);el("td",w,r.images);const s=el("td",w,r.sound?"yes":"no");s.className=r.sound?"good":"bad";[String(r.torn),num(r.through_metal),num(r.contact),num(r.stretch),num(r.squeeze),num(r.length,1),num(r.peak_eV),num(r.band_eV)].forEach(x=>el("td",w,x))}draw()}
+function draw(){const c=DATA[$("case").value],t=+$("t").value;$("tv").textContent=Math.round(t*100)+"%";for(const p of sides){const r=c.results[p.s.value],g=p.c.getContext("2d"),d=devicePixelRatio||1,W=p.c.clientWidth,H=p.c.clientHeight;p.c.width=W*d;p.c.height=H*d;g.scale(d,d);
+ p.v.className="verdict "+(r.sound?"good":"bad");p.v.textContent=r.sound?"Sound: no atom meets another.":(r.x?[r.torn&&r.torn+" bonds torn by the numbering",r.through_metal<=.85&&"an atom passes through the metal ("+num(r.through_metal)+" of a bond)",r.contact<=.6&&"atoms pass through each other ("+num(r.contact)+")",r.stretch>=1.25&&"a bond is stretched to "+num(r.stretch)+" times",r.squeeze<=.75&&"a bond is crushed to "+num(r.squeeze)].filter(Boolean).join("; "):"No images: coordinates are not numbers.");
+ if(!r.x)continue;const f=t*(r.x.length-1),k=Math.min(Math.floor(f),r.x.length-2),u=f-k,P=r.x[k].map((a,i)=>a.map((v,j)=>v*(1-u)+r.x[k+1][i][j]*u));
+ const all=r.x[0].concat(r.x[r.x.length-1]),m=[0,1,2].map(j=>all.reduce((s,a)=>s+a[j],0)/all.length),R=Math.max(...all.map(a=>Math.hypot(a[0]-m[0],a[1]-m[1],a[2]-m[2])))+1,z=Math.min(W,H)/2/R;
+ const Q=P.map(a=>{const q=rot.map(w=>w.reduce((s,v,j)=>s+v*(a[j]-m[j]),0));return[W/2+q[0]*z,H/2-q[1]*z,q[2]]}),S=c.symbols,L=[];
+ for(let i=0;i<S.length;i++)for(let j=i+1;j<S.length;j++){const l=Math.hypot(P[i][0]-P[j][0],P[i][1]-P[j][1],P[i][2]-P[j][2]);if(l<1.2*((RC[S[i]]||1.5)+(RC[S[j]]||1.5)))L.push({z:(Q[i][2]+Q[j][2])/2-.3,b:[i,j]})}
+ S.forEach((s,i)=>L.push({z:Q[i][2],a:i}));L.sort((a,b)=>a.z-b.z);const M=S.map((s,i)=>NON.has(s)?-1:i).filter(i=>i>=0);
+ for(const o of L){if(o.b){const[i,j]=o.b;g.strokeStyle="#8b959c";g.lineWidth=.13*z;g.beginPath();g.moveTo(Q[i][0],Q[i][1]);g.lineTo(Q[j][0],Q[j][1]);g.stroke()}else{const s=S[o.a],q=Q[o.a],e=(SIZE[s]||1.1)*z*.6;g.beginPath();g.arc(q[0],q[1],e,0,7);g.fillStyle=COLOR[s]||"#3aa58f";g.fill();g.strokeStyle="#00000066";g.lineWidth=1;g.stroke();
+  if(NON.has(s)&&M.some(n=>Math.hypot(...P[n].map((v,x)=>v-P[o.a][x]))<.7*(RC[s]+(RC[S[n]]||1.5)))){g.beginPath();g.arc(q[0],q[1],e+4,0,7);g.strokeStyle="#e0218a";g.lineWidth=3;g.stroke()}}}}}
+$("case").onchange=load;$("t").oninput=draw;onresize=draw;$("play").onclick=()=>{if(timer){clearInterval(timer);timer=null;$("play").textContent="Play";return}$("play").textContent="Pause";let s=1;timer=setInterval(()=>{let v=+$("t").value+s*.01;if(v>=1||v<=0)s=-s;$("t").value=Math.min(1,Math.max(0,v));draw()},40)};
+load();
+</script></body></html>

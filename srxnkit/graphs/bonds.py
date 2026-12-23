@@ -1,0 +1,274 @@
+"""Bond graphs of structures: who is bonded to whom, as plain data.
+
+Two atoms are bonded when they are closer than ``scale`` times the sum of
+their covalent radii, measured to the nearest periodic image.  This module is
+the one place that rule lives: :data:`BOND_SCALE`, the radii
+(:func:`covalent_radius`, :func:`radii_of`), the bond length a new bond is
+built at (:func:`covalent_distance`), and the bonded pairs of a structure
+(:func:`bond_pairs`) or of a molecule inside one (:func:`molecule_bonds`),
+and whether two bond graphs are one molecule with atoms exchanged
+(:func:`bond_graph_mapping`).
+Everything that judges or builds a bond -- dangling bonds, reactive groups,
+placement, coverage, exchanges, reaction networks -- takes them from here.
+The result is data -- symbols and sorted index pairs -- so that the
+reaction-network enumeration of :mod:`srxnkit.networks`
+consumes it without importing this module, the same way it takes symmetry
+operations as permutations from :mod:`srxnkit.symmetry`.
+
+The nearest image gives one bond per pair: in a cell shorter than twice a bond
+length along a periodic axis, an atom bonded to two images of another gets
+one edge, which a graph of the cell cannot represent anyway.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+
+from ..numerics import minimum_image
+
+__all__ = [
+    "BOND_SCALE",
+    "bond_graph_isomorphisms",
+    "bond_graph_mapping",
+    "bond_pairs",
+    "covalent_distance",
+    "covalent_radius",
+    "graph_data",
+    "layer_permutations",
+    "molecule_bonds",
+    "radii_of",
+]
+
+#: two atoms closer than this times the sum of their covalent radii are bonded
+BOND_SCALE = 1.2
+
+
+def covalent_radius(symbol: str, radii: dict | None = None) -> float:
+    """The covalent radius of ``symbol`` in A; ``radii`` overrides by element."""
+    if radii and symbol in radii:
+        return float(radii[symbol])
+    from ase.data import atomic_numbers, covalent_radii
+    return float(covalent_radii[atomic_numbers[symbol]])
+
+
+def radii_of(symbols, radii: dict | None = None) -> np.ndarray:
+    """Covalent radii of ``symbols`` (element symbols or atomic numbers)."""
+    from ase.data import chemical_symbols
+    return np.array([covalent_radius(s if isinstance(s, str) else chemical_symbols[int(s)],
+                                     radii) for s in symbols], float)
+
+
+def covalent_distance(a: str, b: str, radii: dict | None = None) -> float:
+    """The length a new bond between elements ``a`` and ``b`` is built at: the
+    sum of their covalent radii, A."""
+    return covalent_radius(a, radii) + covalent_radius(b, radii)
+
+
+def bond_pairs(positions, symbols, cell=None, pbc=(False, False, False), *,
+               scale: float = BOND_SCALE, radii: dict | None = None) -> list:
+    """Sorted ``(i, j)``, ``i < j``, of the bonded pairs.
+
+    ``radii`` overrides covalent radii by element, in A (a bond rule for an
+    element whose tabulated radius does not fit the chemistry at hand).
+    """
+    x = np.asarray(positions, float)
+    symbols = list(symbols)
+    if len(symbols) != len(x):
+        raise ValueError("one symbol per position")
+    r = radii_of(symbols, radii)
+    d = x[:, None, :] - x[None, :, :]
+    pbc = np.asarray(pbc, bool)
+    if pbc.any():
+        if cell is None:
+            raise ValueError("a periodic structure needs its cell")
+        # the shortest image, not the rounded one (they differ in a skewed cell)
+        dist = np.linalg.norm(minimum_image(d, cell, pbc), axis=2)
+    else:
+        dist = np.linalg.norm(d, axis=2)
+    bonded = dist < scale * (r[:, None] + r[None, :])
+    i, j = np.nonzero(np.triu(bonded, k=1))
+    return sorted(zip(i.tolist(), j.tolist()))
+
+
+def _periodic_axes(atoms) -> np.ndarray:
+    """The axes along which ``atoms`` is periodic and has a cell vector: a
+    gas molecule centered in a box of zero cell is not periodic, whatever its
+    ``pbc`` says."""
+    cell = np.asarray(atoms.get_cell(), float)
+    return np.asarray(atoms.get_pbc(), bool) & (np.linalg.norm(cell, axis=1) > 1e-9)
+
+
+def molecule_bonds(atoms, indices=None, *, scale: float = BOND_SCALE,
+                   radii: dict | None = None) -> set:
+    """The bonded pairs among ``indices`` of ``atoms`` (all atoms when not
+    given), numbered by position in ``indices``, nearest periodic image along
+    the axes where ``atoms`` is periodic.
+
+    A molecule on a slab may lie across the cell boundary, its atoms on both
+    sides; measured without the periodic images it would read as broken.
+    """
+    index = list(range(len(atoms))) if indices is None else [int(i) for i in indices]
+    symbols = atoms.get_chemical_symbols()
+    x = np.asarray(atoms.get_positions(), float)[index]
+    pbc = _periodic_axes(atoms)
+    return set(bond_pairs(x, [symbols[i] for i in index], atoms.get_cell(), pbc,
+                          scale=scale, radii=radii))
+
+
+def _neighbor_lists(n: int, bonds) -> list:
+    neighbors = [set() for _ in range(n)]
+    for i, j in bonds:
+        neighbors[int(i)].add(int(j))
+        neighbors[int(j)].add(int(i))
+    return neighbors
+
+
+def _refined_colors(start_a, neighbors_a, start_b, neighbors_b):
+    """Color refinement (one-dimensional Weisfeiler-Lehman) of both graphs at
+    once, so a color means the same in each: an atom's starting color (its
+    element, or itself for an atom that keeps its label), then its color and
+    the multiset of its neighbors' colors, until no class splits."""
+    palette: dict = {}
+
+    def recolor(keys):
+        return [palette.setdefault(k, len(palette)) for k in keys]
+
+    a, b = recolor(list(start_a)), recolor(list(start_b))
+    classes = len(set(a) | set(b))
+    while True:
+        palette = {}
+        a = recolor([(a[i], tuple(sorted(a[j] for j in neighbors_a[i])))
+                     for i in range(len(a))])
+        b = recolor([(b[i], tuple(sorted(b[j] for j in neighbors_b[i])))
+                     for i in range(len(b))])
+        count = len(set(a) | set(b))
+        if count == classes:
+            return a, b
+        classes = count
+
+
+def bond_graph_isomorphisms(symbols, bonds, other_symbols, other_bonds, *,
+                            fixed=()):
+    """Every map ``m`` that carries the first bond graph onto the second
+    (atom ``i`` plays atom ``m[i]``: same element, every bond and every
+    non-bond kept), as a generator, each atom tried on itself first.
+
+    For one graph given twice these are its automorphisms: the label
+    exchanges that leave the molecule the same molecule -- the hydrogens of a
+    methyl among themselves, two equivalent ligands as wholes.  Nothing else
+    can be exchanged without breaking a bond, which is what makes them the
+    admissible relabelings of a band's endpoint.  Their number is the product
+    of the factorials of the equivalent sets, so a caller stops the generator
+    when it has seen enough.  ``fixed`` atoms map onto themselves.
+
+    Exact: color refinement narrows each atom's candidates, and a search over
+    them keeps only maps that preserve every bond and every non-bond.
+    """
+    symbols, other_symbols = list(symbols), list(other_symbols)
+    n = len(symbols)
+    if n != len(other_symbols) or sorted(symbols) != sorted(other_symbols):
+        return
+    first = {tuple(sorted((int(i), int(j)))) for i, j in bonds}
+    second = {tuple(sorted((int(i), int(j)))) for i, j in other_bonds}
+    if len(first) != len(second):
+        return
+    fixed = {int(i) for i in fixed}
+    if any(not 0 <= i < n or symbols[i] != other_symbols[i] for i in fixed):
+        return
+    na, nb = _neighbor_lists(n, first), _neighbor_lists(n, second)
+    ca, cb = _refined_colors(
+        [("fixed", i) if i in fixed else s for i, s in enumerate(symbols)], na,
+        [("fixed", i) if i in fixed else s for i, s in enumerate(other_symbols)], nb)
+    if sorted(ca) != sorted(cb):
+        return
+    by_color: dict = {}
+    for j, c in enumerate(cb):
+        by_color.setdefault(c, []).append(j)
+    # most constrained atoms first, then grow along bonds so that each new
+    # atom has mapped neighbors to check against
+    order, seen = [], set()
+    for start in sorted(range(n), key=lambda i: (len(by_color[ca[i]]), i)):
+        if start in seen:
+            continue
+        queue = [start]
+        seen.add(start)
+        while queue:
+            i = queue.pop(0)
+            order.append(i)
+            for j in sorted(na[i], key=lambda k: (len(by_color[ca[k]]), k)):
+                if j not in seen:
+                    seen.add(j)
+                    queue.append(j)
+    mapping = [-1] * n
+    used = [False] * n
+
+    def fits(i, j):
+        return all(mapping[k] < 0 or (k in na[i]) == (mapping[k] in nb[j])
+                   for k in range(n))
+
+    def place(depth):
+        if depth == n:
+            yield list(mapping)
+            return
+        i = order[depth]
+        # the atom itself first: unexchanged atoms stay unexchanged
+        for j in sorted(by_color[ca[i]], key=lambda j: j != i):
+            if not used[j] and fits(i, j):
+                mapping[i], used[j] = j, True
+                yield from place(depth + 1)
+                mapping[i], used[j] = -1, False
+
+    yield from place(0)
+
+
+def bond_graph_mapping(symbols, bonds, other_symbols, other_bonds, *,
+                       fixed=()) -> list | None:
+    """The atoms of the second bond graph that play the parts of the first's:
+    ``m`` with atom ``i`` bonded as atom ``m[i]`` of the other and of the same
+    element, or ``None`` when the graphs are not the same molecule(s).
+
+    Labels are atom indices, and a structure keeps them through a reaction:
+    the product an equivalent hydrogen makes, or an alkyl group that has moved
+    to the other oxygen of an ester, has the bonds of a known state with atoms
+    exchanged. Comparing bonded pairs as labeled sets calls those states
+    something else; this mapping names them. The identity is returned whenever
+    it is one, and otherwise each atom is tried on itself first, so ``m[i] !=
+    i`` lists the atoms exchanged (a symmetric group can come out exchanged
+    within itself as well).
+
+    ``fixed`` atoms keep their labels: each maps onto itself. A slab's frozen
+    layers are such atoms; with them pinned, an adsorbate on an equivalent
+    site of the surface is not the same state, since the surface would have
+    to be relabeled to make it one.
+
+    The first of :func:`bond_graph_isomorphisms`, which lists them all.
+    """
+    first = {tuple(sorted((int(i), int(j)))) for i, j in bonds}
+    second = {tuple(sorted((int(i), int(j)))) for i, j in other_bonds}
+    if first == second and list(symbols) == list(other_symbols):
+        return list(range(len(list(symbols))))
+    return next(bond_graph_isomorphisms(symbols, bonds, other_symbols, other_bonds,
+                                        fixed=fixed), None)
+
+
+def graph_data(atoms, *, scale: float = BOND_SCALE, radii: dict | None = None,
+               offset: int = 0) -> dict:
+    """``{"symbols": {id: symbol}, "bonds": [(id, id), ...]}`` of an ASE
+    ``Atoms``, the atom ids shifted by ``offset`` -- what
+    :class:`srxnkit.networks` state is built
+    from."""
+    symbols = atoms.get_chemical_symbols()
+    pairs = bond_pairs(atoms.get_positions(), symbols, atoms.get_cell(),
+                       atoms.get_pbc(), scale=scale, radii=radii)
+    return {"symbols": {offset + k: s for k, s in enumerate(symbols)},
+            "bonds": [(offset + i, offset + j) for i, j in pairs]}
+
+
+def layer_permutations(atoms, tol_A: float = 0.05) -> list:
+    """The atom permutations of the slab's layer operations
+    (:func:`srxnkit.symmetry.layer_operations`), identity first: all the network
+    enumeration needs to tell symmetry-equivalent states from distinct ones."""
+    from ..symmetry import from_atoms, layer_operations
+    x, cell, numbers = from_atoms(atoms)
+    return [np.asarray(op.permutation, int)
+            for op in layer_operations(x, cell, numbers, tol_A=tol_A)]

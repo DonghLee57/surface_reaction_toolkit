@@ -1,0 +1,81 @@
+"""The template-free family on a surface: a molecule reacting on arrival, the
+framework kept unless opened, contacts, and reach."""
+
+from dataclasses import dataclass
+from types import SimpleNamespace
+
+from srxnkit.networks import BondChange
+
+SILANOL = {0: "Si", 1: "O", 2: "H", 3: "Si", 4: "O", 5: "H", 6: "O"}
+BONDS = {(0, 1), (1, 2), (3, 4), (4, 5), (0, 6), (3, 6)}     # HO-Si-O-Si-OH
+FRAMEWORK = frozenset({0, 1, 3, 4, 6})
+CHLOROSILANE = SimpleNamespace(
+    symbols=dict(enumerate(("Si", "Cl", "H", "H", "H"))),
+    bonds=((0, 1), (0, 2), (0, 3), (0, 4)), formula="ClH3Si")
+
+
+@dataclass
+class State:
+    symbols: dict
+    bonds: set
+    contacts: frozenset = frozenset()
+    gas: tuple = ()
+
+    @property
+    def next_id(self):
+        return max(self.symbols) + 1
+
+    def edit(self, *, add_atoms, form, break_, untouch, gas):
+        return State({**self.symbols, **add_atoms}, (self.bonds - set(break_)) | set(form),
+                     self.contacts - set(untouch), tuple((gas or {}).items()))
+
+
+def _context(near=lambda i, j: True, reactive=(1, 2, 4, 5)):
+    return SimpleNamespace(
+        framework=FRAMEWORK, may_react=lambda i: i > 6 or i in reactive,
+        may_break=lambda i, j: not {i, j} <= FRAMEWORK,
+        distances=lambda state, i, limit: {j: 1 for j in state.symbols if near(i, j)})
+
+
+def test_a_ligand_is_exchanged_on_arrival():
+    moves = list(BondChange(molecules=(CHLOROSILANE,)).moves(
+        State(SILANOL, BONDS), _context()))
+    exchange = [new for label, new in moves
+                if label == "b2f2: Cl-Si + H-O -> Cl-H + O-Si [ClH3Si(g)]"]
+    assert len(exchange) == 2                                   # either silanol
+    for new in exchange:
+        assert new.gas == (("ClH3Si", -1),)
+        assert {b for b in BONDS if FRAMEWORK.issuperset(b)} <= new.bonds
+        assert len(new.bonds) == len(BONDS) + len(CHLOROSILANE.bonds)
+    dosed = State(SILANOL, BONDS, gas=(("ClH3Si", -1),))
+    assert not [m for m in BondChange(molecules=(CHLOROSILANE,)).moves(dosed, _context())
+                if "(g)" in m[0]]
+
+
+def test_a_framework_bond_breaks_only_when_opened():
+    everything = _context(reactive=range(7))
+    water = SimpleNamespace(symbols={0: "O", 1: "H", 2: "H"},
+                            bonds=((0, 1), (0, 2)), formula="H2O")
+    kept = BondChange(molecules=(water,)).moves(State(SILANOL, BONDS), everything)
+    assert all({b for b in BONDS if FRAMEWORK.issuperset(b)} <= new.bonds
+               for _, new in kept)
+    opened = BondChange(molecules=(water,), framework_bonds=frozenset({(0, 6)}))
+    hydrolysis = [new for label, new in opened.moves(State(SILANOL, BONDS), everything)
+                  if (0, 6) not in new.bonds and (0, 7) in new.bonds]
+    assert hydrolysis                             # Si-O-Si + H2O -> 2 Si-OH
+
+
+def test_trading_like_atoms_does_not_undo_a_contact():
+    symbols = {**SILANOL, 7: "Cl", 8: "H"}
+    held = State(symbols, BONDS | {(7, 8)}, frozenset({(2, 7)}))
+    for label, _ in BondChange().moves(held, _context()):
+        broken, formed = label.split(": ")[1].split(" -> ")
+        assert broken != formed
+
+
+def test_surface_atoms_of_one_step_are_within_reach():
+    apart = _context(near=lambda i, j: (i < 3) == (j < 3))
+    for _, new in BondChange(molecules=(CHLOROSILANE,)).moves(
+            State(SILANOL, BONDS), apart):
+        bonded = {i for b in new.bonds ^ BONDS for i in b if i < 7}
+        assert bonded <= {1, 2} or bonded <= {4, 5}
