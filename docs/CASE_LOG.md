@@ -1,0 +1,174 @@
+# Case log: what failed, why, and what was changed
+
+One section per system.  Every failure gets a number that is never reused, so
+that code comments, tests and later cases can point to it.
+
+How to add an entry:
+
+- **Symptom**: what was seen, with the number that showed it.
+- **Cause**: *found* (shown by a check) or *suspected* (say what would show it).
+- **Change**: parameter `old -> new`, or the algorithm; and where.
+- **Kept by**: the test or check that fails if it comes back, or "none".
+- Values from a method that failed are marked *not a result* and never quoted
+  as a barrier.
+
+Status: `fixed`, `worked around` (not in the library), `open`.
+
+## Rules learned so far
+
+| Rule | From |
+|---|---|
+| A band's highest image is a barrier only if the breaking and the forming bond change gradually across it. Print both lengths for every image. | F09 |
+| Do not start a saddle search from the top of a coarse band: resolve the jump first. | F08, F09 |
+| A saddle counts when it has one negative curvature *and* its two descents reach the intended graphs. | F08 |
+| Check bond lengths and handedness, not only the bond graph. | F04 |
+| Before calling a bond broken, look at its length: a 1-3 pair can sit on the bond threshold. | F06 |
+| Compare barriers of competing steps from one reference: the lowest reactant found, with the same potential. | F16 |
+| When eigenvector following stalls with a flat energy, restart it with a fresh Hessian and the full trust radius. | F13 |
+| A descent that ends at neither graph is relaxed further before it is called an intermediate. | F14 |
+| A small potential may find the saddle; the barrier needs the saddle converged with the potential that is quoted. | F15 |
+| On a metal, count an adsorbate's hold on the surface as one bond; choose its site afterwards. | F20 |
+| Refine a band at its top. A bond that jumps elsewhere is an atom settling into its site. | F22 |
+
+## C01. DIPAS on hydroxylated SiO2
+
+Diisopropylaminosilane (25 atoms) on one isolated silanol of a 336-atom slab,
+20.3 x 20.3 A.  Two steps compared: amine release
+(`H-O + N-Si -> O-Si + H-N`) and H2 release (`H-O + H-Si -> O-Si + H-H`).
+
+### Settings
+
+| Item | Value |
+|---|---|
+| Potential | SevenNet nano 6.0 for searches; SevenNet omni (`mpa`) for the barriers |
+| Free atoms | molecule, silanol H, slab atoms within 5 A of the reacting O (40 in all) |
+| Ends | L-BFGS, step 0.1 A, fmax 0.04 eV/A |
+| First band | 5 images, IDPP, k = 1 eV/A^2, climbing after 35 steps, up to 95 steps |
+| Fine band | 5 images between the two images the H jumps across, k = 2 eV/A^2 |
+| Saddle | eigenvector following from the full finite-difference Hessian, trust radius 0.06 A, fmax 0.03 eV/A |
+
+### Failures
+
+| No. | Where | Symptom | Cause | Change | Kept by | Status |
+|---|---|---|---|---|---|---|
+| F01 | step enumeration | AlH3 + H2O: 22 steps found, 25 by exhaustive search | found: an O already bonded to a metal through a lone pair was refused a further covalent bond | valence counts bonds to non-metals and to metals separately | `test_every_step_of_an_exhaustive_search_is_found` | fixed |
+| F02 | step enumeration | swapping like atoms between surface and molecule read as desorption | found: the held contact was dropped although the molecules were unchanged | such exchanges are skipped while a contact is held | `test_trading_like_atoms_does_not_undo_a_contact` | fixed |
+| F03 | step enumeration | a molecule that isomerizes and leaves is recorded as plain desorption | found: gas species are told apart by formula only | none yet: compare gas species by graph | none | open |
+| F04 | reactant from product | Si-H 1.48 -> 1.66 A, Si-Cl 2.05 -> 2.23 A, yet accepted | found: started from the product, the Si settled with its neighbors on the wrong side; the check allowed 20 % on a bond | each molecule is laid over in its own shape before embedding; `sound()` also needs bond lengths within 5 % and no inverted center | `test_the_ends_differ_by_the_step_only` | fixed |
+| F05 | product geometry | 6.9 eV/A on steps that make H2 | found: H-H set to twice the covalent radius, 0.62 A | H-H 0.62 -> 0.74 A; largest force over all 28 steps 6.9 -> 3.7 eV/A | `test_new_hydrogen_has_its_own_length` | fixed |
+| F06 | product geometry | after relaxation the bond check reported a changed bond | found: Si-O-Si built at 104 deg put Si...Si (2.78 A) on the bond threshold; the Si-O bond itself was intact | smallest angle at O or N between heavy atoms 104 -> 125 deg (two neighbors), 110 deg (three) | `test_a_new_siloxane_bridge_is_open` | fixed |
+| F07 | cost | embedding one pair took 1.5 s | found: minimum images computed pair by pair | one call per array; 3 times faster, positions equal to 1e-9 A | none | fixed |
+| F08 | saddle search | the dimer converged for none of six bands; it ended 1.0 to 3.7 eV above the reactant (*not a result*) | suspected: the first direction came from images on either side of the H jump (F09), and soft modes took over; the same start was not retried with the dimer after F09 | dimer -> eigenvector following with the full Hessian, started from the fine band | descent both ways | worked around |
+| F09 | first band | tops at 0.69 eV (amine) and 0.87 eV (H2) (*not a result*); O-H goes 0.98 -> 2.0 A between two neighboring images | found: 5 images over a path of which the H transfer is a small part | second band of 5 images between those two images | `paths.saddle_from_band.resolve_band`; `test_a_band_that_jumps_is_refined_until_it_does_not` | fixed |
+| F10 | first band | one H2 path at 3.45 eV | found: O-H (2.27 A) and Si-H (2.20 A) both already broken while H-H is not formed | path dropped, other orientations used | none | worked around |
+| F11 | cost | removing slab atoms far below the site to save time changed forces by 0.1 to 1.3 eV/A | found: the potential's reach exceeds the 5 to 11 A kept | full slab kept | none | not adopted |
+| F12 | cost | a band step cost 7 force calls for 5 images | found: with one shared calculator, ASE recomputes both fixed ends at every step | give the ends stored energies | none | open |
+| F13 | saddle search | 80 (all five), then 150 steps (H2) without reaching fmax: 0.06 to 0.23 eV/A left, a second small negative curvature | found: updates of an old Hessian went bad and the trust radius shrank to its minimum; a restart converged in 6 steps (amine) and 2 steps (H2) | restart with a fresh Hessian and trust radius 0.1 A; steps per restart 80 -> 20 | `paths.saddle_from_band.restarted_search`; `test_from_a_coarse_band_to_a_saddle_that_joins_the_ends` | fixed |
+| F14 | descent | the amine saddle seemed to lead to an intermediate, Si-N 2.08 A with the H already on N | found: the descent stopped at fmax 0.05 eV/A on a shelf; relaxed to 0.08 eV/A after 200 more steps it is 0.83 eV lower, Si-N 3.58 A, with the product's graph | descent continued with target fmax 0.02 eV/A | `paths.saddle_from_band.descend_to_ends`; `test_a_shelf_is_not_taken_for_an_intermediate` | fixed |
+| F15 | potential | omni forces on the nano saddles are 0.7 and 0.8 eV/A; single points there give 0.57 and 1.47 eV | found: the two potentials put the H elsewhere (amine O-H 1.24 -> 1.32 A, H2 O-H 1.21 -> 1.16 A) | saddles converged with omni, starting from the nano Hessian (7 and 51 force calls, where a new Hessian alone takes 240) | none | worked around |
+| F16 | reference | the reactant lowest with nano is not the lowest with omni (0.04 eV) | found: the conformers are 0.01 to 0.1 eV apart and their order depends on the potential | three conformers relaxed with omni, the lowest taken | none | worked around |
+| F17 | saddle search | the H2 saddle with omni stopped at fmax 0.068 eV/A, target 0.05 | suspected: as F13, the nano Hessian is not omni's | accepted: the energy changed by less than 1 meV over the last steps | none | open |
+| F18 | band refinement | on a toy potential the refined band rose toward one end and had no top | found: the bond jumped beside the highest image, not at it | the band is then run between the neighbors of the higher image | `test_a_band_that_jumps_is_refined_until_it_does_not` | fixed |
+| F19 | band refinement | replaying amine path 2: a refined band with a clear top (1.12 eV) was read as having none | found: its held end (1.35 eV) came from a coarse band that had not settled, and was higher | a top is an image above both its neighbors, not the highest of all | `test_a_top_below_an_unsettled_end_is_still_the_top` | fixed |
+
+### How the jump limit was set
+
+The largest change of a Pauling bond order between two neighboring images,
+over the four bonds that change, on the bands of this case:
+
+| Bands | Largest change |
+|---|---|
+| six first bands, all of which missed the proton transfer | 0.95 to 0.98 |
+| five refined bands, whose tops all led to the right saddle | 0.61 to 0.78 |
+
+Limit: 0.8 (`MAX_ORDER_CHANGE`).  Held on C02, for the intervals beside the top.
+
+### Results
+
+Energies in eV over the lowest hydrogen-bonded reactant found with the same
+potential; electronic energies, no zero-point energy, no entropy, no added
+dispersion.
+
+| | nano | omni on nano structures | omni, converged |
+|---|---|---|---|
+| Reactant over clean surface + gas | -0.96 | -0.68 | -0.70 |
+| Barrier, amine release | 0.70 | 0.57 | **0.51** |
+| Barrier, H2 release | 1.27 | 1.47 | **1.32** |
+| Difference | 0.58 | 0.90 | **0.81** |
+
+Saddles (nano): three amine orientations reached the same four-center
+geometry within 0.03 eV, and two H2 orientations within 0.07 eV.
+
+| Saddle | O-H | N-H or H-H | O-Si | Si-N | Imaginary | Descents |
+|---|---|---|---|---|---|---|
+| amine | 1.24 | 1.29 | 2.15 | 1.90 | one, 990i cm-1 | reactant, product (F14) |
+| H2 | 1.21 | 1.12 | 1.85 | 1.72 | one, 1535i cm-1 | reactant, product |
+
+Lengths in A.  The descents and vibrations were done with nano only.
+
+### The same, unattended
+
+`saddle_from_band` from the saved first bands, nano, no intervention:
+
+| Reaction | Bands | Restarts | Force after each search, eV/A | Saddle over surface + gas, eV | By hand | Joins the ends |
+|---|---|---|---|---|---|---|
+| amine | 2 | 2 | 0.396, 0.149, 0.028 | -0.259 | -0.260 | yes |
+| H2 | 2 | 3 | 0.148, 0.079, 0.035, 0.015 | +0.318 | +0.318 | yes |
+
+The amine run started from another orientation than the one refined by hand.
+No descent met a shelf this time (L-BFGS, where the first used FIRE), so that
+answer is tested on the toy only.
+
+Not covered: neighboring silanols that could pass the H on, other coverages,
+dispersion, zero-point energy and entropy, comparison with DFT.
+
+## C02. Methane and carbon monoxide on Pt(111)
+
+A 3x3 slab of four layers (36 atoms, a = 3.97 A), the two lower layers held.
+`CH4 -> CH3* + H*` (CH3 atop, H in a hollow) and `CO* + O* -> CO2` (CO atop,
+O in a hollow), from step enumeration to saddle.
+
+### Settings that differ from C01
+
+| Item | Value |
+|---|---|
+| Ends | fmax 0.03 eV/A |
+| Bands | 5 images, k = 2 eV/A^2, up to 40 steps, then 80 climbing, fmax 0.1 eV/A; the same for refined ones |
+| Saddle | fmax 0.02 eV/A (omni 0.03), 25 steps (omni 20) per start, trust radius 0.1 A |
+| States | compared on the graph with the metal contracted |
+
+### Failures
+
+| No. | Where | Symptom | Cause | Change | Kept by | Status |
+|---|---|---|---|---|---|---|
+| F20 | step enumeration | CO + O on 7 Pt atoms: 1410 steps with two breaks and two forms, 2120 with four breaks, Pt-Pt formation among them | found: each metal atom an adsorbate touches was counted as a bond of its own, so moving between sites was chemistry | the metal is contracted to one partner, sites are chosen after (`networks.metal_surfaces`): 8 steps; CH4: 2 | `test_an_oxygen_leaves_its_hollow_in_one_change` | fixed |
+| F21 | reaction pairs | none for CO + O -> CO2 | found: as F20, the steps tried left O bound to two or three Pt while it bonded to C | as F20; the pair is then found | as F20 | fixed |
+| F22 | band refinement | one CH4 path failed: the band was refined at images 5-6, while its top (1.3 eV) was image 3 | found: the H dropping into its hollow changed a bond order by 0.95, more than the step itself (0.90) | only jumps beside the top are entered; the others are reported in `ResolvedBand.jumps` | `test_the_jump_beside_the_top_is_entered_first` | fixed |
+| F23 | band refinement | the same path: a ripple of a few meV was taken for a top | found: any image above both neighbors counted | a top must rise 0.01 eV above the lowest image on each side (`LEAST_RISE_EV`) | `test_a_ripple_is_not_a_top` | fixed |
+| F24 | product geometry | 6.1 eV/A on the built CO2 | suspected: the new C=O is set to 1.24 A, CO2 has 1.17 A | none: it relaxed to CO2 without trouble | none | open |
+| F25 | potential | CO oxidation: reaction energy -0.32 eV with nano, -0.67 eV with omni; saddle C-O 1.80 and 1.95 A | found: the potentials differ | quoted from omni | none | not a code fault |
+
+Not a failure: no pair is returned for CH3 atop one Pt with H in a hollow of the
+same Pt.  The two are nearer than their contact distance.
+
+### Results
+
+Energies in eV over the reactant beside the surface (CH4) or adsorbed on it
+(CO + O); electronic energies, no zero-point energy.
+
+| | nano barrier | nano reaction | omni barrier | omni reaction |
+|---|---|---|---|---|
+| CH4 -> CH3* + H* | 0.86 | 0.15 | **0.85** | 0.16 |
+| CO* + O* -> CO2 | 0.76 | -0.32 | **0.83** | -0.67 |
+
+Over the clean surface and gas, the CH4 saddle is at 0.79 eV (omni).
+Four CH4 paths (different sites and orientations) reached the same saddle
+within 2 meV with nano.  All saddles, omni's included, have one negative curvature
+from a fresh Hessian updated over the last steps, and their descents reach
+both ends.
+
+Order change beside the top: 0.81 to 0.97 in the first bands that were
+refined, 0.72 in the one that was resolved at once.
+
+Not covered: stepped surfaces, other coverages, four-fold hollows, a neighbor
+O at higher coverage, spin, comparison with DFT.
