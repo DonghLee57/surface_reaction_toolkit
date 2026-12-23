@@ -1,4 +1,72 @@
-"""ASE structures as objectives over their active atoms; endpoints renumbered
-and unwrapped; band starts from the bond graph; relax, find saddles, paths
-and connected paths with their verification; gas molecules relaxed.
+"""Minima, saddles and paths of any ASE structure, through any ASE calculator.
+
+    objective   the active atoms of a structure as an objective; what may move
+                rigidly; endpoints unwrapped across periodic boundaries
+    endpoints   a separately built endpoint renumbered onto the first by the
+                least motion that keeps every bond, and the molecule that moves
+    band_start  the first band from the bond graph: IDPP, or rigid-fragment
+                images turned about the metal where IDPP would tear a ligand
+    verify      the independent evidence: imaginary-mode count from a
+                vibrational analysis, and the minima a descent from a saddle
+                reaches
+    search      :func:`relax_to_minimum`, :func:`find_saddle`,
+                :func:`minimum_energy_path`, and their artifacts
+    connect     :func:`connected_path`: bands, every maximum refined and
+                descended, until a chain of saddles joins two minima through
+                their intermediates; and :func:`barrier_between`, one band that
+                hands over to it when the band is not one elementary step
+    vibrations  the Hessian of a structure by finite displacement, and its
+                modes
+    gas_phase   a gas molecule isolated in vacuum, relaxed to a true minimum,
+                its modes measured
+
+The searches themselves are :mod:`srxnkit.saddles` and :mod:`srxnkit.paths`,
+on flat coordinates; the judgments are :mod:`srxnkit.evidence`.  ASE is
+imported lazily and is needed only to call these.
 """
+
+from __future__ import annotations
+
+from . import (
+    band_start,
+    connect,
+    endpoints,
+    gas_phase,
+    objective,
+    search,
+    verify,
+    vibrations,
+)
+from .connect import barrier_between, connected_path
+from .gas_phase import GAS_VACUUM_A, isolated, relaxed_molecule
+from .objective import AtomsObjective, resolve_active, rigid_kind, unwrap_to
+from .search import SADDLE_METHODS, find_saddle, minimum_energy_path, relax_to_minimum
+from .verify import classify_stationary_point, descend_and_match
+from .vibrations import modes_from_calculator
+
+__all__ = [
+    "GAS_VACUUM_A",
+    "SADDLE_METHODS",
+    "AtomsObjective",
+    "band_start",
+    "barrier_between",
+    "classify_stationary_point",
+    "connect",
+    "connected_path",
+    "descend_and_match",
+    "endpoints",
+    "find_saddle",
+    "gas_phase",
+    "isolated",
+    "minimum_energy_path",
+    "modes_from_calculator",
+    "objective",
+    "relax_to_minimum",
+    "relaxed_molecule",
+    "resolve_active",
+    "rigid_kind",
+    "search",
+    "unwrap_to",
+    "verify",
+    "vibrations",
+]
