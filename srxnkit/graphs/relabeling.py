@@ -40,6 +40,7 @@ __all__ = [
     "ISOMORPHISM_LIMIT",
     "SAME_STATE_A",
     "connected_pieces",
+    "fragment_map",
     "least_motion_relabeling",
     "metal_centers_and_fragments",
     "whole_piece",
@@ -128,7 +129,7 @@ def _hungarian(cost):
     return linear_sum_assignment(cost)
 
 
-def _fragment_map(symbols, piece_a, piece_b, bonds_a, bonds_b, sq, limit):
+def fragment_map(symbols, piece_a, piece_b, bonds_a, bonds_b, sq, limit):
     """The bond-preserving map of fragment ``piece_a`` onto ``piece_b`` with
     the least summed squared displacement: ``(cost, {a: b}, truncated)``,
     or ``None`` when the two are not the same graph."""
@@ -259,7 +260,7 @@ def least_motion_relabeling(symbols, x_reference, x_other, bonds_reference,
     maps, truncated = {}, False
     for p, fa in enumerate(frags_a):
         for q, fb in enumerate(frags_b):
-            got = _fragment_map(symbols, fa, fb, bonds_a, bonds_b,
+            got = fragment_map(symbols, fa, fb, bonds_a, bonds_b,
                                 pair_sq(p, q), limit)
             if got is not None:
                 cost[p, q], maps[p, q] = got[0], got[1]

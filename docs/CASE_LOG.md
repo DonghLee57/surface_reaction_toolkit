@@ -29,6 +29,8 @@ Status: `fixed`, `worked around` (not in the library), `open`.
 | A small potential may find the saddle; the barrier needs the saddle converged with the potential that is quoted. | F15 |
 | On a metal, count an adsorbate's hold on the surface as one bond; choose its site afterwards. | F20 |
 | Refine a band at its top. A bond that jumps elsewhere is an atom settling into its site. | F22 |
+| Number the two ends by the shortest way around the metal, not by the least displacement, which can invert a methyl or a metal. | F26 |
+| Judge a start between its images as well as at them, and by its worst moment. | F28 |
 
 ## C01. DIPAS on hydroxylated SiO2
 
@@ -172,3 +174,56 @@ refined, 0.72 in the one that was resolved at once.
 
 Not covered: stepped surfaces, other coverages, four-fold hollows, a neighbor
 O at higher coverage, spin, comparison with DFT.
+
+## C03. Ligands crossing their metal
+
+Eight pairs of structures of five complexes (37 to 55 atoms) in
+`examples/ligand_images`: Ti(NMe2)4, Mo(NtBu)2(NMe2)2, CpZr(NMe2)3,
+Co(amidinate)2, Al(acac)3.  The question is geometric: is the start of a band
+free of crossings?
+
+### Failures
+
+| No. | Where | Symptom | Cause | Change | Kept by | Status |
+|---|---|---|---|---|---|---|
+| F26 | numbering | with every bond kept, least displacement still gives starts in which a methyl is flattened (C-H or H...H at 0.45 of its length) | found: two hydrogens exchanged invert the methyl, and a displacement does not tell | numberings are compared by the path they need, a crushed ligand included (`geometry.match_ligands`) | `test_the_numbering_does_not_turn_a_methyl_inside_out` | fixed |
+| F27 | images | two ligands that trade places meet halfway | found: both take the same great circle | several rotation axes for each ligand, and the set is chosen in which none meet; if none is free, ligands also turn edge on halfway | `test_two_ligands_that_trade_places_do_not_meet` | fixed |
+| F28 | choice of path | after F27 a path was taken with two hydrogens at 0.16 of their contact | found: overlap was averaged over the path, so a short collision was cheap; and it was looked at only at the images | the worst moment counts, on at least 16 steps | as F27 | fixed |
+| F29 | numbering | the numbers of a ligand that was asked to go somewhere were trusted down to its hydrogens | found: which ligand goes where has a meaning, which hydrogen does not | `exchange_ligands=False` renumbers inside ligands only | as F27 | fixed |
+| F30 | leaving ligand | methane passing a crowded metal still touched it (0.62 of a bond) | found: the widest detour tried was 3 A | detours 1.5 and 3 -> 1.5, 3, 4.5 and 6 A | `test_a_leaving_ligand_passes_beside_the_metal` | fixed |
+| F31 | numbering | with one of four equal ligands changed by the step, the other three were left as numbered, without a word | found: four pieces at one end and three at the other were skipped as unequal | the changed piece is set aside first; if its atoms differ at the two ends the call is refused | `test_the_ligands_a_step_leaves_alone_are_numbered_without_the_one_it_changes` | fixed |
+| F32 | soundness check | Mo=N reported as an atom inside the metal | found: the imide bond is 0.77 of the sum of covalent radii at the ends already | distances to the metal are measured against the ends | none | fixed |
+| F33 | cost | a trial took over 15 s | found: every pair of motions of every two pieces was computed | computed when asked for, and only until nothing overlaps | none | fixed |
+
+### Results
+
+Highest image over the higher end, eV, SevenNet nano, 9 images, numbered by
+path: as started, and after 40 FIRE steps of a band (k = 1 eV/A^2, no climbing
+image).  These are starts and unconverged bands, *not barriers*.
+
+| Case | straight: start, band | IDPP: start, band | ligands: start, band |
+|---|---|---|---|
+| Ti(NMe2)4, turned | 34, 1.6 | 2.3, 0.13 | **0.27, 0.11** |
+| Mo(NtBu)2(NMe2)2, turned | 182, 41 | 4.0, 0.31 | **0.93, 0.23** |
+| CpZr(NMe2)3, turned | 22000, 9000 | 21, 13 | **1.8, 1.5** |
+| Co(amidinate)2, turned | 7.3, 0.14 | **1.5**, 0.03 | 2.1, **0.01** |
+| Al(acac)3, turned | 34, 2.9 | 4.3, 0.12 | **0.49, 0.00** |
+| Ti(NMe2)4, two ligands exchanged | 7100, 151 | not a number | **2.3, 1.7** |
+| Al(acac)3, to its mirror image | 86, 15 | 3.9, 0.89 | **1.3, 0.79** |
+| Ti(NMe2)4 on a silanol, amine released | 221, 18 | 26, 16 | **5.2, 0.93** |
+
+Sound starts over 100 random turns, 20 for each complex, that were not looked
+at while the method was written (`sweep.py --count 20 --seed 200`; element by
+element and unmatched numberings tear bonds and are left out):
+
+| Numbering | straight | IDPP | ligands |
+|---|---|---|---|
+| least displacement, bonds kept | 41 | 62 | 37 |
+| least path | 36 | 98 | **100** |
+
+So the numbering is most of the matter when a molecule only turns: with it,
+IDPP does nearly as well.  Where ligands move against each other, a ring turns
+far, or a ligand leaves, IDPP fails with the right numbering too.
+
+Not covered: ligands bridging two metals, crowded surfaces, neighbors in a
+periodic layer; the random turns change no ligand's place in the complex.
