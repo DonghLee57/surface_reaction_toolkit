@@ -52,7 +52,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from ..graphs.bonds import BOND_SCALE, graph_data, layer_permutations
+from ..graphs.bonds import BOND_SCALE, graph_data, layer_permutations, reached_atoms
 from ..graphs.elements import STANDARD_VALENCE
 from ..networks import (
     Addition12,
@@ -251,23 +251,14 @@ def surface_ligands(slab, center: str, *, side: str = "top", max_atoms: int = 15
     if not zc:
         return {}
     mid = 0.5 * (min(zc) + max(zc))        # between the center element's faces
+    centers = {i for i, s in st.atoms if s == center}
     out = {}
-    for m, s in st.atoms:
-        if s != center or (side == "top" and z[m] <= mid) or (side == "bottom" and z[m] >= mid):
+    for m in sorted(centers):
+        if (side == "top" and z[m] <= mid) or (side == "bottom" and z[m] >= mid):
             continue
-        pieces = []
-        for b in sorted(st.neighbors[m]):
-            if st.symbols[b] == center:
-                continue
-            piece, stack = {b}, [b]
-            while stack and len(piece) <= max_atoms:
-                k = stack.pop()
-                for n in st.neighbors[k]:
-                    if n not in piece and n != m and st.symbols[n] != center:
-                        piece.add(n)
-                        stack.append(n)
-            if len(piece) <= max_atoms:
-                pieces.append(sorted(piece))
+        reached = [reached_atoms(b, st.neighbors, blocked=centers)
+                   for b in sorted(st.neighbors[m] - centers)]
+        pieces = [sorted(piece) for piece in reached if len(piece) <= max_atoms]
         if pieces:
             out[m] = pieces
     return out

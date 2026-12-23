@@ -9,9 +9,15 @@ pytest.importorskip("ase")
 from ase import Atoms
 from scipy.spatial.transform import Rotation
 
-from srxnkit.graphs.bonds import bond_graph_isomorphisms, molecule_bonds
-from srxnkit.graphs.relabeling import (
+from srxnkit.graphs.bonds import (
+    bond_graph_isomorphisms,
+    bonded_neighbors,
     connected_pieces,
+    ligands_around,
+    molecule_bonds,
+    reached_atoms,
+)
+from srxnkit.graphs.relabeling import (
     least_motion_relabeling,
     metal_centers_and_fragments,
     whole_piece,
@@ -133,6 +139,18 @@ def test_a_chain_through_the_cell_has_no_whole():
 def test_connected_pieces_split_the_members_by_their_bonds():
     pieces = connected_pieces([0, 1, 2, 3, 4], [(0, 1), (1, 2), (3, 4), (2, 5)])
     assert sorted(sorted(p) for p in pieces) == [[0, 1, 2], [3, 4]]
+
+
+def test_a_walk_stops_at_the_blocked_atoms_and_a_chelate_is_one_ligand():
+    # 0 holds the chelate 1-2-3 by both ends and the ligand 4-5
+    bonds = [(0, 1), (1, 2), (2, 3), (3, 0), (0, 4), (4, 5)]
+    near = bonded_neighbors(range(7), bonds)
+    assert near[0] == {1, 3, 4} and near[6] == set()
+    assert reached_atoms(1, near, blocked={0}) == {1, 2, 3}
+    assert reached_atoms(5, near) == set(range(6))
+    assert ligands_around(0, near) == [(1, {1, 2, 3}), (4, {4, 5})]
+    with pytest.raises(KeyError):
+        bonded_neighbors(range(3), bonds)
 
 
 def test_the_metal_center_holds_its_ligands_as_fragments():

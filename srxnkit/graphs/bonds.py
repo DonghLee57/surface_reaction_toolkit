@@ -7,13 +7,16 @@ the one place that rule lives: :data:`BOND_SCALE`, the radii
 built at (:func:`covalent_distance`), and the bonded pairs of a structure
 (:func:`bond_pairs`) or of a molecule inside one (:func:`molecule_bonds`),
 and whether two bond graphs are one molecule with atoms exchanged
-(:func:`bond_graph_mapping`).
+(:func:`bond_graph_mapping`).  The walks over a graph are here too: who is
+bonded to each atom (:func:`bonded_neighbors`), what an atom is connected to
+(:func:`reached_atoms`), the connected pieces (:func:`connected_pieces`) and
+the ligands of a center (:func:`ligands_around`).
 Everything that judges or builds a bond -- dangling bonds, reactive groups,
 placement, coverage, exchanges, reaction networks -- takes them from here.
 The result is data -- symbols and sorted index pairs -- so that the
-reaction-network enumeration of :mod:`srxnkit.networks`
-consumes it without importing this module, the same way it takes symmetry
-operations as permutations from :mod:`srxnkit.symmetry`.
+reaction-network enumeration of :mod:`srxnkit.networks` never sees a
+structure, the same way it takes symmetry operations as permutations from
+:mod:`srxnkit.symmetry`.
 
 The nearest image gives one bond per pair: in a cell shorter than twice a bond
 length along a periodic axis, an atom bonded to two images of another gets
@@ -31,12 +34,16 @@ __all__ = [
     "bond_graph_isomorphisms",
     "bond_graph_mapping",
     "bond_pairs",
+    "bonded_neighbors",
+    "connected_pieces",
     "covalent_distance",
     "covalent_radius",
     "graph_data",
     "layer_permutations",
+    "ligands_around",
     "molecule_bonds",
     "radii_of",
+    "reached_atoms",
 ]
 
 #: two atoms closer than this times the sum of their covalent radii are bonded
@@ -115,12 +122,55 @@ def molecule_bonds(atoms, indices=None, *, scale: float = BOND_SCALE,
                           scale=scale, radii=radii))
 
 
-def _neighbor_lists(n: int, bonds) -> list:
-    neighbors = [set() for _ in range(n)]
+def bonded_neighbors(members, bonds) -> dict:
+    """``{atom: set of the atoms bonded to it}`` for every one of ``members``;
+    a bond to an atom that is not one of them is a ``KeyError``."""
+    neighbors = {i: set() for i in members}
     for i, j in bonds:
-        neighbors[int(i)].add(int(j))
-        neighbors[int(j)].add(int(i))
+        neighbors[i].add(j)
+        neighbors[j].add(i)
     return neighbors
+
+
+def reached_atoms(start, neighbors, blocked=()) -> set:
+    """The atoms connected to ``start``, itself included, over ``neighbors``
+    (:func:`bonded_neighbors`) without entering a ``blocked`` one."""
+    reached, stack = {start}, [start]
+    while stack:
+        for m in neighbors[stack.pop()]:
+            if m not in reached and m not in blocked:
+                reached.add(m)
+                stack.append(m)
+    return reached
+
+
+def connected_pieces(members, bonds) -> list:
+    """The connected pieces of ``members`` over ``bonds`` (pairs of the same
+    indices), each sorted, in the order of their first atoms; bonds to atoms
+    outside ``members`` are ignored."""
+    members = sorted(int(i) for i in members)
+    inside = set(members)
+    neighbors = bonded_neighbors(
+        members, ((i, j) for i, j in bonds if i in inside and j in inside))
+    seen, out = set(), []
+    for start in members:
+        if start not in seen:
+            piece = reached_atoms(start, neighbors)
+            seen |= piece
+            out.append(sorted(piece))
+    return out
+
+
+def ligands_around(center, neighbors) -> list:
+    """``(binding atom, atoms)`` of each piece left when ``center`` is taken
+    out: a chelating ligand once, by the first of its binding atoms."""
+    out, seen = [], set()
+    for start in sorted(neighbors[center]):
+        if start not in seen:
+            piece = reached_atoms(start, neighbors, blocked={center})
+            seen |= piece
+            out.append((start, piece))
+    return out
 
 
 def _refined_colors(start_a, neighbors_a, start_b, neighbors_b):
@@ -175,7 +225,7 @@ def bond_graph_isomorphisms(symbols, bonds, other_symbols, other_bonds, *,
     fixed = {int(i) for i in fixed}
     if any(not 0 <= i < n or symbols[i] != other_symbols[i] for i in fixed):
         return
-    na, nb = _neighbor_lists(n, first), _neighbor_lists(n, second)
+    na, nb = bonded_neighbors(range(n), first), bonded_neighbors(range(n), second)
     ca, cb = _refined_colors(
         [("fixed", i) if i in fixed else s for i, s in enumerate(symbols)], na,
         [("fixed", i) if i in fixed else s for i, s in enumerate(other_symbols)], nb)

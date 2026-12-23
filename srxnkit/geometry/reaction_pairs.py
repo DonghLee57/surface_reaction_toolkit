@@ -19,9 +19,11 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from ..graphs.bonds import connected_pieces
 from ..graphs.contacts import contact_distance
+from ..graphs.relabeling import unwrapped_piece
 from ..numerics import kabsch_align, minimum_image, rotation_about, rotation_onto
-from .embedding import Embedding, _pieces, embed_graph
+from .embedding import Embedding, embed_graph
 
 __all__ = ["ReactionPair", "reaction_pairs"]
 
@@ -67,18 +69,15 @@ def reaction_pairs(positions, symbols, bonds: Iterable, broken: Iterable,
         raise ValueError("a bond between two held atoms cannot change: let one move")
     after = (bonds - set(broken)) | set(formed)
     free = [i for i in range(n) if i not in held]
-    index = {i: k for k, i in enumerate(free)}
-    piece = _pieces(len(free), {(index[i], index[j]) for i, j in bonds
-                                if i in index and j in index})
-    members: dict = {}
-    for i in free:
-        members.setdefault(piece[index[i]], []).append(i)
     touched = {i for b in broken + formed for i in b}
-    moving = [m for m in members.values() if touched & set(m)]
+    moving = [m for m in connected_pieces(free, bonds) if touched & set(m)]
     mobile = [i for m in moving for i in m]
     loose = [m for m in moving if not any((i in held) != (j in held) and
                                           ({i, j} & set(m)) for i, j in bonds)]
-    x = _made_whole(x, bonds, mobile, cell, pbc)
+    whole = x.copy()
+    for m in moving:
+        whole[m] = unwrapped_piece(x, m, bonds, lambda d: minimum_image(d, cell, pbc))
+    x = whole
 
     def apart(pairs, graph):
         polar = {i for b in graph for i, j in (b, b[::-1])
@@ -123,27 +122,6 @@ def _apart(p, q, mobile, cell, pbc) -> float:
     d = minimum_image(p.product.positions[mobile] - q.product.positions[mobile],
                       cell, pbc)
     return float(np.sqrt((d**2).sum(axis=1).mean()))
-
-
-def _made_whole(x, bonds, mobile, cell, pbc):
-    """Every mobile piece in one periodic image, bond by bond."""
-    x, todo = x.copy(), set(mobile)
-    nb: dict = {i: [] for i in mobile}
-    for i, j in bonds:
-        if i in todo and j in todo:
-            nb[i].append(j)
-            nb[j].append(i)
-    while todo:
-        stack = [min(todo)]
-        todo.discard(stack[0])
-        while stack:
-            i = stack.pop()
-            for j in nb[i]:
-                if j in todo:
-                    todo.discard(j)
-                    x[j] = x[i] + minimum_image(x[j] - x[i], cell, pbc)
-                    stack.append(j)
-    return x
 
 
 def _oriented(x, loose, formed, normal, cell, pbc, rng):
