@@ -7,7 +7,7 @@ import re
 from collections import Counter, deque
 from dataclasses import dataclass, field
 from functools import cached_property
-from itertools import product
+from itertools import combinations, product
 
 from ..graphs.bonds import (
     bonded_neighbors,
@@ -28,6 +28,7 @@ __all__ = [
     "molecules_of",
     "radical_shell",
     "release",
+    "slipped_donors",
 ]
 
 
@@ -562,6 +563,59 @@ def _with_new_bonds(state: NetworkState, center: int, leaving, *, break_=(),
                for b in leaving):
             return new
     return edited(single)
+
+
+def slipped_donors(center: int, atom: int, symbols: dict, neighbors: dict, *,
+                   elements=("C",), most: int = 8) -> list:
+    """The other sets of atoms by which the ligand at ``atom`` can hold
+    ``center`` after its pi system slips by one electron pair or more, as
+    frozensets: atoms added two by two, or let go two by two, still side by
+    side.  No atom is given up for another: that is a slip each way.
+
+    Each donor gives the metal the one p electron it is short of; the atoms of
+    the pi system left free must pair up in double bonds.  So a
+    cyclopentadienyl holds by five, three or one, an allyl by three or one, an
+    arene by six, four or two, and a phenyl, bound by its sigma orbital, by
+    one only.  Atoms of ``elements`` slip, onto at most ``most`` of them.
+    """
+    def short(i):
+        return STANDARD_VALENCE[symbols[i]] - sum(
+            not is_metal(symbols[j]) for j in neighbors[i])
+
+    held = haptic_donors(center, atom, symbols, neighbors)
+    metals = {i for i, s in symbols.items() if is_metal(s)}
+    ligand = reached_atoms(atom, neighbors, blocked=metals)
+    lacking = {i: short(i) for i in ligand if short(i) > 0}
+    carriers = {i: {j for j in neighbors[i] if j in lacking} for i in lacking
+                if symbols[i] in elements and lacking[i] == 1
+                and not (neighbors[i] & metals) - {center}}
+    if not held <= carriers.keys():
+        return []
+
+    def pairs_up(group):
+        free = {i: d for i, d in lacking.items() if i not in group}
+        return _pi_match(free, {i: [j for j in neighbors[i] if j in free] for i in free},
+                         set(), {}) is not None
+
+    def fewer(group):
+        for pair in combinations(sorted(group), 2):
+            left = group - set(pair)
+            if left and reached_atoms(min(left), {i: carriers[i] & left for i in left}) == left:
+                yield left
+
+    def more(group):
+        if len(group) + 2 <= most:
+            for a in {k for i in group for k in carriers[i]} - group:
+                for b in {k for i in group | {a} for k in carriers[i]} - group - {a}:
+                    yield group | {a, b}
+
+    found = set()
+    for change in (fewer, more):
+        reached = [held]
+        while reached:
+            reached = {g for old in reached for g in change(old) if pairs_up(g)} - found
+            found |= reached
+    return sorted(found, key=lambda g: (len(g), sorted(g)))
 
 
 def _add_molecule(state: NetworkState, molecule: Molecule, broken=()):

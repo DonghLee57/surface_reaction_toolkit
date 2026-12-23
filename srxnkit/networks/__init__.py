@@ -14,6 +14,7 @@ breadth first, to a maximum depth.
     DissociativeAdsorption  M-L(g) + A* + B*  ->  M-A*, L-B*
     LigandExchange          M-L + A-T  ->  M-A + L-T(g)        (protonolysis)
     HydrogenTransfer        D-T + X  ->  D + T-X
+    HapticityChange         M(eta-n L)  ->  M(eta-m L)         (ring slip, both ways)
     HydrogenBondAdsorption  X(g) + D-H*  ->  X...H-D*          (physisorption)
     ContactExchange         R-A...H-D*  ->  A-H(g) + R-D*
 
@@ -105,6 +106,7 @@ from .bond_changes import (
 from .families import (
     ContactExchange,
     DissociativeAdsorption,
+    HapticityChange,
     HydrogenBondAdsorption,
     HydrogenTransfer,
     LigandExchange,
@@ -139,6 +141,7 @@ from .states import (
     molecules_of,
     radical_shell,
     release,
+    slipped_donors,
 )
 
 __all__ = [
@@ -153,6 +156,7 @@ __all__ = [
     "Dissociation",
     "DissociativeAdsorption",
     "Elimination12",
+    "HapticityChange",
     "Homolysis",
     "HydrogenBondAdsorption",
     "HydrogenTransfer",
@@ -182,6 +186,7 @@ __all__ = [
     "radical_shell",
     "radical_valid",
     "release",
+    "slipped_donors",
     "surface_sites",
     "surface_steps",
     "unpaired_electrons",

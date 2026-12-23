@@ -84,6 +84,7 @@ DEFAULT_ACTIVATED_FAMILIES = (
     "reductive_elimination",
     "oxidative_addition",
     "alpha_transfer",
+    "hapticity_change",
 )
 
 
