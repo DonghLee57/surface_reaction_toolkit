@@ -41,6 +41,7 @@ from math import factorial
 import numpy as np
 
 from ..graphs.bonds import covalent_radius
+from ..graphs.contacts import contact_distance
 from ..graphs.elements import is_metal
 from ..graphs.relabeling import (
     connected_pieces,
@@ -48,7 +49,6 @@ from ..graphs.relabeling import (
     metal_centers_and_fragments,
 )
 from ..numerics import kabsch_rotation, minimum_image, rotation_about
-from .embedding import contact_distance
 
 __all__ = ["ImageReport", "image_report", "ligand_images", "match_ligands"]
 

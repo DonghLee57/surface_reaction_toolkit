@@ -94,7 +94,7 @@
   surface is one bonding partner whatever the site, so that an adsorbate
   leaves a hollow in one change; atop, bridge and hollow sites are assigned to
   each step afterwards.
-- `srxnkit.geometry.ligand_motion`: first images of a band in which ligands go
+- `srxnkit.paths.ligand_motion`: first images of a band in which ligands go
   around their metal. `match_ligands` numbers one end like the other by the
   shortest such path, over all exchanges of equal ligands and of equal atoms
   in them; `ligand_images` turns the molecule as a whole and each ligand about

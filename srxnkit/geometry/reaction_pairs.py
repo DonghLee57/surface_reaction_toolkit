@@ -19,8 +19,9 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from ..graphs.contacts import contact_distance
 from ..numerics import kabsch_align, minimum_image, rotation_about, rotation_onto
-from .embedding import Embedding, _pieces, contact_distance, embed_graph
+from .embedding import Embedding, _pieces, embed_graph
 
 __all__ = ["ReactionPair", "reaction_pairs"]
 

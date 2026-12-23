@@ -6,7 +6,8 @@ import pytest
 from ase import Atoms
 from ase.build import molecule
 
-from srxnkit.geometry import contact_distance, embed_graph, reaction_pairs
+from srxnkit.geometry import embed_graph, reaction_pairs
+from srxnkit.graphs.contacts import contact_distance
 from srxnkit.numerics import minimum_image
 
 CELL = np.array([[7.0, 0.0, 0.0], [3.5, 6.06, 0.0], [0.0, 0.0, 25.0]])

@@ -12,7 +12,7 @@ the known part is kept and only the changed part is guessed:
   neighbors (a lower bound where that number does not fix them: an oxide's
   oxygen, a metal);
 * atoms two bonds apart or closer aside, no pair comes nearer than
-  :data:`CONTACT_SCALE` of its van der Waals distance, or than it already was
+  :data:`~srxnkit.graphs.contacts.CONTACT_SCALE` of its van der Waals distance, or than it already was
   inside a fragment that is kept.
 
 The result is a starting structure for a calculator, and :class:`Embedding`
@@ -23,43 +23,21 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from functools import cache
 
 import numpy as np
 
+from ..graphs.bonds import BOND_SCALE, covalent_radius
+from ..graphs.contacts import CONTACT_SCALE, contact_distance, contact_radius
 from ..graphs.elements import STANDARD_VALENCE
 from ..numerics import minimum_image
 
-__all__ = ["CONTACT_SCALE", "Embedding", "contact_distance", "embed_graph"]
+__all__ = ["Embedding", "embed_graph"]
 
-#: nearest approach of atoms not bonded, over the sum of van der Waals radii:
-#: about what crowded relaxed molecules show
-CONTACT_SCALE = 0.8
-#: a hydrogen on N, O or F may come this near another of them, A
-HYDROGEN_BOND_A = 1.9
-#: bonded when nearer than this times the sum of covalent radii
-BOND_SCALE = 1.2
 #: a double bond over the single one
 _MULTIPLE = 0.87
 #: H2, A: twice the covalent radius of H is too short by a sixth
 _H2_A = 0.74
 _POLAR = frozenset({"N", "O", "F"})
-
-
-@cache
-def _radii(symbol: str) -> tuple[float, float]:
-    from ase.data import atomic_numbers, covalent_radii, vdw_radii
-    z = atomic_numbers[symbol]
-    covalent = float(covalent_radii[z])
-    wide = float(vdw_radii[z]) if z < len(vdw_radii) else np.nan
-    return covalent, wide if np.isfinite(wide) else covalent + 0.7
-
-
-def contact_distance(a: str, b: str, *, hydrogen_bond: bool = False) -> float:
-    """The nearest two atoms not bonded to each other are put, A."""
-    if hydrogen_bond:
-        return HYDROGEN_BOND_A
-    return CONTACT_SCALE * (_radii(a)[1] + _radii(b)[1])
 
 
 @dataclass(frozen=True)
@@ -108,7 +86,7 @@ def _angle(symbols, center, nb, short) -> tuple[float, bool]:
     if s in ("C", "Si", "Ge", "B"):
         return (120.0, True) if n == 3 else (175.0 if short > 1 else 115.0, False)
     # an oxygen or nitrogen between heavy atoms is wide open, as in a siloxane
-    if s in ("N", "O") and sum(_radii(symbols[j])[0] > 1.0 for j in nb) > 1:
+    if s in ("N", "O") and sum(covalent_radius(symbols[j]) > 1.0 for j in nb) > 1:
         return (125.0 if n == 2 else 110.0), False
     return 104.0, False
 
@@ -137,7 +115,7 @@ def embed_graph(positions, symbols, bonds: Iterable, mobile: Iterable, *,
     pbc = np.asarray(pbc, bool)
     cell = np.eye(3) if cell is None else np.asarray(cell, float)
     bonds = sorted({(min(b), max(b)) for b in bonds})
-    covalent = np.array([_radii(s)[0] for s in symbols])
+    covalent = np.array([covalent_radius(s) for s in symbols])
 
     def image(d):
         return minimum_image(d, cell, pbc)
@@ -223,7 +201,7 @@ def embed_graph(positions, symbols, bonds: Iterable, mobile: Iterable, *,
     pieces = _pieces(n, known & set(bonds))
     polar_h = [s == "H" and any(symbols[k] in _POLAR for k in nb[i])
                for i, s in enumerate(symbols)]
-    wide = np.array([_radii(s)[1] for s in symbols])
+    wide = np.array([contact_radius(s) for s in symbols])
 
     def floor(i, j):
         """What pair ``i, j`` keeps apart."""

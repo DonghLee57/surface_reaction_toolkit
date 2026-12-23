@@ -186,7 +186,7 @@ free of crossings?
 
 | No. | Where | Symptom | Cause | Change | Kept by | Status |
 |---|---|---|---|---|---|---|
-| F26 | numbering | with every bond kept, least displacement still gives starts in which a methyl is flattened (C-H or H...H at 0.45 of its length) | found: two hydrogens exchanged invert the methyl, and a displacement does not tell | numberings are compared by the path they need, a crushed ligand included (`geometry.match_ligands`) | `test_the_numbering_does_not_turn_a_methyl_inside_out` | fixed |
+| F26 | numbering | with every bond kept, least displacement still gives starts in which a methyl is flattened (C-H or H...H at 0.45 of its length) | found: two hydrogens exchanged invert the methyl, and a displacement does not tell | numberings are compared by the path they need, a crushed ligand included (`paths.match_ligands`) | `test_the_numbering_does_not_turn_a_methyl_inside_out` | fixed |
 | F27 | images | two ligands that trade places meet halfway | found: both take the same great circle | several rotation axes for each ligand, and the set is chosen in which none meet; if none is free, ligands also turn edge on halfway | `test_two_ligands_that_trade_places_do_not_meet` | fixed |
 | F28 | choice of path | after F27 a path was taken with two hydrogens at 0.16 of their contact | found: overlap was averaged over the path, so a short collision was cheap; and it was looked at only at the images | the worst moment counts, on at least 16 steps | as F27 | fixed |
 | F29 | numbering | the numbers of a ligand that was asked to go somewhere were trusted down to its hydrogens | found: which ligand goes where has a meaning, which hydrogen does not | `exchange_ligands=False` renumbers inside ligands only | as F27 | fixed |

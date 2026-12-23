@@ -9,10 +9,10 @@ Numberings of the final end:
     by fragment   least displacement that keeps every bond
                   (srxnkit.graphs.relabeling)
     by path       the shortest way around the metal
-                  (srxnkit.geometry.match_ligands)
+                  (srxnkit.paths.match_ligands)
 
 Images: a straight line, the image dependent pair potential (IDPP, from ASE)
-and srxnkit.geometry.ligand_images.
+and srxnkit.paths.ligand_images.
 
 Written to ``runs/ligand_images/``: ``results.json``, the images as extended
 XYZ, and ``review.html``, where any two of them play side by side.  With
@@ -34,8 +34,8 @@ from ase.io import write
 from cases import HERE, cases
 from scipy.optimize import linear_sum_assignment
 
-from srxnkit.geometry import image_report, ligand_images, match_ligands
 from srxnkit.graphs.relabeling import least_motion_relabeling
+from srxnkit.paths import image_report, ligand_images, match_ligands
 
 OUT = HERE.parents[1] / "runs" / "ligand_images"
 IMAGES = 9

@@ -2,8 +2,11 @@
 
 Pure, like :mod:`srxnkit.saddles`: every path takes an *objective* -- a
 function of a flat coordinate vector ``x`` (A) returning ``(energy eV,
-forces eV/A)`` -- and never an atoms object, a calculator or a file.
+forces eV/A)`` -- and never an atoms object, a calculator or a file.  Where a
+band starts needs no objective, only symbols, positions and bonds.
 
+    ligand_motion  the numbering of two ends and the images between them, with
+               ligands going around their metal instead of through it
     neb        the nudged elastic band with the improved tangent and a
                climbing image, and the energy profile along it
     strings    freezing- and growing-string paths grown from both
@@ -24,8 +27,9 @@ the endpoints, did the band resolve its maximum -- are
 
 from __future__ import annotations
 
-from . import connection, neb, saddle_from_band, strings
+from . import connection, ligand_motion, neb, saddle_from_band, strings
 from .connection import ConnectedPath, ConnectionGraph
+from .ligand_motion import ImageReport, image_report, ligand_images, match_ligands
 from .neb import (
     NEBSettings,
     band_maxima,
@@ -38,11 +42,16 @@ from .strings import StringSettings, string_path
 __all__ = [
     "ConnectedPath",
     "ConnectionGraph",
+    "ImageReport",
     "NEBSettings",
     "StringSettings",
     "band_maxima",
     "connection",
     "energy_profile",
+    "image_report",
+    "ligand_images",
+    "ligand_motion",
+    "match_ligands",
     "neb",
     "nudged_elastic_band",
     "saddle_from_band",
