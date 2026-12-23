@@ -1,0 +1,213 @@
+"""Curvature of the energy surface from forces alone.
+
+Every method here needs the lowest-curvature direction at a point and none of
+them can afford the Hessian for a large system, so the Hessian is only ever
+applied to a vector:
+
+    H v  ~  -(F(x + h v) - F(x)) / h
+
+-- one force call per product (the dimer of Henkelman and Jonsson,
+J. Chem. Phys. 111, 7010 (1999), is exactly this with ``h`` the dimer
+separation).  On top of the product sit two ways of finding the lowest mode:
+dimer rotation, a Rayleigh-Ritz step in the plane of the current mode and its
+rotational force (Kastner and Sherwood, J. Chem. Phys. 128, 014106 (2008)), and
+Lanczos (as in ARTn, Malek and Mousseau, Phys. Rev. E 62, 7723 (2000)), which
+converges in fewer products when the lowest mode is not already close.
+
+The full finite-difference Hessian is here too, for what is small enough to
+afford it: eigenvector following and the order check of a final saddle.
+
+Curvatures are Cartesian, eV/A^2.  The **number** of negative ones is the same
+in mass-weighted coordinates (a congruence transform keeps the inertia of a
+symmetric matrix), so a saddle's order does not depend on the metric -- only
+the size of its imaginary frequency does.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+
+__all__ = [
+    "DEFAULT_SEPARATION_A",
+    "LowestMode",
+    "finite_difference_hessian",
+    "hessian_vector",
+    "lanczos_lowest",
+    "project_rigid_hessian",
+    "rotate_dimer",
+]
+
+#: The finite-difference step along a mode, A.  The usual dimer separation:
+#: small enough that the third derivative does not matter, large enough that
+#: force noise of 1e-4 eV/A stays 1e-2 eV/A^2 in the curvature.
+DEFAULT_SEPARATION_A = 0.01
+
+
+@dataclass
+class LowestMode:
+    curvature_eV_A2: float
+    vector: np.ndarray
+    force_calls: int
+    converged: bool
+    iterations: int
+
+
+def _unit(v) -> np.ndarray:
+    v = np.asarray(v, float).ravel()
+    n = float(np.linalg.norm(v))
+    if n == 0.0:
+        raise ValueError("a mode direction must be nonzero")
+    return v / n
+
+
+def hessian_vector(objective, x, forces, v, h: float = DEFAULT_SEPARATION_A,
+                   central: bool = False) -> np.ndarray:
+    """``H v`` by finite difference of the forces along the unit vector ``v``."""
+    v = _unit(v)
+    if central:
+        _, f_plus = objective(x + h * v)
+        _, f_minus = objective(x - h * v)
+        return -(f_plus - f_minus) / (2.0 * h)
+    _, f_plus = objective(x + h * v)
+    return -(f_plus - forces) / h
+
+
+def _project(objective, v, x):
+    projector = getattr(objective, "project", None)
+    return projector(v, x) if projector else np.asarray(v, float)
+
+
+def lanczos_lowest(objective, x, forces, start, *, h: float = DEFAULT_SEPARATION_A,
+                   max_iterations: int = 20, tolerance: float = 1.0e-2,
+                   min_iterations: int = 2) -> LowestMode:
+    """The lowest eigenpair of the Hessian at ``x`` by Lanczos.
+
+    Converged when the lowest Ritz value changes by less than ``tolerance`` of
+    its size between iterations, after at least ``min_iterations`` -- from a
+    random start the first Ritz values can sit still on a mode that is not the
+    lowest, so a test for *any* negative curvature asks for more.  Full reorthogonalization: the subspace is a
+    few tens of vectors, and without it a finite-difference Lanczos produces
+    ghost copies of the lowest mode.  The returned vector has the sign of
+    ``start``, so a search following it does not flip direction.
+    """
+    calls = 0
+    q = _unit(_project(objective, start, x))
+    basis = [q]
+    alphas, betas = [], []
+    previous = None
+    value, ritz = np.inf, np.array([1.0])
+    converged = False
+    for iteration in range(1, int(max_iterations) + 1):
+        w = hessian_vector(objective, x, forces, basis[-1], h)
+        calls += 1
+        w = _project(objective, w, x)
+        alphas.append(float(basis[-1] @ w))
+        for b in basis:                         # full reorthogonalization
+            w = w - (b @ w) * b
+        t = np.diag(alphas) + np.diag(betas, 1) + np.diag(betas, -1)
+        evals, evecs = np.linalg.eigh(t)
+        value, ritz = float(evals[0]), evecs[:, 0]
+        if (previous is not None and iteration >= min_iterations
+                and abs(value - previous) <= tolerance * max(abs(value), 1.0e-3)):
+            converged = True
+            break
+        previous = value
+        beta = float(np.linalg.norm(w))
+        if beta < 1.0e-10:
+            converged = True
+            break
+        betas.append(beta)
+        basis.append(w / beta)
+    vector = np.asarray(basis[:len(ritz)]).T @ ritz
+    vector = _unit(vector)
+    if vector @ q < 0.0:
+        vector = -vector
+    return LowestMode(curvature_eV_A2=value, vector=vector, force_calls=calls,
+                      converged=converged, iterations=iteration)
+
+
+def rotate_dimer(objective, x, forces, mode, *, h: float = DEFAULT_SEPARATION_A,
+                 max_rotations: int = 10, angle_tolerance: float = np.radians(2.0),
+                 ) -> LowestMode:
+    """Rotate a dimer at ``x`` toward the lowest-curvature direction.
+
+    Each rotation costs one force call: ``H n`` is carried forward by
+    linearity, so only the trial direction needs a new product.  Stops when the
+    optimal rotation angle falls below ``angle_tolerance``.
+    """
+    n = _unit(_project(objective, mode, x))
+    hn = _project(objective, hessian_vector(objective, x, forces, n, h), x)
+    calls = 1
+    converged = False
+    rotations = 0
+    for rotations in range(1, int(max_rotations) + 1):
+        c = float(n @ hn)
+        gradient = hn - c * n                    # half the gradient of n.Hn on the sphere
+        size = float(np.linalg.norm(gradient))
+        if size < 1.0e-12:
+            converged = True
+            break
+        theta = -gradient / size
+        h_theta = _project(objective, hessian_vector(objective, x, forces, theta, h), x)
+        calls += 1
+        off = 0.5 * (float(n @ h_theta) + float(theta @ hn))
+        block = np.array([[c, off], [off, float(theta @ h_theta)]])
+        _, vectors = np.linalg.eigh(block)
+        a, b = vectors[:, 0]
+        if a < 0.0:
+            a, b = -a, -b
+        angle = float(np.arctan2(b, a))
+        new = a * n + b * theta
+        scale = float(np.linalg.norm(new))
+        n, hn = new / scale, (a * hn + b * h_theta) / scale
+        if abs(angle) < angle_tolerance:
+            converged = True
+            break
+    return LowestMode(curvature_eV_A2=float(n @ hn), vector=n, force_calls=calls,
+                      converged=converged, iterations=rotations)
+
+
+def finite_difference_hessian(objective, x, delta: float = DEFAULT_SEPARATION_A,
+                              ) -> tuple[np.ndarray, int]:
+    """The symmetrized central-difference Hessian, eV/A^2, and its call count."""
+    x = np.asarray(x, float).ravel()
+    n = x.size
+    hessian = np.zeros((n, n))
+    for i in range(n):
+        step = np.zeros(n)
+        step[i] = delta
+        _, f_plus = objective(x + step)
+        _, f_minus = objective(x - step)
+        hessian[:, i] = -(f_plus - f_minus) / (2.0 * delta)
+    return 0.5 * (hessian + hessian.T), 2 * n
+
+
+def project_rigid_hessian(hessian, positions, masses, kind: str) -> np.ndarray:
+    """The Cartesian Hessian with rigid translations/rotations projected out.
+
+    The projection is done in mass-weighted coordinates about the center of
+    mass (the Eckart conditions), which is the only frame where a rigid motion
+    is exactly an eigenvector with eigenvalue zero.  Without it, a molecule
+    whose residual force is not exactly zero shows its rotations as modes of a
+    few meV with either sign -- imaginary half the time -- because the Hessian
+    of a rotationally invariant energy is rotation-invariant only where the
+    gradient vanishes.
+    """
+    from .objective import rigid_basis
+    h = np.asarray(hessian, float)
+    m = np.repeat(np.asarray(masses, float).ravel(), 3)
+    x = np.asarray(positions, float).reshape(-1, 3)
+    if kind == "none" or not h.size:
+        return h.copy()
+    root = np.sqrt(m)
+    com = (x * np.asarray(masses, float).ravel()[:, None]).sum(axis=0) /         float(np.sum(masses))
+    rows = []
+    for row in rigid_basis((x - com).ravel(), kind):
+        rows.append(row * root)              # a rigid motion, mass-weighted
+    q, _ = np.linalg.qr(np.asarray(rows).T)
+    projector = np.eye(h.shape[0]) - q @ q.T
+    d = h / np.outer(root, root)
+    d = projector @ d @ projector
+    return 0.5 * (d + d.T) * np.outer(root, root)

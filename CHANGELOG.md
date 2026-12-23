@@ -58,3 +58,12 @@
   states and count path degeneracies, confirmed by exact isomorphism; atom
   balance is a law; a beam and a size limit are reported; pruning by
   reaction energy; gas-phase networks of one or two molecules.
+- `srxnkit.saddles`: minima and saddles of any objective -- a function of a
+  flat coordinate vector returning energy and forces, never an atoms object.
+  Call counting and the rigid-body projector; FIRE as a stepper and a
+  minimizer; the lowest curvature mode by Lanczos or by dimer rotation and
+  the finite-difference Hessian; the dimer method; ARTn, with a push from
+  the bonds a step forms and breaks and a sequential design of the next
+  push; P-RFO eigenvector following to a saddle of a chosen order,
+  eigenmode-following relaxation to a true minimum, and the descent from a
+  saddle to the minima it joins; and the result records.
