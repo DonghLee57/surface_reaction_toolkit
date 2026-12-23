@@ -38,6 +38,7 @@ from dataclasses import dataclass, field
 from itertools import combinations, permutations, product
 from math import inf
 
+from ..graphs.bonds import bonded_neighbors
 from ..graphs.elements import STANDARD_VALENCE
 
 __all__ = [
@@ -131,20 +132,12 @@ def unpaired_electrons(symbols: Mapping, bonds: Iterable,
                        valence: Mapping = STANDARD_VALENCE) -> int:
     """The fewest unpaired electrons the connectivity allows: 0 for a closed
     shell, 1 for a methyl radical.  An atom bonded to a metal has none."""
-    neighbors = _neighbors(symbols, bonds)
+    neighbors = bonded_neighbors(symbols, bonds)
     return _unpaired(set(symbols), symbols, neighbors, valence)
 
 
 # ---------------------------------------------------------------------------
 # enumeration
-
-
-def _neighbors(symbols, bonds) -> dict:
-    out = {i: set() for i in symbols}
-    for i, j in bonds:
-        out[i].add(j)
-        out[j].add(i)
-    return out
 
 
 def _interchangeable(symbols, neighbors, active, held) -> dict:
@@ -230,7 +223,7 @@ def enumerate_bond_edits(symbols: Mapping, bonds: Iterable, *,
     bonds = {_pair(i, j) for i, j in bonds}
     active = set(symbols) if active is None else set(active)
     max_bonds = dict(max_bonds or {})
-    before = _neighbors(symbols, bonds)
+    before = bonded_neighbors(symbols, bonds)
     classes = _interchangeable(symbols, before, active, set(held))
     metal = {i for i in active if symbols[i] not in valence}
 

@@ -12,11 +12,16 @@ from __future__ import annotations
 
 import numpy as np
 
-from ..graphs.bonds import BOND_SCALE, molecule_bonds
+from ..graphs.bonds import (
+    BOND_SCALE,
+    bonded_neighbors,
+    connected_pieces,
+    molecule_bonds,
+    reached_atoms,
+)
 from ..graphs.relabeling import (
     ISOMORPHISM_LIMIT,
     SAME_STATE_A,
-    connected_pieces,
     least_motion_relabeling,
 )
 from ..numerics import minimum_image
@@ -33,11 +38,7 @@ def _global_bonds(atoms, indices, scale):
 
 def _bridges(members, bonds) -> set:
     """The bonds among ``members`` whose removal disconnects them (Tarjan)."""
-    neighbors = {i: [] for i in members}
-    for i, j in bonds:
-        if i in neighbors and j in neighbors:
-            neighbors[i].append(j)
-            neighbors[j].append(i)
+    neighbors = bonded_neighbors(members, bonds)
     order, low, out, clock = {}, {}, set(), 0
     for root, near in neighbors.items():
         if root in order:
@@ -92,24 +93,17 @@ def molecule_atoms(initial, final, candidates, *, scale: float = BOND_SCALE,
         return candidates
     substrate = set(max(pieces, key=len))
 
-    def neighborhoods(bonds):
-        out = {i: set() for i in range(n)}
-        for i, j in bonds:
-            out[i].add(j)
-            out[j].add(i)
-        return out
-
-    near_i, near_f = neighborhoods(bonds_i), neighborhoods(bonds_f)
+    near_i, near_f = bonded_neighbors(range(n), bonds_i), bonded_neighbors(range(n), bonds_f)
     d = np.asarray(final.positions, float) - np.asarray(initial.positions, float)
     d = minimum_image(d, np.asarray(initial.cell, float), np.asarray(initial.pbc, bool))
     moved = np.linalg.norm(d, axis=1) > moved_A
     changing = {i for i in substrate if near_i[i] != near_f[i] or moved[i]}
 
-    bridges = _bridges(substrate, shared)
-    unbridged = {b for b in shared if b[0] in substrate and b[1] in substrate} - bridges
+    within = {b for b in shared if b[0] in substrate and b[1] in substrate}
+    unbridged = within - _bridges(substrate, within)
     core = set(max(connected_pieces(substrate, unbridged), key=len))
-    tree = neighborhoods([b for b in shared if b[0] in substrate and b[1] in substrate
-                          and not (b[0] in core and b[1] in core)])
+    tree = bonded_neighbors(range(n), [b for b in within
+                                       if not (b[0] in core and b[1] in core)])
     molecule = set()
     for top in sorted(substrate - core):
         if not tree[top] & core:
@@ -135,12 +129,7 @@ def molecule_atoms(initial, final, candidates, *, scale: float = BOND_SCALE,
             node = down[0]
         if not has_change(node):
             continue
-        sub, stack = {node}, [node]
-        while stack:
-            k = stack.pop()
-            sub.update(children[k])
-            stack.extend(children[k])
-        molecule |= sub
+        molecule |= reached_atoms(node, children)
     substrate -= molecule
     return [i for i in candidates if i not in substrate]
 

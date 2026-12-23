@@ -8,6 +8,7 @@ from collections import Counter, deque
 from dataclasses import dataclass, field
 from functools import cached_property
 
+from ..graphs.bonds import bonded_neighbors, ligands_around, reached_atoms
 from ..graphs.elements import HYDROGEN_BOND_ELEMENTS, STANDARD_VALENCE
 
 __all__ = [
@@ -61,6 +62,17 @@ def _gas_tuple(gas: dict) -> tuple:
 # states
 
 
+def _pieces(atoms, neighbors) -> list:
+    """The connected pieces ``atoms`` are in, as sets, in the order met."""
+    seen, out = set(), []
+    for i in atoms:
+        if i not in seen:
+            piece = reached_atoms(i, neighbors)
+            seen |= piece
+            out.append(piece)
+    return out
+
+
 @dataclass(frozen=True)
 class NetworkState:
     """A surface cell as a bond graph, and what it exchanged with the gas.
@@ -106,19 +118,11 @@ class NetworkState:
 
     @cached_property
     def neighbors(self) -> dict:
-        nb = {i: set() for i, _ in self.atoms}
-        for i, j in self.bonds:
-            nb[i].add(j)
-            nb[j].add(i)
-        return nb
+        return bonded_neighbors((i for i, _ in self.atoms), self.bonds)
 
     @cached_property
     def contact_neighbors(self) -> dict:
-        nb = {i: set() for i, _ in self.atoms}
-        for i, j in self.contacts:
-            nb[i].add(j)
-            nb[j].add(i)
-        return nb
+        return bonded_neighbors((i for i, _ in self.atoms), self.contacts)
 
     @property
     def gas_dict(self) -> dict:
@@ -155,21 +159,10 @@ class NetworkState:
 
     def components(self) -> list:
         """Connected pieces, through bonds and contacts."""
-        seen, out = set(), []
-        for i, _ in self.atoms:
-            if i in seen:
-                continue
-            piece, stack = set(), [i]
-            seen.add(i)
-            while stack:
-                k = stack.pop()
-                piece.add(k)
-                for m in self.neighbors[k] | self.contact_neighbors[k]:
-                    if m not in seen:
-                        seen.add(m)
-                        stack.append(m)
-            out.append(piece)
-        return out
+        near = self.neighbors
+        if self.contacts:
+            near = {i: near[i] | self.contact_neighbors[i] for i in near}
+        return _pieces((i for i, _ in self.atoms), near)
 
     def edit(self, *, add_atoms: dict | None = None, form=(), break_=(),
              remove=(), gas: dict | None = None, touch=(),
@@ -225,25 +218,7 @@ class Molecule:
 
     def ligands(self) -> list:
         """``(binding atom, atoms)`` of each piece left when the center goes."""
-        nb = {i: set() for i in self.symbols}
-        for i, j in self.bonds:
-            nb[i].add(j)
-            nb[j].add(i)
-        out, seen = [], {self.center}
-        for start in sorted(nb[self.center]):
-            if start in seen:
-                continue
-            piece, stack = set(), [start]
-            seen.add(start)
-            while stack:
-                k = stack.pop()
-                piece.add(k)
-                for m in nb[k]:
-                    if m not in seen:
-                        seen.add(m)
-                        stack.append(m)
-            out.append((start, piece))
-        return out
+        return ligands_around(self.center, bonded_neighbors(self.symbols, self.bonds))
 
 
 # ---------------------------------------------------------------------------
@@ -339,23 +314,10 @@ def _prune_stale_contacts(state: NetworkState) -> NetworkState:
     return state.edit(untouch=stale) if stale else state
 
 
-def _covalent_pieces(state: NetworkState, atoms) -> list:
-    """Connected components of ``atoms`` through covalent bonds only."""
-    subset, seen, out = set(atoms), set(), []
-    for i in sorted(subset):
-        if i in seen:
-            continue
-        piece, stack = set(), [i]
-        seen.add(i)
-        while stack:
-            k = stack.pop()
-            piece.add(k)
-            for m in state.neighbors[k]:
-                if m in subset and m not in seen:
-                    seen.add(m)
-                    stack.append(m)
-        out.append(piece)
-    return out
+def _covalent_pieces(state: NetworkState, piece) -> list:
+    """What a piece of :meth:`NetworkState.components` is made of, through
+    covalent bonds only."""
+    return _pieces(sorted(piece), state.neighbors)
 
 
 def _release(state: NetworkState, framework) -> NetworkState:
@@ -542,25 +504,9 @@ def _ligands_of(state: NetworkState, center: int, framework) -> list:
     """``(binding atom, atoms)`` of the ligands of an adsorbed center: pieces
     reached through one bond of the center that contain no framework atom and
     are bound to the center by that bond only (chelating ligands are skipped)."""
-    out, seen = [], {center}
-    for start in sorted(state.neighbors[center]):
-        if start in seen:
-            continue
-        piece, stack = set(), [start]
-        seen.add(start)
-        while stack:
-            k = stack.pop()
-            piece.add(k)
-            for m in state.neighbors[k]:
-                if m not in seen:
-                    seen.add(m)
-                    stack.append(m)
-        if piece & framework:
-            continue
-        if sum(1 for m in state.neighbors[center] if m in piece) != 1:
-            continue
-        out.append((start, piece))
-    return out
+    return [(start, piece) for start, piece in ligands_around(center, state.neighbors)
+            if not piece & framework
+            and len(state.neighbors[center] & piece) == 1]
 
 
 def _add_molecule(state: NetworkState, molecule: Molecule, broken=()):

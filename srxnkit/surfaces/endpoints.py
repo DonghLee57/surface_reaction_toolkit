@@ -121,23 +121,12 @@ def _pieces(symbols, x, cell=None, pbc=(False, False, False),
     """The formulas of the bonded pieces, sorted -- ``("H2",)`` whole,
     ``("H", "H")`` split -- and the shortest distance between every two
     pieces (periodic images counted), sorted."""
-    from ..graphs.bonds import bond_pairs
+    from ..graphs.bonds import bond_pairs, connected_pieces
     from ..networks import hill_formula
     from ..numerics import minimum_image
     x = np.asarray(x, float)
-    owner = list(range(len(symbols)))
-
-    def root(i):
-        while owner[i] != i:
-            owner[i] = owner[owner[i]]
-            i = owner[i]
-        return i
-    for i, j in bond_pairs(x, list(symbols), cell, pbc, scale=scale):
-        owner[root(int(i))] = root(int(j))
-    groups = {}
-    for i in range(len(symbols)):
-        groups.setdefault(root(i), []).append(i)
-    members = list(groups.values())
+    members = connected_pieces(range(len(symbols)),
+                               bond_pairs(x, list(symbols), cell, pbc, scale=scale))
     d = x[:, None, :] - x[None, :, :]
     if np.asarray(pbc, bool).any():
         d = minimum_image(d, cell, pbc)
