@@ -97,6 +97,20 @@
   `network_structures` gives every state its start, nothing relaxed;
   `exchange` builds the structures of one ligand exchange. Example:
   `examples/half_reaction_network`, DIPAS on hydroxylated SiO2.
+- `srxnkit.computed_networks`: a generated network computed.
+  `realize_network` builds every state from its parent's relaxed structure
+  and relaxes it, giving a state whose graph does not survive an infinite
+  level; levels prune the network; `network_bands` runs bands on the kept
+  edges only, the by-product lifted off; `artn_exploration` reports minima
+  the families did not generate; `explore_network` runs them in that order.
+  `explore_gas_network` is the gas-phase counterpart: each molecule relaxed
+  alone, a state's level the sum of its molecules, bands between reactant
+  and product complexes (`band_complexes`) with the barrier also given from
+  the separated molecules, ARTn coverage with a Good-Turing estimate of what
+  is unseen. A step's rate is passed in as a function of the relaxed
+  endpoints and saddle. `drawings` draws states and routes as structural
+  formulas (the `draw` extra). Example: `examples/gas_ligand_exchange`,
+  Mo(NtBu)2(NMe2)2 and CPME.
 - `srxnkit.paths.saddle_from_band`: from a band to the saddle that joins its
   ends. A band across which a bond jumps between two images is refined there;
   a stalled saddle search is restarted afresh; a descent that stops at neither
