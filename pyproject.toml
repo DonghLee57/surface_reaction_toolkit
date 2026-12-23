@@ -36,6 +36,7 @@ include = ["srxnkit*"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 filterwarnings = ["error::RuntimeWarning"]
+markers = ["slow: a calculation of a minute or more"]
 
 [tool.ruff]
 target-version = "py310"
