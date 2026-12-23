@@ -304,3 +304,18 @@ def test_a_stretched_molecule_is_whole_a_split_one_in_pieces_across_the_cell_edg
     assert _pieces(["H", "H"], [(0.2, 1, 5), (4.6, 1, 5)], cell, pbc)[0] == ("H2",)
     pieces, apart = _pieces(["H", "H"], [(0.5, 1, 5), (3.0, 1, 5)], cell, pbc)
     assert pieces == ("H", "H") and np.allclose(apart, [2.5])
+
+
+@pytest.mark.parametrize("surface, metal", [(fcc111, "Cu"), (bcc110, "W")])
+def test_the_candidates_do_not_depend_on_the_size_of_the_cell(surface, metal):
+    """In a small cell several images of one site are equally near, and in a
+    skewed one the rounded image is not always the nearest."""
+    def found(size):
+        result = adsorption_candidates(surface(metal, size=(size, size, 3), vacuum=8.0),
+                                       _h2(), binding=(0, 1), height_A=2.0)
+        # a name's angle depends on which site of the orbit stands for it
+        return (sorted(c.name.removesuffix("deg").rstrip("0123456789").rstrip("-")
+                       for c in result.candidates), result.arrangements / size ** 2)
+    large = found(3)
+    assert found(1) == large
+    assert found(2) == large

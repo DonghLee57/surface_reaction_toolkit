@@ -141,7 +141,7 @@ def _tetrahedral_from(axis, length, phase=0.0):
     return out
 
 
-def _methyl(symbols, positions, carbon, axis, phase=0.0):
+def _add_methyl(symbols, positions, carbon, axis, phase=0.0):
     for h in _tetrahedral_from(axis, 1.09, phase):
         symbols.append("H")
         positions.append(positions[carbon] + h)
@@ -161,7 +161,7 @@ def btbmmo() -> Atoms:
             for b in _tetrahedral_from(u, 1.53):
                 symbols.append("C")
                 positions.append(positions[iq] + b)
-                _methyl(symbols, positions, len(positions) - 1, b, phase=0.3)
+                _add_methyl(symbols, positions, len(positions) - 1, b, phase=0.3)
         else:                                       # -N(CH3)2, planar
             n = 1.95 * u
             symbols.append("N")
@@ -172,7 +172,7 @@ def btbmmo() -> Atoms:
                 b = 1.46 * (np.cos(np.radians(60)) * u + sign * np.sin(np.radians(60)) * p)
                 symbols.append("C")
                 positions.append(positions[i_n] + b)
-                _methyl(symbols, positions, len(positions) - 1, b)
+                _add_methyl(symbols, positions, len(positions) - 1, b)
     return Atoms(symbols, positions=positions)
 
 

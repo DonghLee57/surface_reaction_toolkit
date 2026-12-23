@@ -31,6 +31,7 @@ import numpy as np
 
 from ..graphs.bonds import bond_pairs, covalent_distance, molecule_bonds
 from ..graphs.elements import electronegativity
+from ..numerics import minimum_image
 
 __all__ = [
     "LIFT_A",
@@ -109,17 +110,23 @@ def ligands(positions, symbols, center: int, offset: int = 0, *, cell=None,
     return out
 
 
-def _move_fragment_onto(x, symbols, center, fragment, parent):
+def _shortest(d, atoms) -> np.ndarray:
+    """The shortest periodic image of ``d`` in the cell of ``atoms``."""
+    return minimum_image(d, np.asarray(atoms.cell.complete()), atoms.pbc)
+
+
+def _move_fragment_onto(x, atoms, center, fragment, parent):
     """Move ``fragment`` (the center and its remaining ligands) rigidly so the
-    center sits one bond length from ``parent``, on its current side."""
-    d = x[center] - x[parent]
+    center sits one bond length from the nearest image of ``parent``, on its
+    current side."""
+    symbols = atoms.get_chemical_symbols()
+    d = _shortest(x[center] - x[parent], atoms)
     target = covalent_distance(symbols[center], symbols[parent])
     dist = float(np.linalg.norm(d))
     if dist <= 1.2 * target:
         return x
-    shift = x[parent] + d / dist * target - x[center]
     x = x.copy()
-    x[fragment] += shift
+    x[fragment] += d * (target / dist - 1.0)
     return x
 
 
@@ -129,10 +136,8 @@ def product_structure(atoms, center: int, ligand: Ligand, parent: int,
     ``parent``; returns ``(product, kept)`` with ``kept`` the old index of each
     atom of the product."""
     gone = set(ligand.atoms) | {terminal}
-    x = atoms.get_positions()
-    symbols = atoms.get_chemical_symbols()
     fragment = [i for i in molecule_atoms if i not in gone]
-    x = _move_fragment_onto(x, symbols, center, fragment, parent)
+    x = _move_fragment_onto(atoms.get_positions(), atoms, center, fragment, parent)
     kept = [i for i in range(len(atoms)) if i not in gone]
     product = atoms.copy()
     product.set_positions(x)
@@ -149,17 +154,20 @@ def band_end_structure(atoms, center: int, ligand: Ligand, parent: int,
     x = atoms.get_positions().copy()
     symbols = atoms.get_chemical_symbols()
     b = ligand.binding
-    u = x[center] - x[b]
-    u /= np.linalg.norm(u)
-    x[terminal] = x[b] + u * covalent_distance(symbols[b], symbols[terminal])
-    away = x[b] - x[center]
+    u = _shortest(x[center] - x[b], atoms)
+    away = -u
+    u = u / np.linalg.norm(u)
+    onto = x[b] + u * covalent_distance(symbols[b], symbols[terminal])
+    # to the nearest image, so that a band does not take it across the cell;
+    # the by-product is whole up to a lattice vector
+    x[terminal] += _shortest(onto - x[terminal], atoms)
     away[2] = 0.0
     n = np.linalg.norm(away)
     lift = np.array([0.0, 0.0, LIFT_A]) + (away / n if n > 1e-6 else 0.0)
     moved = list(ligand.atoms) + [terminal]
     x[moved] += lift
     fragment = [i for i in molecule_atoms if i not in set(ligand.atoms)]
-    x = _move_fragment_onto(x, symbols, center, fragment, parent)
+    x = _move_fragment_onto(x, atoms, center, fragment, parent)
     out = atoms.copy()
     out.calc = None
     out.set_positions(x)

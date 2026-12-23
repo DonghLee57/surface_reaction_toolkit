@@ -309,3 +309,17 @@ The one wrong DIPAS bond (O...N 1.63 A of 1.78, on the five-coordinate Si of
 the Si-N split) is absent where the states are built one from another as the
 example builds them: there every state has its bonds.  The four TiCl4 states
 of F43 are the same with both routines.
+
+## C06: the library read through for wrong results
+
+Four defects found by reading the modules side by side and running each
+suspicion, no calculator involved.
+
+### Failures
+
+| No. | Where | Symptom | Cause | Change | Kept by | Status |
+|---|---|---|---|---|---|---|
+| F46 | site directions | H2 on fcc(111): 27 arrangements per surface atom in a 1x1 cell, 36 from 3x3 on; hcp(0001) 30 of 36, bcc(110) 33 of 34; names with an `x` (no site there) in 1x1 cells of all five surfaces tried | found: `site_azimuths` and the candidate names took one image of each site, the rounded one; in a small cell several are equally near, in a skewed one the rounded one need not be nearest | all images up to two lattice vectors away (`in_plane_images`) | `test_the_candidates_do_not_depend_on_the_size_of_the_cell` | fixed: the same from 1x1 to 4x4 |
+| F47 | ARTn descents | `explore_network` relaxed the descents with the default settings, whatever it was given | found: `settings` not passed on; the gas version does | passed on | `test_the_relaxation_settings_reach_the_descents_of_artn` | fixed |
+| F48 | ligand exchange | AlCl3 beside an O-H across a cell edge was put on the O 11 degrees above the surface, 57 when both lie inside the cell | found: plain differences of positions in `product_structure` and `band_end_structure` | shortest periodic images; no atom is taken across the cell between the band's ends | `test_an_exchange_across_a_cell_edge_is_the_one_inside_the_cell` | fixed |
+| F49 | example | `examples/gas_ligand_exchange/run.py build` stopped with a `TypeError` | found: two functions named `_methyl`, the later replacing the first | the first renamed | `test_no_function_replaces_another_of_its_name` | fixed; later stages not run |

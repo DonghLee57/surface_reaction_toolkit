@@ -447,7 +447,8 @@ def explore_network(network, slab, molecules: dict, calculator, *,
         out["bands"] = b["bands"]
     for key in artn_states:
         a = artn_exploration(network, real["states"], key, calculator,
-                             searches=artn_searches, tag=tag)
+                             searches=artn_searches, relax_settings=settings,
+                             tag=tag)
         report.extend(a["guards"].verdicts)
         out["artn"].append(a)
     return out

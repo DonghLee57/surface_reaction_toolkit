@@ -101,3 +101,26 @@ def test_the_center_of_a_silane_and_a_chloride():
                                       [-1.27, 1.27, -1.27], [1.27, -1.27, -1.27]])
     assert ticl4[molecule_center(ticl4)].symbol == "Ti"
     assert molecule_center(ticl4, center=2) == 2
+
+
+def test_an_exchange_across_a_cell_edge_is_the_one_inside_the_cell():
+    """The hydroxyl and the molecule on two sides of a cell edge."""
+    def built(shift):
+        atoms, center = _on_hydroxyl()
+        p = atoms.get_positions()
+        p[3:] += [2.0, 0.0, 1.0]                         # too far: moved onto the O
+        atoms.set_positions(p + [6.0, 6.0, 4.0])
+        atoms.set_cell([14.0, 14.0, 20.0])
+        atoms.set_pbc([True, True, False])
+        atoms.translate([shift, 0.0, 0.0])
+        atoms.wrap()
+        lg = ligands(atoms.get_positions()[3:], atoms.get_chemical_symbols()[3:], 0,
+                     offset=3, cell=atoms.cell, pbc=atoms.pbc)[0]
+        molecule = list(range(3, len(atoms)))
+        product, _ = product_structure(atoms, center, lg, 1, 2, molecule)
+        end = band_end_structure(atoms, center, lg, 1, 2, molecule)
+        # no atom crosses the cell between the band's two ends
+        assert np.abs(end.positions - atoms.positions).max() < 7.0
+        return [a.get_all_distances(mic=True, vector=True) for a in (product, end)]
+    for inside, across in zip(built(0.0), built(6.5)):
+        assert np.allclose(inside, across, atol=1e-8)

@@ -64,6 +64,7 @@ __all__ = [
     "Orientation",
     "angle_grid",
     "binding_indices",
+    "in_plane_images",
     "mirror_image",
     "on_one_line",
     "orientations",
@@ -323,6 +324,20 @@ def orientations(tilts_deg=(0.0,), azimuth_step_deg=None, azimuths_deg=None) -> 
     return out
 
 
+def in_plane_images(d, cell) -> np.ndarray:
+    """The images of the displacement ``d`` (2,) up to two lattice vectors of
+    the surface ``cell`` from the rounded one, ``(25, 2)``.
+
+    A direction needs them all: in a small cell several images of one site
+    are equally near, and in a skewed one the rounded image need not be the
+    nearest (:func:`srxnkit.numerics.minimum_image`).
+    """
+    a = np.asarray(cell, float)[:2, :2]
+    f = np.asarray(d, float) @ np.linalg.inv(a)
+    steps = np.stack(np.meshgrid(*[np.arange(-2, 3)] * 2), axis=-1).reshape(-1, 2)
+    return (f - np.round(f) + steps) @ a
+
+
 def site_azimuths(site, every_site, cell, axis=None, tol_A: float = 0.1) -> list:
     """Azimuths (degrees, in the site's frame) from ``site`` toward the
     nearest sites of every orbit label in ``every_site``, itself included.
@@ -331,20 +346,16 @@ def site_azimuths(site, every_site, cell, axis=None, tol_A: float = 0.1) -> list
     directions are kept once to 0.5 degree.  ``axis`` is the rotation taking
     +z onto the site's direction (the identity for a site on the normal).
     """
-    a = np.asarray(cell, float)[:2, :2].T
-    a_inv = np.linalg.inv(a)
     inverse = np.eye(3) if axis is None else np.asarray(axis, float).T
     s = np.asarray(site.position, float)
     by_label = {}
     for other in every_site:
         d = np.asarray(other.position, float) - s
-        f = a_inv @ d[:2]
-        d[:2] = a @ (f - np.round(f))
-        local = inverse @ d
-        length = float(np.hypot(local[0], local[1]))
-        if length < tol_A:
-            continue
-        by_label.setdefault(other.label, []).append((length, local))
+        for image in in_plane_images(d[:2], cell):
+            local = inverse @ np.array([*image, d[2]])
+            length = float(np.hypot(local[0], local[1]))
+            if length >= tol_A:
+                by_label.setdefault(other.label, []).append((length, local))
     azimuths = []
     for found in by_label.values():
         nearest = min(length for length, _ in found)
