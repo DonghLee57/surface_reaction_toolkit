@@ -20,13 +20,10 @@ image*, not which atom, and the bonds it forms and breaks are the same pairs.
 It is a direction, not a path and not a saddle.  The search that follows
 decides where the system goes; that it found the saddle of the hypothesized
 step is checked afterwards, by descending from it to the two minima
-(``verify``), not assumed.  On a 182-atom CpZr precursor on hydroxylated
-SiO2 (the AutoFlow-SRXN transition-state baseline) a dimer started along
-such a direction did not leave the reactant basin: a large fragment
-translation is beyond what one push reaches, and a double-ended path is the
-better start there.
-
-Ported from ``build_bond_change_mode`` of AutoFlow-SRXN (same author).
+(``verify``), not assumed.  For a 182-atom CpZr precursor on hydroxylated
+SiO2, a dimer started along such a direction did not leave the reactant
+basin: a large fragment translation is beyond what one push reaches, and a
+double-ended path is the better start there.
 """
 
 from __future__ import annotations
