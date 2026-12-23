@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ..graphs.elements import HYDROGEN_BOND_ELEMENTS, STANDARD_VALENCE
+from ..graphs.elements import HYDROGEN_BOND_ELEMENTS, STANDARD_VALENCE, is_metal
 from .states import (
     Molecule,
     NetworkState,
@@ -16,11 +16,13 @@ from .states import (
     _release,
     _with_new_bonds,
     hill_formula,
+    slipped_donors,
 )
 
 __all__ = [
     "ContactExchange",
     "DissociativeAdsorption",
+    "HapticityChange",
     "HydrogenBondAdsorption",
     "HydrogenTransfer",
     "LigandExchange",
@@ -138,6 +140,36 @@ class LigandExchange:
                         lig = hill_formula(state.symbols[k] for k in piece)
                         yield (f"{s}-{lig} + {state.symbols[a]}-{self.terminal} -> "
                                f"{s}-{state.symbols[a]} + {lig}{self.terminal}"), new
+
+
+@dataclass(frozen=True)
+class HapticityChange:
+    """``M(eta-n L) -> M(eta-m L)`` and back: a pi system slips on the
+    metal (element in ``centers``; any metal of the adsorbate when empty) by
+    electron pairs (:func:`~.states.slipped_donors`): a cyclopentadienyl
+    between eta-5, eta-3 and eta-1, an allyl between eta-3 and eta-1.  Eta-5
+    to eta-1 is a move of its own, since eta-3 is often no minimum.  An
+    arene or alkene lets go of its last pair by :class:`~.gas.Dissociation`."""
+
+    centers: tuple = ()
+    elements: tuple = ("C",)
+    name: str = "hapticity_change"
+
+    def moves(self, state: NetworkState, ctx: _Context):
+        for m, s in state.atoms:
+            if (not is_metal(s) or (self.centers and s not in self.centers)
+                    or m in ctx.framework or not ctx.may_react(m)):
+                continue
+            for held in sorted({state.donors(m, x) for x in state.neighbors[m]
+                                if state.symbols[x] in self.elements}, key=sorted):
+                for group in slipped_donors(m, min(held), state.symbols,
+                                            state.neighbors, elements=self.elements):
+                    if not all(ctx.may_react(i) for i in group ^ held):
+                        continue
+                    new = state.edit(break_=[(m, i) for i in held - group],
+                                     form=[(m, i) for i in group - held])
+                    if ctx.valence_ok(new, group | {m}):
+                        yield f"{s}: eta-{len(held)} -> eta-{len(group)}", new
 
 
 @dataclass(frozen=True)

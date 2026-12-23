@@ -356,7 +356,12 @@ Shaken with 7net-nano, 0.4 ps at each temperature.
 | F52 | ligand exchange | no state had released C5H6: none on the surface, none of 1299 for CpZrCl3 + H2O at depth 3 | found: ligands with more than one bond to the center were skipped as chelates, and every family broke one Zr-C bond at a time | the atoms by which a pi system holds a metal are one group (`haptic_donors`); it leaves whole when the piece left is closed shell, else only the reacting atom does; `BondChange` counts the group as one broken bond | `test_a_cyclopentadienyl_is_exchanged_for_a_surface_oxygen`, `test_a_proton_takes_the_ring_off_in_the_gas` | fixed: 279 states at depth 3, 11 with C5H6 |
 | F53 | dissociative adsorption | 8 of 27 surface states said "C5H5-Al" with four Zr-C bonds left | found: as F52 | all bonds of the ligand break | `test_a_cyclopentadienyl_moves_to_the_surface_whole` | fixed |
 | F54 | bonds | at 300 K 32 % and at 500 K 49 % of the frames read an amide's methyl carbon as bonded to Zr (3.11 A at rest, limit 3.02 A), another state each time | found: distance alone decided | a carbon with four bonds to non-metals is not bonded to a metal | `test_a_carbon_with_four_bonds_is_not_bonded_to_a_metal_beside_it` | fixed: none |
-| F55 | ring slip | a ring that comes back through a C-H bond is bound by one carbon, and no template takes it to eta-5; `BondChange` moves one bond at a time | found: no family changes the hapticity | none | none | open |
+| F55 | ring slip | a ring that comes back through a C-H bond is bound by one carbon, and no template takes it to eta-5; `BondChange` moves one bond at a time | found: no family changes the hapticity | `HapticityChange`: a pi system lets go of, or takes, its atoms in pairs, the free ones paired in double bonds; in the default families of a precursor with a pi-bound ligand and of the gas phase | `test_cyclopentadiene_comes_back_as_an_eta_5_ring`, `test_a_ring_slips_by_electron_pairs_and_back` | fixed for the templates; `BondChange` alone as before |
 
 The first guess of the state with Cp on Al bonds the ring to a surface O as
 well, as the one with NMe2 on Al does: F43, not the ring.
+
+Eta-3 and eta-1 of CpZr(NMe2)3 itself are no minima: built from the network and
+relaxed with 7net-nano, both go back to eta-5 in 50 and 69 steps, to the same
+energy within 7 meV.  Such a state is dropped when a network is relaxed, and
+with it every step through it, which is why eta-5 to eta-1 is a move of its own.

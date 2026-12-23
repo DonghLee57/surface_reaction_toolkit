@@ -63,6 +63,7 @@ from ..networks import (
     Dissociation,
     DissociativeAdsorption,
     Elimination12,
+    HapticityChange,
     Homolysis,
     HydrogenBondAdsorption,
     HydrogenTransfer,
@@ -75,6 +76,7 @@ from ..networks import (
     SixCenterElimination,
     enumerate_gas_network,
     enumerate_network,
+    slipped_donors,
 )
 from ..numerics import minimum_image
 from ..surfaces.functional_groups import find_groups
@@ -138,7 +140,8 @@ def _unsaturated_ligand_atoms(molecule: Molecule) -> tuple:
 def default_families(molecule: Molecule, *, parent: str, terminal: str,
                      acceptors: tuple, reach: int = 3, max_doses: int = 1) -> list:
     """The reaction families of a protonolysis half-reaction of ``molecule``
-    on ``parent``-``terminal`` groups."""
+    on ``parent``-``terminal`` groups; :class:`HapticityChange` when it has a
+    ligand whose pi system can slip."""
     center = molecule.symbols[molecule.center]
     families = [
         MolecularAdsorption(molecule, parent_elements=(parent,), max_doses=max_doses),
@@ -149,6 +152,9 @@ def default_families(molecule: Molecule, *, parent: str, terminal: str,
         HydrogenTransfer(element=terminal, donors=(parent,), acceptors=(parent,),
                          reach=reach),
     ]
+    if any(slipped_donors(molecule.center, b, molecule.symbols, molecule.neighbors)
+           for b, _ in molecule.ligands()):
+        families.append(HapticityChange(centers=(center,)))
     unsaturated = _unsaturated_ligand_atoms(molecule)
     if unsaturated:
         families.append(HydrogenTransfer(element=terminal, donors=(parent,),
@@ -435,7 +441,8 @@ def gas_families(*, reach: int = 3, migrating: tuple = ("H",),
     of an ether, from its C-O bond only), 1,2-addition across M=Y,
     1,2-elimination with a heteroatom or metal leaving, reductive elimination
     (``B-M-C -> M + B-C``), oxidative addition (``M + A-B -> A-M-B``),
-    alpha-H transfer (``M-A-H -> H-M=A``) and the six-center elimination
+    alpha-H transfer (``M-A-H -> H-M=A``), the slip of a pi system on its metal
+    (:class:`HapticityChange`) and the six-center elimination
     (ester pyrolysis, gamma-H transfer between imido groups); plus
     :class:`Homolysis` when
     ``allow_radicals=True``.  The metal families do nothing on a molecule
@@ -452,6 +459,7 @@ def gas_families(*, reach: int = 3, migrating: tuple = ("H",),
         ReductiveElimination(),
         OxidativeAddition(reach=reach, bimolecular=bimolecular),
         AlphaTransfer(migrating=migrating),
+        HapticityChange(),
     ]
     if allow_radicals:
         out.append(Homolysis())

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from itertools import pairwise
+
 import pytest
 from test_networks import FRAMEWORK, ring_surface
 
@@ -11,6 +13,7 @@ from srxnkit.networks import (
     BondMetathesis,
     Dissociation,
     DissociativeAdsorption,
+    HapticityChange,
     LigandExchange,
     MolecularAdsorption,
     Molecule,
@@ -114,3 +117,61 @@ def test_a_limit_on_the_metal_counts_the_ring_once():
                                      framework=FRAMEWORK, max_depth=1,
                                      max_degree={"Zr": limit}).states) - 1
     assert adducts(5) > 0 and adducts(4) == 0
+
+
+def _slips(symbols, bonds):
+    return {(_haptic(s), molecules_of(s)) for s in _products(_state(symbols, bonds),
+                                                            HapticityChange())}
+
+
+def _on_zirconium(carbons, bonds, held, hydrogens):
+    """A hydrocarbon on ZrCl by the atoms ``held``; ``hydrogens`` of each carbon."""
+    symbols = {0: "Zr", 90: "Cl", **{i: "C" for i in carbons}}
+    pairs = [(0, 90), *bonds, *((0, i) for i in held)]
+    for i, n in zip(carbons, hydrogens):
+        for k in range(n):
+            symbols[100 + 10 * i + k] = "H"
+            pairs.append((i, 100 + 10 * i + k))
+    return symbols, pairs
+
+
+def test_a_ring_slips_by_electron_pairs_and_back():
+    assert {n for n, _ in _slips(*cp_zr_cl3())} == {3, 1}
+    symbols, bonds = cp_zr_cl3()
+    sigma = [b for b in bonds if b[0] != 0 or b[1] in (1, 11, 12, 13)]
+    assert {n for n, _ in _slips(symbols, sigma)} == {3, 5}
+    net = enumerate_gas_network([_state(symbols, bonds)], [HapticityChange()], max_depth=2)
+    edges = {(e.source, e.target) for e in net.edges}
+    assert len(net.states) == 3 and edges == {(b, a) for a, b in edges}
+
+
+@pytest.mark.parametrize("carbons, held, hydrogens, reached", [
+    ((1, 2, 3), (1, 2, 3), (2, 1, 2), {1}),                    # allyl
+    ((1, 2, 3, 4), (1, 2, 3, 4), (2, 1, 1, 2), {2}),           # butadiene
+    ((1, 2), (1, 2), (2, 2), set()),                           # ethene
+    ((1, 2), (1,), (1, 2), set()),                             # vinyl: a sigma bond
+])
+def test_open_pi_systems_slip_by_their_electron_pairs(carbons, held, hydrogens, reached):
+    chain = list(pairwise(carbons))
+    assert {n for n, _ in _slips(*_on_zirconium(carbons, chain, held, hydrogens))} == reached
+
+
+def test_arenes_slip_and_a_phenyl_does_not():
+    ring = [(i, i % 6 + 1) for i in range(1, 7)]
+    six = tuple(range(1, 7))
+    assert {n for n, _ in _slips(*_on_zirconium(six, ring, six, (1,) * 6))} == {4, 2}
+    assert _slips(*_on_zirconium(six, ring, (1,), (0, 1, 1, 1, 1, 1))) == set()
+
+
+def test_cyclopentadiene_comes_back_as_an_eta_5_ring():
+    """The reverse of the protonolysis: a C-H of the diene gives a sigma-bound
+    ring, which slips."""
+    ring = [(i, i % 5 + 1) for i in range(1, 6)]
+    diene = {**{i: "C" for i in range(1, 6)}, **{i + 5: "H" for i in range(1, 6)}, 11: "H"}
+    symbols = {0: "Zr", **diene, 12: "Cl", 13: "Cl", 14: "Cl", 15: "Cl"}
+    bonds = [*ring, *((i, i + 5) for i in range(1, 6)), (1, 11),
+             *((0, i) for i in range(12, 16))]
+    net = enumerate_gas_network([_state(symbols, bonds)],
+                                [BondMetathesis(), HapticityChange()], max_depth=2)
+    held = [s for s in net.states.values() if "C5H5Cl3Zr" in molecules_of(s)]
+    assert {_haptic(s) for s in held} == {1, 3, 5}
