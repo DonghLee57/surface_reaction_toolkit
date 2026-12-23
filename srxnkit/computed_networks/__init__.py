@@ -10,6 +10,8 @@ states; drawings.
     gas       :func:`explore_gas_network`: the gas-phase counterpart -- each
               molecule relaxed alone, pruned, bands between reactant and
               product complexes, ARTn coverage
+    shared    what the two have in common: the band on each edge, the order
+              of the stages, ARTn's verdict
     drawings  2D structural formulas of network states and of routes through
               a network (RDKit, imported when a drawing is made; the ``draw``
               extra)
@@ -20,7 +22,7 @@ the relaxed endpoints and the saddle.  Needs ASE.
 
 from __future__ import annotations
 
-from . import drawings, gas, surface
+from . import drawings, gas, shared, surface
 from .gas import (
     band_complexes,
     explore_gas_network,
@@ -28,8 +30,8 @@ from .gas import (
     gas_network_bands,
     realize_gas_network,
 )
+from .shared import RealizedState
 from .surface import (
-    RealizedState,
     artn_exploration,
     explore_network,
     network_bands,
@@ -49,5 +51,6 @@ __all__ = [
     "network_bands",
     "realize_gas_network",
     "realize_network",
+    "shared",
     "surface",
 ]
