@@ -67,3 +67,10 @@
   push; P-RFO eigenvector following to a saddle of a chosen order,
   eigenmode-following relaxation to a true minimum, and the descent from a
   saddle to the minima it joins; and the result records.
+- `srxnkit.paths`: paths between minima on the same objectives. The nudged
+  elastic band with the improved tangent and a climbing image (stopped and
+  put back when it is pulled up a wall), the energy profile along it and the
+  spline maximum between images; freezing- and growing-string paths grown
+  from both endpoints as a start for the band; and the connection database
+  of minima and saddles, the next pair to join by missing-connection
+  Dijkstra and the chain with the lowest highest saddle.
