@@ -1,7 +1,8 @@
 """Bond graphs of structures: who is bonded to whom, as plain data.
 
 Two atoms are bonded when they are closer than ``scale`` times the sum of
-their covalent radii, measured to the nearest periodic image.  This module is
+their covalent radii, measured to the nearest periodic image; a carbon that
+has its four bonds without a metal is not bonded to one.  This module is
 the one place that rule lives: :data:`BOND_SCALE`, the radii
 (:func:`covalent_radius`, :func:`radii_of`), the bond length a new bond is
 built at (:func:`covalent_distance`), and the bonded pairs of a structure
@@ -10,7 +11,8 @@ and whether two bond graphs are one molecule with atoms exchanged
 (:func:`bond_graph_mapping`).  The walks over a graph are here too: who is
 bonded to each atom (:func:`bonded_neighbors`), what an atom is connected to
 (:func:`reached_atoms`), the connected pieces (:func:`connected_pieces`) and
-the ligands of a center (:func:`ligands_around`).
+the ligands of a center (:func:`ligands_around`) and the atoms one ligand holds
+it by side by side (:func:`haptic_donors`).
 Everything that judges or builds a bond -- dangling bonds, reactive groups,
 placement, coverage, exchanges, reaction networks -- takes them from here.
 The result is data -- symbols and sorted index pairs -- so that the
@@ -28,6 +30,7 @@ from __future__ import annotations
 import numpy as np
 
 from ..numerics import minimum_image
+from .elements import STANDARD_VALENCE, is_metal
 
 __all__ = [
     "BOND_SCALE",
@@ -39,6 +42,7 @@ __all__ = [
     "covalent_distance",
     "covalent_radius",
     "graph_data",
+    "haptic_donors",
     "layer_permutations",
     "ligands_around",
     "molecule_bonds",
@@ -77,6 +81,10 @@ def bond_pairs(positions, symbols, cell=None, pbc=(False, False, False), *,
 
     ``radii`` overrides covalent radii by element, in A (a bond rule for an
     element whose tabulated radius does not fit the chemistry at hand).
+
+    A carbon with four neighbors that are not metals has neither an orbital
+    nor a lone pair left: a metal within the distance (the methyl of an amide
+    on zirconium, 3.1 A away) is a contact, not a bond.
     """
     x = np.asarray(positions, float)
     symbols = list(symbols)
@@ -93,6 +101,11 @@ def bond_pairs(positions, symbols, cell=None, pbc=(False, False, False), *,
     else:
         dist = np.linalg.norm(d, axis=2)
     bonded = dist < scale * (r[:, None] + r[None, :])
+    np.fill_diagonal(bonded, False)
+    metal = np.array([is_metal(q) for q in symbols], bool)
+    full = (np.array([q == "C" for q in symbols], bool)
+            & (bonded[:, ~metal].sum(axis=1) >= STANDARD_VALENCE["C"]))
+    bonded &= ~(full[:, None] & metal[None, :] | metal[:, None] & full[None, :])
     i, j = np.nonzero(np.triu(bonded, k=1))
     return sorted(zip(i.tolist(), j.tolist()))
 
@@ -171,6 +184,26 @@ def ligands_around(center, neighbors) -> list:
             seen |= piece
             out.append((start, piece))
     return out
+
+
+def haptic_donors(center, atom, symbols, neighbors) -> frozenset:
+    """The atoms through which the pi system of a ligand holds the metal
+    ``center``, ``atom`` among them: five for a cyclopentadienyl, three for an
+    allyl, two for an alkene, one for a sigma or dative bond.
+
+    They are the atoms bonded to ``center`` that are reached from ``atom``
+    through each other, each short of its valence without its metals.  A
+    chelate's donors are apart, or saturated, and are bonds of their own.
+    """
+    def unsaturated(i):
+        limit = STANDARD_VALENCE.get(symbols[i])
+        return limit is not None and limit > sum(
+            not is_metal(symbols[j]) for j in neighbors[i])
+
+    if not is_metal(symbols[center]) or not unsaturated(atom):
+        return frozenset((atom,))
+    held = {i: neighbors[i] for i in neighbors[center] if unsaturated(i)}
+    return frozenset(reached_atoms(atom, {i: nb & held.keys() for i, nb in held.items()}))
 
 
 def _refined_colors(start_a, neighbors_a, start_b, neighbors_b):
