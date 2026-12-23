@@ -102,6 +102,17 @@
   ligands past each other; `image_report` measures any images, between them as
   well. `examples/ligand_images` compares numberings and image generators on
   five complexes.
+- `srxnkit.surfaces`: surface states. One `Site` record for a top, bridge
+  or hollow site (`adsorption_sites`, grouped into orbits by the slab's layer
+  operations), a dangling bond of a covalent surface (`dangling_bonds`, with
+  its direction, orbit and capping atom) or a reactive group
+  (`functional_groups`); a molecule placed on a site along its direction and
+  moved clear of the surface, in one start per symmetry-distinct binding atom,
+  orientation and conformer; `adsorption_candidates` and
+  `dissociated_candidates` with their multiplicities; `scan_slab_size` for
+  the thickness and width an adsorption energy needs; `relax_candidates`,
+  relaxed to true minima, read back and merged when one minimum; and
+  pictures of the sites and candidates (the `plot` extra).
 - `srxnkit.atoms`: minima, saddles and paths of any ASE structure through
   any ASE calculator. The active atoms of a structure as an objective, with
   what may move rigidly and endpoints unwrapped across periodic boundaries;

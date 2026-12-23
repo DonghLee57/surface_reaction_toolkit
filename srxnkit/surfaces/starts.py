@@ -1,0 +1,109 @@
+"""Starting configurations of an adsorbate: every distinct conformer, binding atom
+and orientation on one site of every orbit, reduced by the site's operations."""
+
+from __future__ import annotations
+
+import numpy as np
+
+from .orientations import (
+    binding_indices,
+    mirror_image,
+    orientations,
+    same_arrangement,
+    site_azimuths,
+    site_frame,
+    site_rotations,
+)
+from .placement import place_molecule, site_axis
+
+__all__ = []
+
+
+def _binding_choices(binding, n_mol) -> list:
+    """The alternatives to put down: atom indices, or tuples of them for a
+    group bound eta-n.  ``binding`` is one index, ``"all"``, or a list
+    of alternatives -- ``[0, 3]`` two atoms tried in turn, ``[(0, 1, 2, 3, 4)]``
+    one five-atom ring bound as a whole."""
+    if isinstance(binding, str):
+        if binding != "all":
+            raise ValueError(f"binding {binding!r}: an index, a list of "
+                             f"them (tuples for groups), or 'all'")
+        return list(range(n_mol))
+    choices = [binding] if np.isscalar(binding) else list(binding)
+    out = []
+    for choice in choices:
+        group = binding_indices(choice, n_mol)
+        out.append(group[0] if len(group) == 1 else group)
+    return list(dict.fromkeys(out))
+
+
+def _binding_label(binding, symbols) -> str:
+    if isinstance(binding, tuple):
+        return f"eta{len(binding)}-" + ".".join(str(b) for b in binding)
+    return f"{symbols[binding]}{binding}"
+
+
+def enumerate_starts(clean, representatives, operations, conformers, binding,
+                     tilts_deg=(0.0,), azimuth_step_deg=None,
+                     height_A: float | str = 2.0, bond_length_A: float | None = None,
+                     every_site=None) -> tuple:
+    """One start per symmetry-distinct arrangement on every representative site.
+
+    ``representatives`` are :class:`~srxnkit.surfaces.sites.Site` records
+    of any kind (:func:`.placement.slab_sites`); the orientations are
+    measured from each site's direction.  ``conformers`` are ``(index,
+    Atoms)`` pairs of distinct gas minima and ``binding`` the molecule atoms
+    to put down.  ``azimuth_step_deg="sites"`` turns the molecule toward the
+    nearest site of every orbit of ``every_site`` instead of a fixed step
+    (:func:`.orientations.site_azimuths`).  On a site with a mirror, a
+    conformer that is the mirror image of one already tried is skipped: its
+    every start is a mirror image of one of that conformer's.  Returns ``(starts,
+    n_candidates)``; each start is a dict with its label, site, conformer,
+    binding atom, orientation and placed structure.
+    """
+    by_sites = isinstance(azimuth_step_deg, str)
+    if by_sites and (azimuth_step_deg != "sites" or every_site is None):
+        raise ValueError(f"azimuth_step_deg {azimuth_step_deg!r}: a step in degrees, "
+                         f"None, or 'sites' with every_site given")
+    grid = None if by_sites else orientations(tilts_deg, azimuth_step_deg)
+    starts, n_candidates = [], 0
+    for site in representatives:
+        rotations = site_rotations(site, operations, clean.cell)
+        axis = site_axis(site)
+        if by_sites:
+            grid = orientations(tilts_deg, azimuths_deg=site_azimuths(
+                site, every_site, clean.cell, axis))
+        kept = []
+        improper = any(np.linalg.det(w) < 0 for w in rotations)
+        tried = []
+        for k, molecule in conformers:
+            symbols = molecule.get_chemical_symbols()
+            if improper and any(mirror_image(m.get_positions(), molecule.get_positions(),
+                                             symbols) for m in tried):
+                continue
+            tried.append(molecule)
+            for b in binding:
+                frame = site_frame(molecule.get_positions(), b, symbols)
+                for o in grid:
+                    n_candidates += 1
+                    x = frame @ o.rotation().T @ axis.T
+                    if any(same_arrangement(y, x, symbols, rotations)
+                           for y in kept):
+                        continue
+                    kept.append(x)
+                    parts = [site.label]
+                    if len(conformers) > 1:
+                        parts.append(f"c{k}")
+                    if len(binding) > 1 or isinstance(b, tuple):
+                        parts.append(_binding_label(b, symbols))
+                    if len(grid) > 1:
+                        parts.append(f"t{o.tilt_deg:g}_a{o.azimuth_deg:.4g}"
+                                     + (f"_s{o.spin_deg:g}" if o.tilt_deg else ""))
+                    starts.append(dict(
+                        label="_".join(parts), site=site, conformer=k,
+                        binding=b, orientation=o,
+                        structure=place_molecule(clean, molecule, site,
+                                                 binding=b, height_A=height_A,
+                                                 bond_length_A=bond_length_A,
+                                                 orientation=o)))
+    return starts, n_candidates
