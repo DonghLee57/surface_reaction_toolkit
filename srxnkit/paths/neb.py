@@ -137,8 +137,8 @@ def nudged_elastic_band(objective, x_initial, x_final,
     checks nothing about the start.  A transition state between two
     structures needs more around it: endpoints prepared (periodic unwrapping,
     bond-preserving relabeling, :mod:`srxnkit.graphs.relabeling`), a starting
-    band built and checked (IDPP, or rigid-fragment images where it would
-    tear a ligand or pass it through a metal), the climbing image refined and
+    band built and checked (IDPP, or images in which ligands go around the
+    metal where it would tear one or pass it through), the climbing image refined and
     the saddle verified.
 
     ``images`` (endpoints included) replaces the straight-line start, for an

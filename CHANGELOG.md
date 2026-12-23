@@ -105,9 +105,9 @@
 - `srxnkit.atoms`: minima, saddles and paths of any ASE structure through
   any ASE calculator. The active atoms of a structure as an objective, with
   what may move rigidly and endpoints unwrapped across periodic boundaries;
-  a separately built endpoint renumbered by the least motion that keeps
-  every bond; the first band from the bond graph (IDPP, or rigid-fragment
-  images turned about the metal where IDPP would tear a ligand);
+  a separately built endpoint renumbered, keeping every bond, to the
+  shortest path its ligands need; the first band from the bond graph (IDPP, or `ligand_images`
+  turned about the metal where IDPP would tear a ligand);
   `relax_to_minimum`, `find_saddle` (dimer, ARTn, eigenvector following) and
   `minimum_energy_path`, each saddle checked by a vibrational analysis and a
   descent to the minima it joins, written as JSON and extended XYZ;

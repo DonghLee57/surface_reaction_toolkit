@@ -59,6 +59,9 @@ def minimum_image(d, cell, pbc):
     f = d @ np.linalg.inv(c)
     f[..., pbc] -= np.round(f[..., pbc])
     best = f @ c
+    gram = c @ c.T
+    if np.abs(gram - np.diag(np.diag(gram))).max() <= 1.0e-12 * gram.max():
+        return best                          # orthogonal: rounding is exact
     best_n = np.linalg.norm(best, axis=-1)
     for index in np.ndindex(*(3 if p else 1 for p in pbc)):
         s = np.where(pbc, np.array(index) - 1, 0).astype(float)

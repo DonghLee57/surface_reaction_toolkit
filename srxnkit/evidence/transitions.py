@@ -156,6 +156,9 @@ START_CONTACT_FRACTION = 0.5
 #: a bond both endpoints share stretched past this fraction of its longer
 #: endpoint length in the first images is taken as torn
 START_STRETCH_FRACTION = 1.5
+#: and shortened below this fraction of its shorter one, as crushed: a methyl
+#: flattened because two of its hydrogens are numbered the other way round
+START_SHRINK_FRACTION = 0.75
 
 
 def band_start_sound(geometry: dict, start: str, label: str = "band") -> Verdict:
@@ -163,7 +166,8 @@ def band_start_sound(geometry: dict, start: str, label: str = "band") -> Verdict
 
     ``geometry`` holds the images' closest contact (a fraction of the two
     covalent radii) and largest stretch of a shared bond (a multiple of its
-    longer endpoint length), with the pair and bond they belong to and whether
+    longer endpoint length) and shortening (``smallest_shrink``, of its
+    shorter one), with the pair and bonds they belong to and whether
     any coordinate is NaN; ``start`` names how the images were made.
     """
     if geometry["nan"]:
@@ -174,28 +178,37 @@ def band_start_sound(geometry: dict, start: str, label: str = "band") -> Verdict
             interpretation="The interpolation divided by a zero distance: two "
             "atoms coincide on the straight line between the endpoints (a half "
             "turn, a flip, or equivalent ligands exchanged). Relabel the final "
-            "state or start from the rigid-fragment images.")
+            "state or start from images that take the ligands around the metal "
+            "(interpolation='fragments').")
     contact, stretch = geometry["closest_contact"], geometry["largest_stretch"]
     overlap = contact is not None and contact < START_CONTACT_FRACTION
     torn = stretch is not None and stretch > START_STRETCH_FRACTION
-    severity = Severity.FAIL if overlap else Severity.WARN if torn else Severity.PASS
+    shrink = geometry.get("smallest_shrink")
+    crushed = shrink is not None and shrink < START_SHRINK_FRACTION
+    severity = Severity.FAIL if overlap else Severity.WARN if torn or crushed else Severity.PASS
     detail = (f"{label}: {start} start, closest contact "
               f"{'-' if contact is None else f'{contact:.2f}'} of the covalent radii "
               f"{geometry['contact_pair']}, shared bonds stretched up to "
               f"{stretch:.2f}x {geometry['stretched_bond'] or ''}")
+    if crushed:
+        detail += f", shortened to {shrink:.2f}x {geometry['shrunk_bond']}"
     return Verdict(
         "transition.band_start", severity,
         "the band's first images are finite, keep atoms apart and bonds whole",
         float(contact) if contact is not None else None,
-        f"contact >= {START_CONTACT_FRACTION:g}, stretch <= {START_STRETCH_FRACTION:g}",
+        f"contact >= {START_CONTACT_FRACTION:g}, stretch <= {START_STRETCH_FRACTION:g}, "
+        f"shortening >= {START_SHRINK_FRACTION:g}",
         detail,
         interpretation="" if severity is Severity.PASS else
         ("Atoms pass through each other in the starting band: a ligand is "
          "dragged across the metal or the surface." if overlap else
+         "A bond both endpoints share is crushed in the starting band: a group "
+         "turns inside out, two of its atoms numbered the other way round." if
+         not torn else
          "A bond both endpoints share is pulled apart in the starting band: "
          "atoms of different ligands are exchanged, or a ligand is torn on the "
          "way round.") + " A band relaxed from such a start can keep the "
-        "detour. Start from the rigid-fragment images, and if the endpoints "
+        "detour. Start with interpolation='fragments', and if the endpoints "
         "were numbered separately, relabel the final state "
         "(minimum_energy_path relabels them by default, relabel='auto').")
 

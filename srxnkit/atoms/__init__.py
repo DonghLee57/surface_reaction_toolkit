@@ -4,8 +4,8 @@
                 rigidly; endpoints unwrapped across periodic boundaries
     endpoints   a separately built endpoint renumbered onto the first by the
                 least motion that keeps every bond, and the molecule that moves
-    band_start  the first band from the bond graph: IDPP, or rigid-fragment
-                images turned about the metal where IDPP would tear a ligand
+    band_start  the first band from the bond graph: IDPP, or images in
+                which ligands go around the metal where IDPP would tear one
     verify      the independent evidence: imaginary-mode count from a
                 vibrational analysis, and the minima a descent from a saddle
                 reaches

@@ -227,3 +227,45 @@ far, or a ligand leaves, IDPP fails with the right numbering too.
 
 Not covered: ligands bridging two metals, crowded surfaces, neighbors in a
 periodic layer; the random turns change no ligand's place in the complex.
+
+## C04: ligand images as the start of a band in the atoms layer
+
+`atoms.search.band_start_images` takes `paths.ligand_images` in place of its
+own rigid rotation about one donor atom.  The eight cases of C03, 9 images,
+numbered by path, and a precursor on a 361-atom slab.
+
+### Failures
+
+| No. | Where | Symptom | Cause | Change | Kept by | Status |
+|---|---|---|---|---|---|---|
+| F34 | choice of path | Mo(NtBu)2(NMe2)2 turned as a whole started at 0.93 eV, the replaced rotation at 0.00 | found: the shortest way of the atoms can turn ligands against each other, which strains the molecule | motion of a ligand within the molecule costs more (`STRAIN_PRICE`; 0.5, 1 and 2 tried on the eight cases) | `test_a_molecule_that_turns_as_a_whole_is_not_deformed` | fixed; Al(acac)3 to its mirror image got worse, 1.28 -> 1.97 eV |
+| F35 | start check | bands with a methyl turned inside out, or atoms crossing between two images, passed | found: only stretched bonds and contacts at the images were looked at | `start_geometry` also gives the shortest a bond gets and the closest contact between images; below 0.75 of the bond is a warning | `test_a_methyl_turned_inside_out_is_a_warning`, `test_atoms_that_pass_through_each_other_between_images_are_seen` | fixed |
+| F36 | cost | 25 s for one start on the 361-atom slab | found: every substrate atom was compared, and its periodic images searched each time | substrate out of reach is left out; one image search for a piece small in the cell: 2.5 s, same images | none | fixed |
+| F37 | numbering | `relabel="auto"` gives starts of 5 to 31 eV after IDPP in four of the eight cases, by path 0 to 3 | found: it takes the least displacement among the numberings that keep every bond, and two hydrogens exchanged can be the least; a kept exchange of ligands kept its hydrogens too | `match_endpoint` goes on to the numbering of least path (`paths.match_ligands`); in a motion that is asked for, only inside each ligand | `test_an_endpoint_is_numbered_without_turning_a_methyl_inside_out`, `test_exchanged_ligands_stay_exchanged_and_their_hydrogens_are_matched`, `test_a_methyl_turned_with_its_numbers_keeps_its_turn` | fixed |
+| F39 | cost | matching many equal molecules would list every assignment, 12! for twelve | found: the assignments were listed before they were cut off | at most 5040 are listed, the numbering as given first | `test_many_equal_molecules_are_matched_without_listing_every_assignment` | fixed |
+| F38 | images | on the slab a C-H bond is shortened to 0.54 when the bond graph images are asked for | assumed: a methyl turned about its own bond within a ligand is moved in straight lines | none; IDPP polishing removes it, and the IDPP start used by default is sound | none | open |
+
+### Results
+
+Highest image over the higher end, eV, SevenNet nano; starts, *not barriers*.
+
+| Case | replaced rotation | ligand images |
+|---|---|---|
+| Ti(NMe2)4, turned | 0.28 | **0.00** |
+| Mo(NtBu)2(NMe2)2, turned | **0.00** | 0.11 |
+| CpZr(NMe2)3, turned | 6.1 | **0.00** |
+| Co(amidinate)2, turned | 2.2 | **2.1** |
+| Al(acac)3, turned | **0.26** | 0.44 |
+| Al(acac)3, to its mirror image | **1.2** | 2.0 |
+| Ti(NMe2)4, two ligands exchanged | 95 | **2.3** |
+| Ti(NMe2)4 on a silanol, amine released | 179 | **5.2** |
+
+60 new random turns (`sweep.py --count 12 --seed 400`), numbered by path:
+ligand images sound in 60, IDPP in 57.  The table of C03 was measured before
+F34.
+
+With `relabel="auto"` numbered by path (F37), default start, 9 images, the
+higher of the images over the higher end, eV: Ti(NMe2)4 turned 0.00,
+Mo(NtBu)2(NMe2)2 0.00, CpZr(NMe2)3 0.00, Co(amidinate)2 0.00, Al(acac)3 0.29
+and to its mirror image 4.2, two ligands of Ti(NMe2)4 exchanged 3.0, amine
+released from a silanol 5.9.  All eight pass the start check.
