@@ -3,8 +3,9 @@ numbered like the first.
 
 ``molecule_atoms`` tells the adsorbate from the substrate it sits on, even
 when it is bound to it at both ends; ``match_endpoint`` renumbers the final
-structure onto the initial one by bond-preserving least motion
-(:mod:`srxnkit.graphs.relabeling`).
+structure onto the initial one, keeping every bond: by least motion
+(:mod:`srxnkit.graphs.relabeling`), then by the path the ligands need
+(:func:`srxnkit.paths.match_ligands`).
 """
 
 from __future__ import annotations
@@ -14,10 +15,12 @@ import numpy as np
 from ..graphs.bonds import BOND_SCALE, molecule_bonds
 from ..graphs.relabeling import (
     ISOMORPHISM_LIMIT,
+    SAME_STATE_A,
     connected_pieces,
     least_motion_relabeling,
 )
 from ..numerics import minimum_image
+from ..paths.ligand_motion import match_ligands
 
 __all__ = ["match_endpoint", "molecule_atoms"]
 
@@ -142,18 +145,56 @@ def molecule_atoms(initial, final, candidates, *, scale: float = BOND_SCALE,
     return [i for i in candidates if i not in substrate]
 
 
+def _by_path(initial, final, movable, perm, record, scale, keep_numbering) -> list:
+    """``perm`` followed by the renumbering of least path; ``record`` updated.
+    When the numbering asks for a motion (``declined``), which ligand goes
+    where is kept, and only equal atoms inside each are renumbered."""
+    first = final[perm]
+    still = sorted(set(range(len(initial))) - set(movable))
+    cell, pbc = np.asarray(initial.get_cell(), float), np.asarray(initial.pbc, bool)
+    try:
+        order, found = match_ligands(
+            initial.get_positions(), first.get_positions(),
+            initial.get_chemical_symbols(), _global_bonds(initial, movable, scale),
+            _global_bonds(first, movable, scale), held=still, cell=cell, pbc=pbc,
+            exchange_ligands=record["declined"] is None)
+    except ValueError:                 # a changed piece holds other atoms at the far end
+        return perm
+    record["path_price"] = dict(least_motion=found["given"], taken=found["price"])
+    taken = [perm[i] for i in order]
+    if keep_numbering:
+        def largest(numbers):
+            d = final.get_positions()[numbers] - initial.get_positions()
+            return np.linalg.norm(minimum_image(d, cell, pbc)[movable], axis=1).max()
+        if largest(taken) < SAME_STATE_A <= largest(list(range(len(taken)))):
+            return perm
+    record["relabeled"] = [i for i, j in enumerate(taken) if i != j]
+    return taken
+
+
 def match_endpoint(initial, final, movable, *, scale: float = BOND_SCALE,
                    limit: int = ISOMORPHISM_LIMIT, keep_numbering: bool = False):
-    """``final`` with its ``movable`` atoms relabeled onto ``initial``'s by
-    :func:`least_motion_relabeling`, and the record.  Every other atom keeps
-    its index; each endpoint's bonds are its own.  ``keep_numbering``
-    relabels only the fragments whose numbering as given tears bonds."""
+    """``final`` with its ``movable`` atoms relabeled onto ``initial``'s, and
+    the record.  Every other atom keeps its index; each endpoint's bonds are
+    its own.
+
+    :func:`least_motion_relabeling` comes first (``keep_numbering`` is its:
+    the numbers of atoms whose bonds change, and a motion that relabeling
+    would undo, are kept).  The least displacement can still exchange two
+    hydrogens of a methyl, which turns it inside out on the way, so of the
+    numberings that keep every bond :func:`match_ligands` then takes the one
+    with the least path -- when a motion is kept, of those that send each
+    ligand where the caller's does.  The record gives the ``path_price`` of both
+    (``least_motion``, ``taken``; ``None`` when the pieces at the two ends
+    cannot be compared, and least motion stands)."""
     movable = sorted(int(i) for i in movable)
     perm, record = least_motion_relabeling(
         initial.get_chemical_symbols(), initial.get_positions(), final.get_positions(),
         _global_bonds(initial, movable, scale), _global_bonds(final, movable, scale),
         movable=movable, cell=initial.get_cell(), pbc=initial.pbc, limit=limit,
         keep_numbering=keep_numbering)
+    record["path_price"] = None
+    perm = _by_path(initial, final, movable, perm, record, scale, keep_numbering)
     out = final[perm]
     out.set_cell(final.get_cell())
     out.pbc = final.pbc

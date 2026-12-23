@@ -1,5 +1,5 @@
 """The band's first images from the bond graph: relabeling that keeps every
-bond, rigid fragments turned about their metal, and the start check."""
+bond, ligands that go around their metal, and the start check."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ pytest.importorskip("scipy")
 from ase import Atoms
 from scipy.spatial.transform import Rotation
 
-from srxnkit.atoms.band_start import rigid_fragment_images, start_geometry
+from srxnkit.atoms.band_start import fragment_images, start_geometry
 from srxnkit.atoms.endpoints import match_endpoint, molecule_atoms
 from srxnkit.atoms.search import band_start_images, idpp_images
 from srxnkit.evidence.transitions import band_start_sound
@@ -74,7 +74,7 @@ def test_a_separately_numbered_endpoint_is_renumbered_onto_the_first():
 
 
 @pytest.mark.parametrize("case", ["turn 180", "flip", "ligands exchanged"])
-def test_idpp_fails_where_the_rigid_fragments_do_not(case):
+def test_idpp_fails_where_the_bond_graph_images_do_not(case):
     """On the straight line between these endpoints atoms meet: IDPP then
     divides by a zero distance and returns NaN, or pulls a ligand apart."""
     a = _tma()
@@ -94,7 +94,7 @@ def test_idpp_fails_where_the_rigid_fragments_do_not(case):
     g = start_geometry(idpp)
     assert g["nan"] or g["closest_contact"] < 0.5 or g["largest_stretch"] > 1.5
     assert band_start_sound(g, "idpp").severity >= Severity.WARN
-    rigid = rigid_fragment_images(a, b, 7, range(len(a)))
+    rigid = fragment_images(a, b, 7, range(len(a)))
     g = start_geometry(rigid)
     assert not g["nan"] and g["closest_contact"] > 0.8 and g["largest_stretch"] < 1.05
     assert np.allclose(rigid[0].positions, a.positions)
@@ -106,6 +106,31 @@ def test_a_straight_line_through_the_metal_fails_the_start_check():
     g = start_geometry(_straight(a, _turned(a, "z", 170.0)))
     assert g["closest_contact"] < 0.5
     assert band_start_sound(g, "linear").severity is Severity.FAIL
+
+
+def test_a_methyl_turned_inside_out_is_a_warning():
+    """Two hydrogens numbered the other way round: no bond is stretched and no
+    atoms overlap, but the methyl is flattened on the way."""
+    a = Atoms("CH4", positions=[[0, 0, 0], [0.63, 0.63, 0.63], [-0.63, -0.63, 0.63],
+                                [-0.63, 0.63, -0.63], [0.63, -0.63, -0.63]])
+    g = start_geometry(_straight(a, a[[0, 2, 1, 3, 4]], 7))
+    assert g["largest_stretch"] < 1.05 and g["smallest_shrink"] < 0.75
+    assert band_start_sound(g, "linear").severity >= Severity.WARN
+
+
+def test_atoms_that_pass_through_each_other_between_images_are_seen():
+    """Both images are clear of each other; the way between them is not."""
+    images = [Atoms("Ar2", positions=[[0, 0, 0], [x, 0, 0]]) for x in (9, 3, -3, -9)]
+    g = start_geometry(images)
+    assert g["closest_contact"] < 1e-6
+    assert band_start_sound(g, "given").severity is Severity.FAIL
+
+
+def test_a_molecule_that_turns_as_a_whole_is_not_deformed():
+    a = _tma()
+    images = fragment_images(a, _turned(a, "x", 100.0), 5, range(len(a)))
+    for image in images[1:-1]:
+        assert np.allclose(image.get_all_distances(), a.get_all_distances(), atol=1e-6)
 
 
 def test_a_torn_ligand_is_a_warning():
@@ -133,13 +158,13 @@ def test_a_sound_idpp_start_is_kept():
     assert record["method"] == "idpp" and record["verdict"].severity is Severity.PASS
 
 
-def test_a_ligand_that_loses_an_atom_splits_into_rigid_pieces():
+def test_a_ligand_that_loses_an_atom_splits_into_pieces():
     """The H that leaves a methyl is no longer bonded to it at the far end, so
     the methyl's remaining atoms turn as one piece and the H moves alone."""
     a = _tma()
     b = _turned(a, "z", 90.0)
     b.positions[2] += [0.0, 0.0, 2.5]            # one H pulled off its carbon
-    images = rigid_fragment_images(a, b, 5, range(len(a)))
+    images = fragment_images(a, b, 5, range(len(a)))
     g = start_geometry(images)
     assert not g["nan"] and g["closest_contact"] > 0.5
 
@@ -210,3 +235,53 @@ def test_a_molecule_turning_in_a_small_cell_is_not_torn():
     whole = lengths(initial.positions)
     assert lengths(unwrap_to(initial, final)).max() > 2.0          # each to its own image
     assert np.allclose(lengths(unwrap_to(initial, final, molecule)), whole, atol=1e-8)
+
+
+def _hydrogens_swapped(atoms):
+    """The same structure, two hydrogens of each methyl numbered the other way."""
+    order = list(range(len(atoms)))
+    for lig in LIGANDS:
+        order[lig[1]], order[lig[2]] = order[lig[2]], order[lig[1]]
+    return atoms[order]
+
+
+def _smallest_shrink(initial, final):
+    return start_geometry(fragment_images(initial, final, 5, range(len(initial))))[
+        "smallest_shrink"]
+
+
+def test_an_endpoint_is_numbered_without_turning_a_methyl_inside_out():
+    a = _tma()
+    b = _hydrogens_swapped(_turned(a, "x", 100.0))
+    assert _smallest_shrink(a, b) < 0.75
+    got, record = match_endpoint(a, b, range(len(a)), keep_numbering=True)
+    assert _smallest_shrink(a, got) > 0.95
+    assert record["path_price"]["taken"] <= record["path_price"]["least_motion"]
+
+
+def test_exchanged_ligands_stay_exchanged_and_their_hydrogens_are_matched():
+    a = _tma()
+    order = list(range(len(a)))
+    for x, y in zip(LIGANDS[0], LIGANDS[1]):
+        order[x], order[y] = y, x
+    b = _hydrogens_swapped(a[order])
+    got, record = match_endpoint(a, b, range(len(a)), keep_numbering=True)
+    assert "same state" in record["declined"]
+    carbons = [lig[0] for lig in LIGANDS]
+    assert np.allclose(got.positions[carbons], a.positions[[5, 1, 9]])
+    assert _smallest_shrink(a, b) < 0.75
+    assert _smallest_shrink(a, got) > 0.9
+
+
+def test_a_methyl_turned_with_its_numbers_keeps_its_turn():
+    a = _tma()
+    b = a[[0, 1, 3, 4, 2, *range(5, 13)]]                # 120 degrees about Al-C
+    got, record = match_endpoint(a, b, range(len(a)), keep_numbering=True)
+    assert np.allclose(got.positions, b.positions) and record["relabeled"] == []
+
+
+def test_many_equal_molecules_are_matched_without_listing_every_assignment():
+    a = Atoms("He12", positions=[[4.0 * i, 0, 0] for i in range(12)])
+    b = a[list(range(11, -1, -1))]
+    got, _ = match_endpoint(a, b, range(12))
+    assert np.allclose(got.positions, a.positions)

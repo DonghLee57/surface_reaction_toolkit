@@ -52,7 +52,7 @@ from ..saddles import (
 )
 from ..saddles.objective import CountedObjective, RigidProjector
 from ..saddles.results import SaddleResult
-from .band_start import rigid_fragment_images, start_geometry
+from .band_start import fragment_images, start_geometry
 from .endpoints import match_endpoint, molecule_atoms
 from .objective import AtomsObjective, largest_displacement, rigid_kind, unwrap_to
 from .verify import classify_stationary_point, descend_and_match
@@ -429,9 +429,9 @@ def band_start_images(initial, final, n_images: int, movable, *,
 
     ``prefer="idpp"`` keeps the IDPP images when they pass
     :func:`~srxnkit.evidence.transitions.band_start_sound`, and otherwise
-    takes the rigid-fragment images (:mod:`.band_start`), polished by IDPP
+    takes the images from the bond graph (:mod:`.band_start`), polished by IDPP
     when that keeps them sound.  ``prefer="fragments"`` starts from the
-    rigid-fragment images.  The record names what was used and why, with the
+    images from the bond graph.  The record names what was used and why, with the
     verdict of the images used under ``verdict``.
     """
     tried = []
@@ -445,7 +445,7 @@ def band_start_images(initial, final, n_images: int, movable, *,
             return idpp, check
         tried.append(dict(method="idpp", geometry=check["geometry"],
                           detail=check["verdict"].detail))
-    rigid = rigid_fragment_images(initial, final, n_images, movable)
+    rigid = fragment_images(initial, final, n_images, movable)
     check = _start_check(rigid, "fragments", tag)
     try:
         polished = _polished(rigid)
@@ -658,19 +658,20 @@ def minimum_energy_path(initial, final, calculator=None, *, active=None,
     grown from both endpoints on the potential itself -- ``"fsm"`` (freezing)
     or ``"gsm"`` (growing, :mod:`srxnkit.paths.strings`), whose force
     calls are recorded beside the band's; ``images`` replaces all of them.
-    ``"fragments"`` turns each ligand or molecule rigidly about the metal
-    holding it (:mod:`.band_start`); an IDPP start that has NaN coordinates,
+    ``"fragments"`` turns each ligand or molecule about the metal holding it
+    and past the others (:mod:`.band_start`); an IDPP start that has NaN coordinates,
     overlapping atoms or a torn bond is replaced by it, and the band record
     says so under ``start``.
 
     ``relabel`` renumbers ``final``'s equivalent atoms onto ``initial``'s
-    before anything is interpolated, by the least motion that keeps every
-    bond (:mod:`srxnkit.graphs.relabeling`) -- what endpoints built
+    before anything is interpolated, keeping every bond, to the shortest path
+    its ligands need (:func:`~.endpoints.match_endpoint`) -- what endpoints built
     separately, or with their ligands listed in another order, need.
     ``"auto"`` (the default) leaves the numbering where it carries a choice:
     every atom whose bonds a reaction changes keeps its number, and nothing
     is relabeled when relabeling would make the endpoints the same state (a
-    methyl turned by 120 degrees with its numbers is a rotation asked for).
+    methyl turned by 120 degrees with its numbers is a rotation asked for;
+    of two ligands exchanged, only the atoms inside each are matched).
     Bare atoms have no bonds to match and keep theirs.  ``True`` (or the atom
     indices allowed to move; ``True`` means every movable atom that is not
     substrate) matches the reacting atoms by least motion too and undoes
