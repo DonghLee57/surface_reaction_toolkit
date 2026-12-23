@@ -106,7 +106,9 @@ def test_minimum_image_is_the_shortest_image_in_a_skewed_cell():
     cell = np.array([[1.0, 0, 0], [0.5, np.sqrt(3) / 2, 0], [0, 0, 10.0]])
     d = 0.4 * cell[0] + 0.4 * cell[1]
     got = minimum_image(d, cell, [True, True, False])
-    assert np.allclose(got, -0.6 * cell[0] + 0.4 * cell[1])
+    # two images are equally short; rounding picks either
+    tied = (-0.6 * cell[0] + 0.4 * cell[1], 0.4 * cell[0] - 0.6 * cell[1])
+    assert any(np.allclose(got, t) for t in tied)
     assert np.linalg.norm(got) == pytest.approx(np.sqrt(0.28))
     # many random displacements: never longer than any neighboring image
     rng = np.random.default_rng(0)
