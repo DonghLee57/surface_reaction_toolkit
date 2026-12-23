@@ -5,9 +5,9 @@ from itertools import combinations, product
 
 import pytest
 
+from srxnkit.graphs.elements import STANDARD_VALENCE
 from srxnkit.networks.bond_changes import (
     LONE_PAIRS,
-    VALENCE,
     enumerate_bond_edits,
     unpaired_electrons,
 )
@@ -40,15 +40,15 @@ def _is_molecule(symbols, bonds):
     """Bond orders exist that fill every non-metal; one bonded to a metal may
     stay short, or give the metal its lone pairs."""
     degree = {i: sum(i in b for b in bonds) for i in symbols}
-    free = {i for b in bonds for i, j in (b, b[::-1]) if symbols[j] not in VALENCE}
+    free = {i for b in bonds for i, j in (b, b[::-1]) if symbols[j] not in STANDARD_VALENCE}
     for i, s in symbols.items():
-        on_metal = sum(i in b and any(symbols[j] not in VALENCE for j in b)
+        on_metal = sum(i in b and any(symbols[j] not in STANDARD_VALENCE for j in b)
                        for b in bonds)
-        if s in VALENCE and (degree[i] - on_metal > VALENCE[s]
-                             or degree[i] > VALENCE[s] + LONE_PAIRS.get(s, 0)
-                             or (not on_metal and degree[i] > VALENCE[s])):
+        if s in STANDARD_VALENCE and (degree[i] - on_metal > STANDARD_VALENCE[s]
+                             or degree[i] > STANDARD_VALENCE[s] + LONE_PAIRS.get(s, 0)
+                             or (not on_metal and degree[i] > STANDARD_VALENCE[s])):
             return False
-    short = {i: VALENCE.get(s, 0) - degree[i] for i, s in symbols.items()}
+    short = {i: STANDARD_VALENCE.get(s, 0) - degree[i] for i, s in symbols.items()}
     double = [b for b in bonds if all(short[i] > 0 for i in b)]
     for orders in product((0, 1, 2), repeat=len(double)):
         left = dict(short)
@@ -76,7 +76,7 @@ def test_every_step_of_an_exhaustive_search_is_found(molecules):
 
     def pi(present):
         return [b for b in present if all(
-            sum(i in p for p in present) < VALENCE.get(symbols[i], 0) for i in b)]
+            sum(i in p for p in present) < STANDARD_VALENCE.get(symbols[i], 0) for i in b)]
 
     expected = set()
     for n, m in product(range(3), repeat=2):
@@ -105,7 +105,7 @@ def test_pi_bonds_need_no_third_bond_change():
     found = {(e.broken, e.formed) for e in enumerate_bond_edits(symbols, bonds)}
     assert (((6, 7),), ((0, 6), (1, 7))) in found               # HCl adds to C=C
     butadiene = ("CCCC", [(0, 1), (1, 2), (2, 3)])
-    carbons = {**VALENCE, "C": 2}       # two ends and two middles of CH: pi only
+    carbons = {**STANDARD_VALENCE, "C": 2}       # two ends and two middles of CH: pi only
     assert unpaired_electrons({0: "C", 1: "C"}, [(0, 1)], carbons) == 0
     symbols, bonds = _together(butadiene, ("CC", [(0, 1)]))
     hydrogens = [(0, 2), (1, 1), (2, 1), (3, 2), (4, 2), (5, 2)]

@@ -25,7 +25,8 @@ from __future__ import annotations
 from collections.abc import Hashable, Iterable, Iterator, Mapping
 from itertools import combinations, product
 
-from .bond_changes import VALENCE, BondEdit, enumerate_bond_edits
+from ..graphs.elements import STANDARD_VALENCE
+from .bond_changes import BondEdit, enumerate_bond_edits
 
 __all__ = ["contract_surface", "place_step", "surface_sites", "surface_steps"]
 
@@ -40,7 +41,7 @@ def contract_surface(symbols: Mapping, bonds: Iterable, surface: Iterable,
     ``node``, the lowest of them.  Atoms of the slab nothing is bonded to can
     be left out of ``symbols``; the bonds within the surface are dropped."""
     surface = set(surface)
-    wrong = sorted({symbols[i] for i in surface if symbols[i] in VALENCE})
+    wrong = sorted({symbols[i] for i in surface if symbols[i] in STANDARD_VALENCE})
     if wrong or not surface:
         raise ValueError(f"only metal atoms are contracted, not {wrong or 'nothing'}: the "
                          "bonds of a covalent surface are counted one by one")

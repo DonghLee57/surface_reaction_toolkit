@@ -27,7 +27,7 @@ from functools import cache
 
 import numpy as np
 
-from ..networks.bond_changes import VALENCE
+from ..graphs.elements import STANDARD_VALENCE
 from ..numerics import minimum_image
 
 __all__ = ["CONTACT_SCALE", "Embedding", "contact_distance", "embed_graph"]
@@ -99,7 +99,7 @@ def _angle(symbols, center, nb, short) -> tuple[float, bool]:
     """``(degrees, exact)`` between two bonds of ``center``; not exact: at
     least that."""
     n, s = len(nb), symbols[center]
-    if s not in VALENCE:
+    if s not in STANDARD_VALENCE:
         return (100.0 if n <= 4 else 80.0 if n <= 6 else 60.0), False
     if n == 4:
         return 109.47, True
@@ -163,8 +163,8 @@ def embed_graph(positions, symbols, bonds: Iterable, mobile: Iterable, *,
     else:
         known = {(min(b), max(b)) for b in known_bonds}
     nb, old = _graph(n, bonds), _graph(n, known)
-    short = [max(0, VALENCE.get(s, 0) - len(nb[i])) for i, s in enumerate(symbols)]
-    was_short = [max(0, VALENCE.get(s, 0) - len(old[i])) for i, s in enumerate(symbols)]
+    short = [max(0, STANDARD_VALENCE.get(s, 0) - len(nb[i])) for i, s in enumerate(symbols)]
+    was_short = [max(0, STANDARD_VALENCE.get(s, 0) - len(old[i])) for i, s in enumerate(symbols)]
 
     # springs: pair, distance, stiffness, and whether only a lower bound
     springs: dict = {}

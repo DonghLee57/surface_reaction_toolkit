@@ -38,19 +38,15 @@ from dataclasses import dataclass, field
 from itertools import combinations, permutations, product
 from math import inf
 
+from ..graphs.elements import STANDARD_VALENCE
+
 __all__ = [
     "LONE_PAIRS",
-    "VALENCE",
     "BondChange",
     "BondEdit",
     "enumerate_bond_edits",
     "unpaired_electrons",
 ]
-
-#: bonds of a neutral closed-shell atom, counting orders; an element not
-#: listed is a metal
-VALENCE = {"H": 1, "F": 1, "Cl": 1, "Br": 1, "I": 1, "O": 2, "S": 2, "Se": 2,
-           "N": 3, "P": 3, "As": 3, "B": 3, "C": 4, "Si": 4, "Ge": 4}
 
 #: lone pairs a neutral atom can give to a metal
 LONE_PAIRS = {"N": 1, "P": 1, "As": 1, "O": 2, "S": 2, "Se": 2,
@@ -132,7 +128,7 @@ def _unpaired(region, symbols, neighbors, valence) -> int:
 
 
 def unpaired_electrons(symbols: Mapping, bonds: Iterable,
-                       valence: Mapping = VALENCE) -> int:
+                       valence: Mapping = STANDARD_VALENCE) -> int:
     """The fewest unpaired electrons the connectivity allows: 0 for a closed
     shell, 1 for a methyl radical.  An atom bonded to a metal has none."""
     neighbors = _neighbors(symbols, bonds)
@@ -211,7 +207,7 @@ def enumerate_bond_edits(symbols: Mapping, bonds: Iterable, *,
                          held: Iterable = (),
                          breakable: Callable | None = None,
                          formable: Callable | None = None,
-                         valence: Mapping = VALENCE,
+                         valence: Mapping = STANDARD_VALENCE,
                          lone_pairs: Mapping = LONE_PAIRS,
                          max_bonds: Mapping | None = None,
                          extra_unpaired: int = 0,
@@ -361,7 +357,7 @@ class BondChange:
     reach: int = 4
     max_doses: int = 1
     framework_bonds: frozenset = frozenset()
-    valence: Mapping = field(default_factory=lambda: VALENCE, hash=False)
+    valence: Mapping = field(default_factory=lambda: STANDARD_VALENCE, hash=False)
     lone_pairs: Mapping = field(default_factory=lambda: LONE_PAIRS, hash=False)
     max_bonds: Mapping | None = field(default=None, hash=False)
     extra_unpaired: int = 0
