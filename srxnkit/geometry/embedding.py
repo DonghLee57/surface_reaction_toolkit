@@ -13,7 +13,12 @@ the known part is kept and only the changed part is guessed:
   oxygen, a metal);
 * atoms two bonds apart or closer aside, no pair comes nearer than
   :data:`~srxnkit.graphs.contacts.CONTACT_SCALE` of its van der Waals distance, or than it already was
-  inside a fragment that is kept.
+  inside a fragment that is kept;
+* and no pair the graph does not bond, two bonds apart included, comes nearer
+  than :data:`APART_SCALE` of its covalent distance, beyond where
+  :mod:`srxnkit.graphs.bonds` reads a bond -- so the positions have the
+  graph's bonds and no others.  Two metals are exempt: a metal adsorbate over
+  a metal surface is not bonded to it by the graph, and is not kept off it.
 
 The result is a starting structure for a calculator, and :class:`Embedding`
 says whether it is a sound one: which bonds it has, and its closest contact.
@@ -28,10 +33,14 @@ import numpy as np
 
 from ..graphs.bonds import BOND_SCALE, covalent_radius
 from ..graphs.contacts import CONTACT_SCALE, contact_distance, contact_radius
-from ..graphs.elements import STANDARD_VALENCE
+from ..graphs.elements import STANDARD_VALENCE, is_metal
 from ..numerics import minimum_image
 
-__all__ = ["Embedding", "embed_graph"]
+__all__ = ["APART_SCALE", "Embedding", "embed_graph"]
+
+#: pairs not bonded are kept beyond this times their covalent distance, above
+#: :data:`~srxnkit.graphs.bonds.BOND_SCALE` (1.2), where a bond is read
+APART_SCALE = 1.3
 
 #: a double bond over the single one
 _MULTIPLE = 0.87
@@ -95,7 +104,8 @@ def embed_graph(positions, symbols, bonds: Iterable, mobile: Iterable, *,
                 cell=None, pbc=(False, False, False),
                 reference=None, known_bonds: Iterable | None = None,
                 contacts: Mapping | None = None,
-                max_iterations: int = 300) -> Embedding:
+                max_iterations: int = 300, restarts: int = 0,
+                seed: int = 0) -> Embedding:
     """Move the ``mobile`` atoms so that the structure has the graph ``bonds``.
 
     ``positions`` are the start.  ``reference`` (default: the start) is a
@@ -103,6 +113,13 @@ def embed_graph(positions, symbols, bonds: Iterable, mobile: Iterable, *,
     it shows): what the two graphs share keeps its lengths and angles.
     ``contacts`` -- ``{(i, j): distance}`` of pairs to hold near each other
     without a bond.  Indices throughout; everything not mobile is held.
+
+    The springs have local minima: an atom can be held on the wrong side of
+    its neighbors.  With ``restarts``, a result that is not
+    :meth:`~Embedding.sound` is tried again that many times, each mobile piece
+    of the graph turned at random (from ``seed``) about the held atoms it is
+    bonded to, and the best result is kept: fewest wrong bonds and inverted
+    centers, then the farthest closest contact.
     """
     from scipy.optimize import minimize
     start = np.array(positions, float)
@@ -113,7 +130,7 @@ def embed_graph(positions, symbols, bonds: Iterable, mobile: Iterable, *,
     is_mobile = np.zeros(n, bool)
     is_mobile[mobile] = True
     pbc = np.asarray(pbc, bool)
-    cell = np.eye(3) if cell is None else np.asarray(cell, float)
+    cell = _spanning(np.eye(3) if cell is None else np.asarray(cell, float), pbc)
     bonds = sorted({(min(b), max(b)) for b in bonds})
     covalent = np.array([covalent_radius(s) for s in symbols])
 
@@ -162,6 +179,12 @@ def embed_graph(positions, symbols, bonds: Iterable, mobile: Iterable, *,
         return springs[pair][0] if pair in springs else distance(*pair)
 
     lengths_wanted = {b: v[0] for b, v in springs.items()}
+
+    def apart(i, j):
+        """How far a pair the graph does not bond must stay: beyond a bond."""
+        if is_metal(symbols[i]) and is_metal(symbols[j]):
+            return 0.0
+        return APART_SCALE * (covalent[i] + covalent[j])
     for c in range(n):
         around = sorted(nb[c])
         if len(around) < 2 or not (is_mobile[c] or is_mobile[around].any()):
@@ -182,6 +205,8 @@ def embed_graph(positions, symbols, bonds: Iterable, mobile: Iterable, *,
                 if (i, j) in springs:            # opposite corners of a square
                     first = springs[i, j]
                     new = min(first, new) if kept else (min(first[0], new[0]), 2.0, True)
+                if new[0] < apart(i, j):         # two bonds apart is not bonded,
+                    new = (apart(i, j), 10.0, True)    # held as hard as a bond
                 springs[i, j] = new
     # a kept double bond keeps its substituents in plane
     for i, j in known & set(bonds):
@@ -209,12 +234,12 @@ def embed_graph(positions, symbols, bonds: Iterable, mobile: Iterable, *,
             (polar_h[i] and symbols[j] in _POLAR) or (polar_h[j] and symbols[i] in _POLAR)))
         pair = (min(i, j), max(i, j))
         if pair in held_near:
-            d = min(d, held_near[pair][0])
+            return min(d, held_near[pair][0])
         if pieces[i] == pieces[j] and (is_mobile[i] or is_mobile[j]):
             was = distance(i, j)
             if was > BOND_SCALE * (covalent[i] + covalent[j]):
                 d = min(d, was)
-        return d
+        return max(d, apart(i, j))
 
     pairs = np.array(list(springs), int).reshape(-1, 2)
     target = np.array([v[0] for v in springs.values()])
@@ -267,39 +292,90 @@ def embed_graph(positions, symbols, bonds: Iterable, mobile: Iterable, *,
         y[mobile] = out.x.reshape(-1, 3)
         return y
 
+    def judged(x):
+        i, j, shift, low = crowding(x, 0.0)
+        r = np.linalg.norm(x[j] - x[i] + shift, axis=1)
+        closest, pair = np.inf, ()
+        if len(r):
+            k = int(np.argmin(r / low))
+            closest, pair = float(r[k] / low[k]), (int(i[k]), int(j[k]))
+        bonded = {(min(a, b), max(a, b)) for a, b in zip(
+            i[r < BOND_SCALE * (covalent[i] + covalent[j])].tolist(),
+            j[r < BOND_SCALE * (covalent[i] + covalent[j])].tolist())}
+        close = [p for p in near if is_mobile[p[0]] or is_mobile[p[1]]]
+        bonded |= {p for p, d in zip(close, lengths(close, x))
+                   if d < BOND_SCALE * (covalent[p[0]] + covalent[p[1]])}
+        wanted = {b for b in bonds if is_mobile[b[0]] or is_mobile[b[1]]}
+        stretch = max((abs(d / lengths_wanted[b] - 1) for b, d in zip(
+            lengths_wanted, lengths(list(lengths_wanted), x))), default=0.0)
+
+        def handedness(c, at):
+            a, b, d = (image(at[k] - at[c]) for k in sorted(nb[c])[:3])
+            return np.linalg.det([a, b, d]) / np.prod([np.linalg.norm(v) for v in (a, b, d)])
+
+        inverted = [c for c in range(n) if len(nb[c]) == 4 and nb[c] == old[c]
+                    and (is_mobile[c] or is_mobile[sorted(nb[c])].any())
+                    and handedness(c, x) * handedness(c, known_at) < 0]
+        return Embedding(x, tuple(sorted(wanted - bonded)), tuple(sorted(bonded - wanted)),
+                         closest, pair, stretch, tuple(inverted))
+
     if not mobile.size:
         return Embedding(start, (), (), np.inf, (), 0.0, ())
-    x = start.copy()
-    for repulsion in (0.5, 5.0, 5.0, 5.0):       # soft first, to pass by
-        last = x
-        x = minimized(x, repulsion, max_iterations)
-        if np.abs(x - last).max() < 0.01:
-            break
-    i, j, shift, low = crowding(x, 0.0)
-    r = np.linalg.norm(x[j] - x[i] + shift, axis=1)
-    closest, pair = np.inf, ()
-    if len(r):
-        k = int(np.argmin(r / low))
-        closest, pair = float(r[k] / low[k]), (int(i[k]), int(j[k]))
-    bonded = {(min(a, b), max(a, b)) for a, b in zip(
-        i[r < BOND_SCALE * (covalent[i] + covalent[j])].tolist(),
-        j[r < BOND_SCALE * (covalent[i] + covalent[j])].tolist())}
-    close = [p for p in near if is_mobile[p[0]] or is_mobile[p[1]]]
-    bonded |= {p for p, d in zip(close, lengths(close, x))
-               if d < BOND_SCALE * (covalent[p[0]] + covalent[p[1]])}
-    wanted = {b for b in bonds if is_mobile[b[0]] or is_mobile[b[1]]}
-    stretch = max((abs(d / lengths_wanted[b] - 1) for b, d in zip(
-        lengths_wanted, lengths(list(lengths_wanted), x))), default=0.0)
 
-    def handedness(c, at):
-        a, b, d = (image(at[k] - at[c]) for k in sorted(nb[c])[:3])
-        return np.linalg.det([a, b, d]) / np.prod([np.linalg.norm(v) for v in (a, b, d)])
+    def solved(x):
+        for repulsion in (0.5, 5.0, 5.0, 5.0):       # soft first, to pass by
+            last = x
+            x = minimized(x, repulsion, max_iterations)
+            if np.abs(x - last).max() < 0.01:
+                break
+        return judged(x)
 
-    inverted = [c for c in range(n) if len(nb[c]) == 4 and nb[c] == old[c]
-                and (is_mobile[c] or is_mobile[sorted(nb[c])].any())
-                and handedness(c, x) * handedness(c, known_at) < 0]
-    return Embedding(x, tuple(sorted(wanted - bonded)), tuple(sorted(bonded - wanted)),
-                     closest, pair, stretch, tuple(inverted))
+    best = solved(start.copy())
+    if restarts and not best.sound():
+        rng = np.random.default_rng(seed)
+        moving = _mobile_pieces(n, bonds, is_mobile)
+        for _ in range(restarts):
+            got = solved(_turned(start, moving, nb, is_mobile, image, rng))
+            if _rank(got) < _rank(best):
+                best = got
+            if best.sound():
+                break
+    return best
+
+
+
+def _rank(e: Embedding) -> tuple:
+    """Smaller is better: wrong bonds and inverted centers, then crowding."""
+    return (len(e.missing) + len(e.extra) + len(e.inverted), -min(e.closest, 1.0),
+            e.stretch)
+
+
+def _mobile_pieces(n, bonds, is_mobile) -> list:
+    """The connected pieces of the mobile atoms, bonds among them only."""
+    inner = [b for b in bonds if is_mobile[b[0]] and is_mobile[b[1]]]
+    label = _pieces(n, inner)
+    groups: dict = {}
+    for i in np.flatnonzero(is_mobile).tolist():
+        groups.setdefault(label[i], []).append(i)
+    return list(groups.values())
+
+
+def _turned(x, pieces, nb, is_mobile, image, rng):
+    """``x`` with each mobile piece turned at random about the held atoms it
+    is bonded to (about its own center when it is bonded to none)."""
+    from scipy.spatial.transform import Rotation
+    y = x.copy()
+    for piece in pieces:
+        anchors = sorted({j for i in piece for j in nb[i] if not is_mobile[j]})
+        rows = np.array(piece)
+        if anchors:
+            ref = x[anchors[0]]
+            center = ref + np.mean([image(x[a] - ref) for a in anchors], axis=0)
+        else:
+            center = x[rows[0]] + image(x[rows] - x[rows[0]]).mean(axis=0)
+        turn = Rotation.random(random_state=rng).as_matrix()
+        y[rows] = center + image(x[rows] - center) @ turn.T
+    return y
 
 
 def _pieces(n, bonds) -> list:
@@ -316,6 +392,22 @@ def _pieces(n, bonds) -> list:
                 stack.extend(nb[i])
         count += 1
     return out
+
+
+def _spanning(cell, pbc) -> np.ndarray:
+    """``cell`` with each axis that is not periodic and has no length (a
+    molecule's zero cell) replaced by a unit vector off the others, so that
+    it can be inverted; a periodic axis is never changed."""
+    cell = cell.copy()
+    for k in range(3):
+        if pbc[k] or np.linalg.norm(cell[k]) > 1e-8:
+            continue
+        others = cell[[m for m in range(3) if m != k]]
+        _, _, vt = np.linalg.svd(np.vstack([others, np.zeros(3)]))
+        cell[k] = vt[-1]
+    if abs(np.linalg.det(cell)) < 1e-12:
+        raise ValueError("the cell's periodic axes do not span a lattice")
+    return cell
 
 
 def _neighbors_within(x, mobile, is_mobile, cell, pbc, cutoff):

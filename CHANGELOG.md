@@ -82,9 +82,21 @@
   molecules reacting on arrival and the surface framework held.
 - `srxnkit.geometry`: starting structures from bond graphs over a held
   substrate. `embed_graph` keeps the lengths and angles two graphs share and
-  sets contacts by van der Waals radii; `reaction_pairs` builds the reactant
-  and product of one step together, from several orientations, and returns
-  only pairs whose bonds, handedness and contacts are right.
+  sets contacts by van der Waals radii, keeps every pair it does not bond
+  (two bonds apart included, two metals excepted) beyond where a bond is
+  read (`APART_SCALE`), and with `restarts` turns the moving pieces when the
+  result is not sound, keeping the best; `reaction_pairs` builds the
+  reactant and product of one step together, from several orientations, and
+  returns only pairs whose bonds, handedness and contacts are right.
+  `half_reaction_network`, `coreactant_network`, `coadsorbed_network` and
+  `gas_phase_network` generate a network from a slab and its molecules (or
+  molecules alone), the families of a protonolysis chosen by the molecule
+  and the placements reduced by the slab's symmetry;
+  `network_states.build_structure` builds a state's structure from its
+  parent's with `embed_graph`, `state_of` reads a structure back, and
+  `network_structures` gives every state its start, nothing relaxed;
+  `exchange` builds the structures of one ligand exchange. Example:
+  `examples/half_reaction_network`, DIPAS on hydroxylated SiO2.
 - `srxnkit.paths.saddle_from_band`: from a band to the saddle that joins its
   ends. A band across which a bond jumps between two images is refined there;
   a stalled saddle search is restarted afresh; a descent that stops at neither
