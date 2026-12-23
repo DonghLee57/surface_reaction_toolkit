@@ -8,8 +8,8 @@ import pytest
 pytest.importorskip("ase")
 pytest.importorskip("scipy")
 
-from srxnkit.geometry import image_report, ligand_images, match_ligands
 from srxnkit.numerics import rotation_about
+from srxnkit.paths import image_report, ligand_images, match_ligands
 
 CORNERS = np.array([[1, 1, 1], [1, -1, -1], [-1, 1, -1], [-1, -1, 1]]) / np.sqrt(3)
 

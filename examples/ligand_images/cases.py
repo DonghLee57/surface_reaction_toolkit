@@ -20,8 +20,8 @@ import numpy as np
 from ase import Atoms
 from ase.io import read
 
-from srxnkit.geometry import contact_distance
 from srxnkit.graphs.bonds import molecule_bonds
+from srxnkit.graphs.contacts import contact_distance
 from srxnkit.numerics import rotation_about
 
 HERE = Path(__file__).resolve().parent

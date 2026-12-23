@@ -30,3 +30,14 @@ def test_in_plane_and_three_dimensional_agree():
 
 def test_no_periodic_axis_is_the_displacement_itself():
     assert np.allclose(minimum_image(D, CELL, (False, False, False)), D)
+
+
+def test_the_shortest_image_in_an_orthogonal_cell_is_the_shortest_of_all():
+    """In any orientation, and along the periodic axes only."""
+    turn = np.linalg.qr(np.random.default_rng(0).normal(size=(3, 3)))[0]
+    cell = np.diag([3.0, 5.0, 8.0]) @ turn
+    d = np.random.default_rng(1).uniform(-9, 9, (50, 3))
+    steps = np.array([(i, j, 0) for i in range(-9, 10) for j in range(-9, 10)]) @ cell
+    least = np.linalg.norm(d[:, None] + steps, axis=-1).min(axis=1)
+    got = minimum_image(d, cell, [True, True, False])
+    assert np.allclose(np.linalg.norm(got, axis=1), least)

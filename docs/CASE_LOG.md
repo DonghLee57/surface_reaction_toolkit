@@ -186,7 +186,7 @@ free of crossings?
 
 | No. | Where | Symptom | Cause | Change | Kept by | Status |
 |---|---|---|---|---|---|---|
-| F26 | numbering | with every bond kept, least displacement still gives starts in which a methyl is flattened (C-H or H...H at 0.45 of its length) | found: two hydrogens exchanged invert the methyl, and a displacement does not tell | numberings are compared by the path they need, a crushed ligand included (`geometry.match_ligands`) | `test_the_numbering_does_not_turn_a_methyl_inside_out` | fixed |
+| F26 | numbering | with every bond kept, least displacement still gives starts in which a methyl is flattened (C-H or H...H at 0.45 of its length) | found: two hydrogens exchanged invert the methyl, and a displacement does not tell | numberings are compared by the path they need, a crushed ligand included (`paths.match_ligands`) | `test_the_numbering_does_not_turn_a_methyl_inside_out` | fixed |
 | F27 | images | two ligands that trade places meet halfway | found: both take the same great circle | several rotation axes for each ligand, and the set is chosen in which none meet; if none is free, ligands also turn edge on halfway | `test_two_ligands_that_trade_places_do_not_meet` | fixed |
 | F28 | choice of path | after F27 a path was taken with two hydrogens at 0.16 of their contact | found: overlap was averaged over the path, so a short collision was cheap; and it was looked at only at the images | the worst moment counts, on at least 16 steps | as F27 | fixed |
 | F29 | numbering | the numbers of a ligand that was asked to go somewhere were trusted down to its hydrogens | found: which ligand goes where has a meaning, which hydrogen does not | `exchange_ligands=False` renumbers inside ligands only | as F27 | fixed |
@@ -227,3 +227,99 @@ far, or a ligand leaves, IDPP fails with the right numbering too.
 
 Not covered: ligands bridging two metals, crowded surfaces, neighbors in a
 periodic layer; the random turns change no ligand's place in the complex.
+
+## C04: ligand images as the start of a band in the atoms layer
+
+`atoms.search.band_start_images` takes `paths.ligand_images` in place of its
+own rigid rotation about one donor atom.  The eight cases of C03, 9 images,
+numbered by path, and a precursor on a 361-atom slab.
+
+### Failures
+
+| No. | Where | Symptom | Cause | Change | Kept by | Status |
+|---|---|---|---|---|---|---|
+| F34 | choice of path | Mo(NtBu)2(NMe2)2 turned as a whole started at 0.93 eV, the replaced rotation at 0.00 | found: the shortest way of the atoms can turn ligands against each other, which strains the molecule | motion of a ligand within the molecule costs more (`STRAIN_PRICE`; 0.5, 1 and 2 tried on the eight cases) | `test_a_molecule_that_turns_as_a_whole_is_not_deformed` | fixed; Al(acac)3 to its mirror image got worse, 1.28 -> 1.97 eV |
+| F35 | start check | bands with a methyl turned inside out, or atoms crossing between two images, passed | found: only stretched bonds and contacts at the images were looked at | `start_geometry` also gives the shortest a bond gets and the closest contact between images; below 0.75 of the bond is a warning | `test_a_methyl_turned_inside_out_is_a_warning`, `test_atoms_that_pass_through_each_other_between_images_are_seen` | fixed |
+| F36 | cost | 25 s for one start on the 361-atom slab | found: every substrate atom was compared, and its periodic images searched each time | substrate out of reach is left out; one image search for a piece small in the cell: 2.5 s, same images | none | fixed |
+| F37 | numbering | `relabel="auto"` gives starts of 5 to 31 eV after IDPP in four of the eight cases, by path 0 to 3 | found: it takes the least displacement among the numberings that keep every bond, and two hydrogens exchanged can be the least; a kept exchange of ligands kept its hydrogens too | `match_endpoint` goes on to the numbering of least path (`paths.match_ligands`); in a motion that is asked for, only inside each ligand | `test_an_endpoint_is_numbered_without_turning_a_methyl_inside_out`, `test_exchanged_ligands_stay_exchanged_and_their_hydrogens_are_matched`, `test_a_methyl_turned_with_its_numbers_keeps_its_turn` | fixed |
+| F39 | cost | matching many equal molecules would list every assignment, 12! for twelve | found: the assignments were listed before they were cut off | at most 5040 are listed, the numbering as given first | `test_many_equal_molecules_are_matched_without_listing_every_assignment` | fixed |
+| F38 | images | on the slab a C-H bond is shortened to 0.54 when the bond graph images are asked for | assumed: a methyl turned about its own bond within a ligand is moved in straight lines | none; IDPP polishing removes it, and the IDPP start used by default is sound | none | open |
+
+### Results
+
+Highest image over the higher end, eV, SevenNet nano; starts, *not barriers*.
+
+| Case | replaced rotation | ligand images |
+|---|---|---|
+| Ti(NMe2)4, turned | 0.28 | **0.00** |
+| Mo(NtBu)2(NMe2)2, turned | **0.00** | 0.11 |
+| CpZr(NMe2)3, turned | 6.1 | **0.00** |
+| Co(amidinate)2, turned | 2.2 | **2.1** |
+| Al(acac)3, turned | **0.26** | 0.44 |
+| Al(acac)3, to its mirror image | **1.2** | 2.0 |
+| Ti(NMe2)4, two ligands exchanged | 95 | **2.3** |
+| Ti(NMe2)4 on a silanol, amine released | 179 | **5.2** |
+
+60 new random turns (`sweep.py --count 12 --seed 400`), numbered by path:
+ligand images sound in 60, IDPP in 57.  The table of C03 was measured before
+F34.
+
+With `relabel="auto"` numbered by path (F37), default start, 9 images, the
+higher of the images over the higher end, eV: Ti(NMe2)4 turned 0.00,
+Mo(NtBu)2(NMe2)2 0.00, CpZr(NMe2)3 0.00, Co(amidinate)2 0.00, Al(acac)3 0.29
+and to its mirror image 4.2, two ligands of Ti(NMe2)4 exchanged 3.0, amine
+released from a silanol 5.9.  All eight pass the start check.
+
+## C05: one embedding for the structures of network states
+
+The structures of a network's states were embedded by a second, older
+routine: bonded pairs pulled to their covalent distance, pairs two bonds
+apart to a tetrahedral angle, every other pair pushed to 1.4 times the
+covalent distance.  `embed_graph` replaces it.  Two networks to depth 2,
+eight states each, nothing relaxed: TiCl4 on two hydroxyls of a frozen
+Al(111) slab, and DIPAS on hydroxylated SiO2 (`examples/half_reaction_network`).
+A contact is measured over its van der Waals distance, bonded and 1-3 pairs
+left out.
+
+### Failures
+
+| No. | Where | Symptom | Cause | Change | Kept by | Status |
+|---|---|---|---|---|---|---|
+| F40 | contacts | the older routine left DIPAS states at 0.52 of the van der Waals distance, six pairs under 0.8 | found: it pushes non-bonded pairs to 1.4 covalent distances, which for H...H and C...H is well inside van der Waals contact | none: the routine is replaced | none | fixed |
+| F41 | bonds | `embed_graph` built 22 bonds the TiCl4 states do not have (Ti-H across Ti-O-H, O-Cl, Si-Si, O-N) | found: two atoms bonded to a third were held only by the angle, and the angle allowed them inside the distance at which a bond is read | every pair the graph does not bond, two bonds apart included, is kept beyond 1.3 covalent distances (`APART_SCALE`; the bond is read at 1.2); two metals are exempt | `test_atoms_two_bonds_apart_are_kept_beyond_a_bond` | fixed: 22 -> 12 |
+| F42 | contacts | after F41 the median closest contact of the DIPAS states was 0.70 | found: the minimizer stops in a local minimum where two pieces lie across each other | `restarts`: an unsound result is embedded again with each moving piece turned at random about the held atoms it is bonded to; the best by wrong bonds, then closest contact, then stretch, is kept | `test_restarts_never_make_an_embedding_worse` | fixed: median 0.97, one pair under 0.8 |
+| F43 | placement | four TiCl4 states bond a Cl to a surface O and Al with either routine | suspected: `build_structure` places the leaving Cl before the embedding sees it; the same four states fail with both | none | none | open |
+| F44 | gas band | the band from the TiCl4-water adduct ended 1.6 eV below it, 5.7 eV below the separated products | found: the older routine's product complex held HCl with its Cl just past the distance at which a bond to Ti is read: the graph was right, the energy that of a bond | none in the library: with `embed_graph` the product complex relaxes back onto Ti, and the products pushed apart end 0.4 eV below the separated products, 3.7 eV above the adduct, as the network's own levels say | `test_pruned_network_gets_bands_between_complexes` | fixed |
+| F45 | free molecule | a molecule read from a file, with a zero cell, could not be embedded: the cell was inverted | found: the neighbor search inverts the cell | an axis that is not periodic and has no length is replaced by a unit vector off the others | `test_a_molecule_with_a_zero_cell_is_embedded` | fixed |
+
+### Results
+
+| Network | Embedding | States with wrong bonds | Wrong bonds | Closest contact | Median closest | Pairs under 0.8 | Time |
+|---|---|---|---|---|---|---|---|
+| TiCl4, 8 states | older routine | 4 | 12 | 0.79 | 0.87 | 2 | 0.5 s |
+| | `embed_graph` before F41 | 8 | 22 | 0.73 | 0.92 | 1 | 0.2 s |
+| | after F41 | 4 | 12 | 0.74 | 0.99 | 1 | 0.2 s |
+| | after F41, F42 (8 restarts) | 4 | 10 | **0.94** | 0.99 | **0** | 1.4 s |
+| DIPAS, 8 states | older routine | 0 | 0 | 0.52 | 0.61 | 6 | 45 s |
+| | `embed_graph` before F41 | 5 | 5 | 0.69 | 0.81 | 3 | 33 s |
+| | after F41 | 1 | 1 | 0.69 | 0.70 | 5 | 33 s |
+| | after F41, F42 (8 restarts) | 1 | 1 | 0.71 | **0.97** | 1 | 35 s |
+
+The one wrong DIPAS bond (O...N 1.63 A of 1.78, on the five-coordinate Si of
+the Si-N split) is absent where the states are built one from another as the
+example builds them: there every state has its bonds.  The four TiCl4 states
+of F43 are the same with both routines.
+
+## C06: the library read through for wrong results
+
+Four defects found by reading the modules side by side and running each
+suspicion, no calculator involved.
+
+### Failures
+
+| No. | Where | Symptom | Cause | Change | Kept by | Status |
+|---|---|---|---|---|---|---|
+| F46 | site directions | H2 on fcc(111): 27 arrangements per surface atom in a 1x1 cell, 36 from 3x3 on; hcp(0001) 30 of 36, bcc(110) 33 of 34; names with an `x` (no site there) in 1x1 cells of all five surfaces tried | found: `site_azimuths` and the candidate names took one image of each site, the rounded one; in a small cell several are equally near, in a skewed one the rounded one need not be nearest | all images up to two lattice vectors away (`in_plane_images`) | `test_the_candidates_do_not_depend_on_the_size_of_the_cell` | fixed: the same from 1x1 to 4x4 |
+| F47 | ARTn descents | `explore_network` relaxed the descents with the default settings, whatever it was given | found: `settings` not passed on; the gas version does | passed on | `test_the_relaxation_settings_reach_the_descents_of_artn` | fixed |
+| F48 | ligand exchange | AlCl3 beside an O-H across a cell edge was put on the O 11 degrees above the surface, 57 when both lie inside the cell | found: plain differences of positions in `product_structure` and `band_end_structure` | shortest periodic images; no atom is taken across the cell between the band's ends | `test_an_exchange_across_a_cell_edge_is_the_one_inside_the_cell` | fixed |
+| F49 | example | `examples/gas_ligand_exchange/run.py build` stopped with a `TypeError` | found: two functions named `_methyl`, the later replacing the first | the first renamed | `test_no_function_replaces_another_of_its_name` | fixed; later stages not run |

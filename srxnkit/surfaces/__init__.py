@@ -1,4 +1,119 @@
-"""Surface states: sites and their lattice, reactive groups, dangling bonds,
-symmetry-reduced placements, dissociated candidates, slab size, relaxed end
-states read back.
+"""Surface states: the places a molecule binds on a slab, the molecule placed
+there in every symmetry-distinct arrangement, and the relaxed states read back.
+
+    sites              one record for a place something binds, made from any
+                       of the three kinds below
+    adsorption_sites   top, bridge and hollow sites of any slab, grouped into
+                       orbits by the slab's layer operations
+    dangling_bonds     missing bonds of a covalent surface, the directions
+                       they point, their orbits, and capping atoms along them
+    functional_groups  reactive groups of a surface (silanols, amines, ...),
+                       their clearance and density
+    placement          the sites of a slab; a molecule placed on one along the
+                       site's direction, moved clear of the surface
+    orientations       binding atom, tilt, azimuth, spin; the site's own
+                       operations; one start per distinct arrangement
+    starts             every distinct conformer, binding atom and orientation
+                       on one site of every orbit
+    candidates         :func:`adsorption_candidates`: those starts before
+                       anything is relaxed, named by where they point, with
+                       how many arrangements of the cell each stands for
+    dissociated        :func:`dissociated_candidates`: a molecule adsorbed in
+                       pieces, every distinct placement with its multiplicity
+    slab_size          :func:`scan_slab_size`, :func:`smallest_converged`: how
+                       thick and wide a slab must be for a converged
+                       adsorption energy, the vacuum against the cutoff
+    endpoints          :func:`relax_candidates`: candidates relaxed to true
+                       minima (:mod:`srxnkit.atoms`), read back and merged
+                       when one minimum
+    readback           a relaxed adsorbate's contacts, its geometry on the
+                       site it ended on, and whether it repeats a state
+    figures            :func:`plot_sites`, :func:`plot_candidates`,
+                       :func:`plot_structures` (matplotlib, the ``plot`` extra)
+
+ASE is imported lazily and is needed only to call these.
 """
+
+from __future__ import annotations
+
+from . import (
+    adsorption_sites,
+    candidates,
+    dangling_bonds,
+    dissociated,
+    endpoints,
+    figures,
+    functional_groups,
+    orientations,
+    placement,
+    readback,
+    sites,
+    slab_size,
+    starts,
+)
+from .adsorption_sites import AdsorptionSite, find_adsorption_sites, site_orbits
+from .candidates import (
+    AdsorptionCandidate,
+    AdsorptionCandidates,
+    adsorption_candidates,
+    write_candidates,
+)
+from .dangling_bonds import DanglingBond, find_dangling_bonds, passivate
+from .dissociated import (
+    DissociatedCandidate,
+    DissociatedCandidates,
+    dissociated_candidates,
+)
+from .endpoints import RelaxedCandidate, relax_candidates, write_relaxed
+from .figures import plot_candidates, plot_sites, plot_structures
+from .functional_groups import ReactiveGroup, find_groups
+from .placement import nearest_site, place_molecule, slab_sites
+from .sites import Site, as_site, as_sites
+from .slab_size import carry_adsorbate, scan_slab_size, smallest_converged, vacuum_gap
+
+__all__ = [
+    "AdsorptionCandidate",
+    "AdsorptionCandidates",
+    "AdsorptionSite",
+    "DanglingBond",
+    "DissociatedCandidate",
+    "DissociatedCandidates",
+    "ReactiveGroup",
+    "RelaxedCandidate",
+    "Site",
+    "adsorption_candidates",
+    "adsorption_sites",
+    "as_site",
+    "as_sites",
+    "candidates",
+    "carry_adsorbate",
+    "dangling_bonds",
+    "dissociated",
+    "dissociated_candidates",
+    "endpoints",
+    "figures",
+    "find_adsorption_sites",
+    "find_dangling_bonds",
+    "find_groups",
+    "functional_groups",
+    "nearest_site",
+    "orientations",
+    "passivate",
+    "place_molecule",
+    "placement",
+    "plot_candidates",
+    "plot_sites",
+    "plot_structures",
+    "readback",
+    "relax_candidates",
+    "scan_slab_size",
+    "site_orbits",
+    "sites",
+    "slab_sites",
+    "slab_size",
+    "smallest_converged",
+    "starts",
+    "vacuum_gap",
+    "write_candidates",
+    "write_relaxed",
+]

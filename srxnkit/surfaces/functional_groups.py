@@ -1,0 +1,138 @@
+"""Reactive groups on a surface: hydroxyls, amines, hydrides, by bonds, by symmetry.
+
+On a hydroxylated oxide or an aminated nitride the sites a precursor reacts
+with are not the top, bridge and hollow positions of a metal layer
+(:mod:`.surface_sites`) but bonded groups: an O-H, an N-H, an Si-H.  A group
+is named by its two elements, ``"O-H"`` -- the **parent** bound to the
+surface, then the **terminal** atom a ligand exchange removes -- and found from
+the bonds, covalent radii times ``scale``, among the atoms on the chosen side
+of the slab.
+
+Given the slab's :func:`srxnkit.symmetry.layer_operations`, whose permutations say
+where every atom goes, groups that an operation maps onto one another are one
+orbit: one calculation per orbit, the multiplicity counting the copies per
+cell.  On a rough surface -- a glass, a cut through a network -- a group can
+sit in a valley under other atoms: :func:`group_clearance_A` measures how
+open the way out of the surface is above each one.  Nothing here knows an
+oxide: any pair of elements, any surface.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+
+from ..graphs.bonds import BOND_SCALE, radii_of
+from ..numerics import minimum_image
+
+__all__ = ["ReactiveGroup", "find_groups", "group_clearance_A", "group_density_per_nm2"]
+
+
+@dataclass
+class ReactiveGroup:
+    parent: int          # index of the atom bound to the surface (the O of O-H)
+    terminal: int        # index of the atom an exchange removes (the H)
+    label: str           # "O-H#1": pattern and orbit
+    orbit: int
+    multiplicity: int    # groups of this orbit per cell
+
+
+def _parse(pattern: str) -> tuple:
+    parts = [p.strip() for p in pattern.split("-")]
+    if len(parts) != 2 or not all(parts):
+        raise ValueError(f"group pattern {pattern!r}: give two elements, "
+                         "parent first, as 'O-H'")
+    return parts[0], parts[1]
+
+
+def find_groups(atoms, pattern: str = "O-H", *, side: str = "top",
+                operations=None, scale: float = BOND_SCALE) -> list:
+    """The groups ``pattern`` on the ``side`` (``"top"``, ``"bottom"`` or
+    ``"both"``) of a slab, with their symmetry orbits.
+
+    ``operations`` -- the slab's layer operations -- are found from the slab
+    when not given (:func:`srxnkit.symmetry.surface_operations`); ``()``
+    makes each group its own orbit, for a caller that only counts them.
+
+    A terminal atom bonded to two parents -- a bridging hydrogen -- belongs to
+    the nearer one; a parent carrying two terminals is two groups.
+    """
+    parent_el, terminal_el = _parse(pattern)
+    if side not in ("top", "bottom", "both"):
+        raise ValueError("side must be top, bottom or both")
+    symbols = atoms.get_chemical_symbols()
+    x = atoms.get_positions()
+    cell = np.asarray(atoms.cell, float)
+    pbc = np.asarray(atoms.pbc, bool)
+    mid = float(x[:, 2].mean())
+    r = radii_of(symbols)
+    parents = [i for i, s in enumerate(symbols) if s == parent_el]
+    pairs = []
+    for t, s in enumerate(symbols):
+        if s != terminal_el:
+            continue
+        if side == "top" and x[t, 2] <= mid or side == "bottom" and x[t, 2] >= mid:
+            continue
+        best, best_d = None, np.inf
+        for a in parents:
+            if a == t:
+                continue
+            d = minimum_image(x[t] - x[a], cell, pbc)
+            dist = float(np.linalg.norm(d))
+            if dist < scale * (r[a] + r[t]) and dist < best_d:
+                best, best_d = a, dist
+        if best is not None:
+            pairs.append((best, t))
+    pairs.sort()
+    orbit = list(range(len(pairs)))
+    if operations is None and pairs:
+        from ..symmetry import surface_operations
+        operations = surface_operations(atoms)
+    if operations:
+        index = {p: k for k, p in enumerate(pairs)}
+        for k, (a, t) in enumerate(pairs):
+            for op in operations:
+                image = (int(op.permutation[a]), int(op.permutation[t]))
+                j = index.get(image)
+                if j is not None and orbit[j] != orbit[k]:
+                    old, new = max(orbit[j], orbit[k]), min(orbit[j], orbit[k])
+                    orbit = [new if o == old else o for o in orbit]
+    names = {o: n + 1 for n, o in enumerate(sorted(set(orbit)))}
+    counts = {o: orbit.count(o) for o in set(orbit)}
+    return [ReactiveGroup(parent=a, terminal=t, label=f"{pattern}#{names[o]}",
+                          orbit=names[o], multiplicity=counts[o])
+            for (a, t), o in zip(pairs, orbit)]
+
+
+def group_density_per_nm2(n_groups: int, atoms) -> float:
+    """Groups per nm^2 of the cell's in-plane area."""
+    cell = np.asarray(atoms.cell, float)
+    area_A2 = float(np.linalg.norm(np.cross(cell[0], cell[1])))
+    return n_groups / (area_A2 * 1e-2)
+
+
+def group_clearance_A(atoms, groups, *, side: str = "top") -> np.ndarray:
+    """Per group, the radius of the open channel above it: the smallest
+    in-plane distance from its parent to an atom further out than the parent
+    on ``side`` (``"top"``: higher, ``"bottom"``: lower), the group's own two
+    atoms aside; ``inf`` when nothing lies further out.
+
+    A molecule that reaches the group comes down that channel, so a group
+    whose clearance is smaller than the reaching atom's van der Waals radius
+    is buried: on a flat crystal every group is open, on a glass a group in
+    a valley under other atoms is not.
+    """
+    if side not in ("top", "bottom"):
+        raise ValueError("side must be top or bottom")
+    x = atoms.get_positions()
+    cell = np.asarray(atoms.cell, float)
+    sign = 1.0 if side == "top" else -1.0
+    out = np.full(len(groups), np.inf)
+    for k, g in enumerate(groups):
+        out_of = sign * (x[:, 2] - x[g.parent, 2]) > 0.0
+        out_of[[g.parent, g.terminal]] = False
+        if out_of.any():
+            d = minimum_image(x[out_of, :2] - x[g.parent, :2], cell[:2, :2], (True, True))
+            out[k] = float(np.linalg.norm(d, axis=1).min())
+    return out

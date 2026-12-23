@@ -35,10 +35,10 @@ Each subpackage imports only the layers before it (`tests/test_layers.py`):
 | `numerics` | minimum images, units |
 | `evidence` | verdicts, the judgments of paths and saddles, vibrational modes from a Hessian, provenance |
 | `symmetry` | space, layer and molecular point groups |
-| `graphs` | bond graphs, element tables, bond-preserving relabeling |
+| `graphs` | bond graphs, element tables, contact distances, bond-preserving relabeling |
 | `networks` | reaction families, states, canonical keys, enumeration |
 | `saddles` | dimer, ARTn, eigenvector following, curvature, FIRE |
-| `paths` | NEB with a climbing image, strings, connected paths |
+| `paths` | first images with ligands going around their metal, NEB with a climbing image, strings, connected paths |
 | `atoms` | ASE structures as objectives, endpoints, graph band starts, searches and their verification |
 | `surfaces` | sites, reactive groups, placements, dissociated candidates, slab size, end states |
 | `geometry` | structures for network states and ligand exchanges |

@@ -82,9 +82,35 @@
   molecules reacting on arrival and the surface framework held.
 - `srxnkit.geometry`: starting structures from bond graphs over a held
   substrate. `embed_graph` keeps the lengths and angles two graphs share and
-  sets contacts by van der Waals radii; `reaction_pairs` builds the reactant
-  and product of one step together, from several orientations, and returns
-  only pairs whose bonds, handedness and contacts are right.
+  sets contacts by van der Waals radii, keeps every pair it does not bond
+  (two bonds apart included, two metals excepted) beyond where a bond is
+  read (`APART_SCALE`), and with `restarts` turns the moving pieces when the
+  result is not sound, keeping the best; `reaction_pairs` builds the
+  reactant and product of one step together, from several orientations, and
+  returns only pairs whose bonds, handedness and contacts are right.
+  `half_reaction_network`, `coreactant_network`, `coadsorbed_network` and
+  `gas_phase_network` generate a network from a slab and its molecules (or
+  molecules alone), the families of a protonolysis chosen by the molecule
+  and the placements reduced by the slab's symmetry;
+  `network_states.build_structure` builds a state's structure from its
+  parent's with `embed_graph`, `state_of` reads a structure back, and
+  `network_structures` gives every state its start, nothing relaxed;
+  `exchange` builds the structures of one ligand exchange. Example:
+  `examples/half_reaction_network`, DIPAS on hydroxylated SiO2.
+- `srxnkit.computed_networks`: a generated network computed.
+  `realize_network` builds every state from its parent's relaxed structure
+  and relaxes it, giving a state whose graph does not survive an infinite
+  level; levels prune the network; `network_bands` runs bands on the kept
+  edges only, the by-product lifted off; `artn_exploration` reports minima
+  the families did not generate; `explore_network` runs them in that order.
+  `explore_gas_network` is the gas-phase counterpart: each molecule relaxed
+  alone, a state's level the sum of its molecules, bands between reactant
+  and product complexes (`band_complexes`) with the barrier also given from
+  the separated molecules, ARTn coverage with a Good-Turing estimate of what
+  is unseen. A step's rate is passed in as a function of the relaxed
+  endpoints and saddle. `drawings` draws states and routes as structural
+  formulas (the `draw` extra). Example: `examples/gas_ligand_exchange`,
+  Mo(NtBu)2(NMe2)2 and CPME.
 - `srxnkit.paths.saddle_from_band`: from a band to the saddle that joins its
   ends. A band across which a bond jumps between two images is refined there;
   a stalled saddle search is restarted afresh; a descent that stops at neither
@@ -94,7 +120,7 @@
   surface is one bonding partner whatever the site, so that an adsorbate
   leaves a hollow in one change; atop, bridge and hollow sites are assigned to
   each step afterwards.
-- `srxnkit.geometry.ligand_motion`: first images of a band in which ligands go
+- `srxnkit.paths.ligand_motion`: first images of a band in which ligands go
   around their metal. `match_ligands` numbers one end like the other by the
   shortest such path, over all exchanges of equal ligands and of equal atoms
   in them; `ligand_images` turns the molecule as a whole and each ligand about
@@ -102,3 +128,26 @@
   ligands past each other; `image_report` measures any images, between them as
   well. `examples/ligand_images` compares numberings and image generators on
   five complexes.
+- `srxnkit.surfaces`: surface states. One `Site` record for a top, bridge
+  or hollow site (`adsorption_sites`, grouped into orbits by the slab's layer
+  operations), a dangling bond of a covalent surface (`dangling_bonds`, with
+  its direction, orbit and capping atom) or a reactive group
+  (`functional_groups`); a molecule placed on a site along its direction and
+  moved clear of the surface, in one start per symmetry-distinct binding atom,
+  orientation and conformer; `adsorption_candidates` and
+  `dissociated_candidates` with their multiplicities; `scan_slab_size` for
+  the thickness and width an adsorption energy needs; `relax_candidates`,
+  relaxed to true minima, read back and merged when one minimum; and
+  pictures of the sites and candidates (the `plot` extra).
+- `srxnkit.atoms`: minima, saddles and paths of any ASE structure through
+  any ASE calculator. The active atoms of a structure as an objective, with
+  what may move rigidly and endpoints unwrapped across periodic boundaries;
+  a separately built endpoint renumbered, keeping every bond, to the
+  shortest path its ligands need; the first band from the bond graph (IDPP, or `ligand_images`
+  turned about the metal where IDPP would tear a ligand);
+  `relax_to_minimum`, `find_saddle` (dimer, ARTn, eigenvector following) and
+  `minimum_energy_path`, each saddle checked by a vibrational analysis and a
+  descent to the minima it joins, written as JSON and extended XYZ;
+  `connected_path` and `barrier_between` through intermediates; the Hessian
+  by finite displacement, symmetry-reduced when operations are given; and a
+  gas molecule isolated and relaxed to a true minimum. A `slow` test marker.

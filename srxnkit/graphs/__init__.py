@@ -7,6 +7,7 @@ one structure's atoms onto another's without breaking a bond.
     bonds     the bond rule -- covalent radii times a scale, nearest periodic
               image -- and bonded pairs of a structure or of a molecule
               inside one, as plain data; bond-graph isomorphisms
+    contacts  how near two atoms that are not bonded may come, metals included
     relabeling  one structure's atoms renumbered onto another's by the least
               motion that keeps every bond
 
@@ -16,6 +17,6 @@ networks, the adsorption geometry and the band starts built on top.
 
 from __future__ import annotations
 
-from . import bonds, elements, relabeling
+from . import bonds, contacts, elements, relabeling
 
-__all__ = ["bonds", "elements", "relabeling"]
+__all__ = ["bonds", "contacts", "elements", "relabeling"]
