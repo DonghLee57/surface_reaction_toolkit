@@ -1,0 +1,319 @@
+"""Structures for the states of a reaction network, built from their graphs.
+
+A network state is a bond graph; a calculator needs positions.  The structure
+of a state is built from the relaxed structure of the state it was generated
+from, by one rule for every reaction family -- there is no builder per
+template, so a family added later needs none either:
+
+1. atoms keep their parent's positions; atoms that came from the gas are the
+   gas molecule's, translated so the atom bonded to the surface sits one
+   covalent distance above its new partner;
+2. a **graph embedding** (:func:`~srxnkit.geometry.embedding.embed_graph`)
+   moves the atoms that are not framework: what the parent and the state
+   share keeps its lengths and angles, new bonds get their covalent
+   distance, every pair the state does not bond is kept beyond where
+   :mod:`srxnkit.graphs.bonds` reads a bond and off its van der Waals
+   contact, and an embedding stuck in a local minimum is restarted with the
+   moving pieces turned -- so the guess has the target graph before the
+   calculator sees it;
+3. a piece released to the gas is either dropped (the network state) or kept
+   and lifted off the surface (the end of a band, which must have the same
+   atoms as its start).
+
+Atom order is the order of the state's ids, so a structure and its state are
+one object in two forms, and :func:`state_of` reads the graph back from
+relaxed positions -- which is how a state that does not survive relaxation
+(its graph is not a minimum of the calculator) is caught.
+
+Metal-metal contacts between an adsorbate and the surface are not read as
+bonds: covalent radii of transition metals are large (Ti 1.60 A), a metal
+center 3.3 A above a surface Al would count as bonded to it, and no family
+forms or breaks such a bond.  Metals are the elements without a Pauling
+electronegativity in :data:`srxnkit.graphs.elements.ELECTRONEGATIVITY`, as everywhere in
+the half-reaction code.
+
+**Contacts** (hydrogen bonds of a physisorbed molecule) are embedded at
+:data:`HYDROGEN_BOND_A` with the donor-H...acceptor line straight, and read
+back by :func:`state_of`: a piece that no covalent bond holds on the surface
+keeps its shortest hydrogen bond (H on N/O/F, acceptor N/O/F, at most
+:data:`HYDROGEN_BOND_MAX_A`) as a contact instead of going to the gas.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+
+import numpy as np
+
+from ..graphs.bonds import BOND_SCALE, bond_pairs, radii_of
+from ..graphs.elements import HYDROGEN_BOND_A, HYDROGEN_BOND_ELEMENTS, is_metal
+from ..networks import NetworkState, release
+from ..numerics import minimum_image
+from .embedding import embed_graph
+
+__all__ = ["EMBEDDING_RESTARTS", "HYDROGEN_BOND_A", "HYDROGEN_BOND_MAX_A",
+           "build_structure", "fixed_ids", "gas_change", "ids_of",
+           "network_structures", "reads_metal_surface_bonds", "state_of",
+           "taken_molecule"]
+
+#: the longest H...acceptor distance read back as a contact, A
+HYDROGEN_BOND_MAX_A = 2.5
+
+#: restarts of an embedding that is not sound (:func:`embed_graph`)
+EMBEDDING_RESTARTS = 8
+
+
+def ids_of(state: NetworkState) -> list:
+    return [i for i, _ in state.atoms]
+
+
+def state_of(atoms, ids, gas=(), framework=None, *, scale: float = BOND_SCALE,
+             released: bool = True,
+             allow_metal_surface_bonds: bool = False) -> NetworkState:
+    """The network state of a structure whose atom ``k`` has id ``ids[k]``.
+
+    With ``framework``: metal-metal contacts involving a non-framework atom
+    are dropped unless ``allow_metal_surface_bonds=True`` (for bare metal
+    substrates where an adsorbate metal binds directly to slab metal atoms),
+    and (``released``) pieces off the surface go to the gas ledger as the
+    network would put them."""
+    symbols = atoms.get_chemical_symbols()
+    pairs = bond_pairs(atoms.get_positions(), symbols, atoms.get_cell(),
+                       atoms.get_pbc(), scale=scale)
+    if framework is not None and not allow_metal_surface_bonds:
+        fw = frozenset(framework)
+        pairs = [(a, b) for a, b in pairs
+                 if not (is_metal(symbols[a]) and is_metal(symbols[b])
+                         and not (ids[a] in fw and ids[b] in fw))]
+    st = NetworkState.from_graph(
+        {int(i): s for i, s in zip(ids, symbols)},
+        [(ids[a], ids[b]) for a, b in pairs], dict(gas))
+    if framework is not None:
+        st = _with_contacts(st, atoms, ids, frozenset(framework))
+    return release(st, framework) if (released and framework is not None) else st
+
+
+def _with_contacts(st: NetworkState, atoms, ids, framework) -> NetworkState:
+    """Give every piece off the surface its shortest hydrogen bond to the
+    rest, when one is within :data:`HYDROGEN_BOND_MAX_A`."""
+    pieces = [p for p in st.components() if not p & framework]
+    if not pieces:
+        return st
+    index = {int(i): k for k, i in enumerate(ids)}
+    x, cell, pbc = atoms.get_positions(), atoms.get_cell(), atoms.get_pbc()
+    sym, nb = st.symbols, st.neighbors
+    donor_h = {i for i, s in st.atoms
+               if s == "H" and len(nb[i]) == 1
+               and sym[next(iter(nb[i]))] in HYDROGEN_BOND_ELEMENTS}
+    acceptors = {i for i, s in st.atoms if s in HYDROGEN_BOND_ELEMENTS}
+    touch = []
+    for piece in pieces:
+        best = None
+        for h in donor_h:
+            for a in acceptors:
+                if (h in piece) == (a in piece) or a in nb[h]:
+                    continue
+                d = minimum_image(x[index[a]] - x[index[h]], cell, pbc)
+                r = float(np.linalg.norm(d))
+                if r <= HYDROGEN_BOND_MAX_A and (best is None or r < best[0]):
+                    best = (r, a, h)
+        if best is not None:
+            touch.append(best[1:])
+    return st.edit(touch=touch) if touch else st
+
+
+def state_of_graph_without_metal_contacts(
+    state: NetworkState, framework, *, allow_metal_surface_bonds: bool = False
+) -> frozenset:
+    """The state's bonds without metal-metal contacts that involve a
+    non-framework atom -- what :func:`state_of` can read back."""
+    if allow_metal_surface_bonds:
+        return state.bonds
+    sym = state.symbols
+    return frozenset((i, j) for i, j in state.bonds
+                     if not (is_metal(sym[i]) and is_metal(sym[j])
+                             and not (i in framework and j in framework)))
+
+
+def _embedded(positions, symbols, bonds, mobile, cell, pbc, contacts) -> np.ndarray:
+    """Positions with the graph ``bonds`` (:func:`embed_graph`); ``contacts``
+    -- ``(acceptor, H)`` index pairs held at :data:`HYDROGEN_BOND_A`, the H's
+    donor on the far side of the H."""
+    r = radii_of(symbols)
+    donors: dict = {}
+    for i, j in bonds:
+        donors.setdefault(i, []).append(j)
+        donors.setdefault(j, []).append(i)
+    held = {}
+    for a, h in contacts:
+        if symbols[a] == "H":
+            a, h = h, a
+        held[a, h] = HYDROGEN_BOND_A
+        for dn in donors.get(h, ()):
+            held[a, dn] = HYDROGEN_BOND_A + r[h] + r[dn]
+    return embed_graph(positions, symbols, bonds, mobile, cell=cell, pbc=pbc,
+                       contacts=held, restarts=EMBEDDING_RESTARTS).positions
+
+
+def _free_direction(x, a, neighbors, normal, cell, pbc) -> np.ndarray:
+    """The unit vector from atom ``a`` on the ``normal`` side farthest in
+    angle from its bonds: where a new partner fits."""
+    bonds = [minimum_image(x[j] - x[a], cell, np.asarray(pbc, bool)) for j in neighbors]
+    bonds = [b / np.linalg.norm(b) for b in bonds if np.linalg.norm(b) > 1e-9]
+    best, best_cos = np.array([0.0, 0.0, normal]), np.inf
+    for theta in np.linspace(0.0, np.deg2rad(80.0), 9):
+        for phi in np.linspace(0.0, 2 * np.pi, 12, endpoint=False):
+            u = np.array([np.sin(theta) * np.cos(phi), np.sin(theta) * np.sin(phi),
+                          normal * np.cos(theta)])
+            worst = max((float(u @ b) for b in bonds), default=-1.0)
+            if worst < best_cos - 1e-9:
+                best, best_cos = u, worst
+    return best
+
+
+def build_structure(parent, parent_state: NetworkState, target: NetworkState,
+                    framework, *, molecule=None, normal: float = 1.0,
+                    lift_A: float = 0.0, fixed_ids=(),
+                    allow_metal_surface_bonds: bool = False):
+    """The structure of ``target`` from the relaxed ``parent`` (atoms in the
+    order of ``parent_state``'s ids).
+
+    ``molecule`` -- the gas molecule (ASE ``Atoms``) whose atom ``k`` is the
+    target's id ``parent_state.next_id + k``, when the move took one from the
+    gas.  ``lift_A > 0`` keeps the pieces that reach no framework atom and
+    lifts them that far along the normal (``+1`` top, ``-1`` bottom;
+    :data:`~srxnkit.geometry.exchange.LIFT_A` is the usual choice); otherwise ``target`` must already be
+    released.  ``fixed_ids`` are frozen
+    (``FixAtoms``).  Returns ``(atoms, ids, mismatched_bonds)``, the last the
+    bonds the embedded guess has that the target has not, and back.
+    """
+    from ase import Atoms
+    from ase.constraints import FixAtoms
+    framework = frozenset(framework)
+    p_ids = ids_of(parent_state)
+    x_parent = {i: parent.get_positions()[k] for k, i in enumerate(p_ids)}
+    ids = ids_of(target)
+    base = parent_state.next_id
+    added = [i for i in ids if i not in x_parent]
+    x = {i: x_parent[i] for i in ids if i in x_parent}
+    if added:
+        if molecule is None:
+            raise ValueError("the move took a molecule from the gas: give it")
+        xm = molecule.get_positions()
+        bonded = next(((m, a) for m in added for a in target.neighbors[m]
+                       if a in x_parent), None)
+        touch = next(((m, a) for m in added for a in target.contact_neighbors[m]
+                      if a in x_parent), None)
+        if bonded is None and touch is not None:
+            m, a = touch
+            u = _free_direction(x_parent, a, parent_state.neighbors[a], normal,
+                                parent.get_cell(), parent.get_pbc())
+            if target.symbols[a] == "H":       # the surface H points to it
+                (dn,) = parent_state.neighbors[a]
+                u = minimum_image(x_parent[a] - x_parent[dn], parent.get_cell(),
+                             np.asarray(parent.get_pbc(), bool))
+                u = u / np.linalg.norm(u)
+            shift = x_parent[a] + u * HYDROGEN_BOND_A - xm[m - base]
+        elif bonded is None:
+            top = max(v[2] for v in x.values())
+            shift = np.array([0.0, 0.0, top + 3.0 * normal]) - xm.mean(axis=0)
+        else:
+            m, a = bonded
+            d = float(radii_of([target.symbols[m], target.symbols[a]]).sum())
+            u = _free_direction(x_parent, a, parent_state.neighbors[a], normal,
+                                parent.get_cell(), parent.get_pbc())
+            shift = x_parent[a] + u * d - xm[m - base]
+        for i in added:
+            x[i] = xm[i - base] + shift
+    symbols = [target.symbols[i] for i in ids]
+    index = {i: k for k, i in enumerate(ids)}
+    pos = np.array([x[i] for i in ids])
+    bonds = [(index[i], index[j]) for i, j in target.bonds]
+    mobile = [index[i] for i in ids if i not in framework and i not in set(fixed_ids)]
+    cell, pbc = parent.get_cell(), parent.get_pbc()
+    contacts = [(index[i], index[j]) for i, j in target.contacts]
+    pos = _embedded(pos, symbols, bonds, mobile, cell, pbc, contacts)
+    if lift_A > 0.0:
+        for piece in target.components():
+            if piece & framework:
+                continue
+            rows = [index[i] for i in piece]
+            pos[rows] += np.array([0.0, 0.0, normal * lift_A])
+        pos = _embedded(pos, symbols, bonds, mobile, cell, pbc, contacts)
+    atoms = Atoms(symbols, positions=pos, cell=cell, pbc=pbc)
+    frozen = [index[i] for i in fixed_ids if i in index]
+    if frozen:
+        atoms.set_constraint(FixAtoms(indices=frozen))
+    got = state_of(atoms, ids, target.gas, framework, released=False,
+                   allow_metal_surface_bonds=allow_metal_surface_bonds)
+    want = state_of_graph_without_metal_contacts(
+        target, framework, allow_metal_surface_bonds=allow_metal_surface_bonds)
+    mismatch = len(got.bonds ^ want)
+    return atoms, ids, mismatch
+
+
+def fixed_ids(atoms) -> set:
+    """The atoms ``FixAtoms`` holds: indices, which are ids for a root slab."""
+    from ase.constraints import FixAtoms
+    out = set()
+    for c in atoms.constraints:
+        if isinstance(c, FixAtoms):
+            out |= {int(i) for i in c.index}
+    return out
+
+
+def gas_change(before: NetworkState, after: NetworkState) -> dict:
+    """``{formula: change}`` of the gas ledger from ``before`` to ``after``."""
+    d = Counter(after.gas_dict)
+    d.subtract(before.gas_dict)
+    return {f: n for f, n in d.items() if n}
+
+
+def taken_molecule(source: NetworkState, target: NetworkState) -> str | None:
+    """The formula of the molecule a move took from the gas, if any."""
+    taken = [f for f, n in gas_change(source, target).items() if n < 0]
+    if len(taken) > 1:
+        raise ValueError(f"a move took several molecules: {taken}")
+    return taken[0] if taken else None
+
+
+def reads_metal_surface_bonds(network) -> bool:
+    """Whether ``network`` reads an adsorbate metal touching a framework
+    metal as bonded (set by ``enumerate_network``)."""
+    return getattr(network.context, "allow_metal_surface_bonds", False)
+
+
+def network_structures(network, slab, molecules: dict, *, normal: float = 1.0) -> dict:
+    """The starting structure of every state, nothing relaxed: each built from
+    its parent's guess (:func:`build_structure`).
+
+    ``slab`` is the root's structure (its atom ``k`` is id ``k``);
+    ``molecules`` -- ``{formula: Atoms}`` of every molecule a move takes from
+    the gas.  Returns ``{key: dict(atoms, ids, mismatched, changed)}``:
+    ``mismatched`` the bonds the guess has that the state has not, and back;
+    ``changed`` the ids that came from the gas or whose bonds differ from the
+    root's -- the atoms the state is about.
+    """
+    fixed = fixed_ids(slab)
+    root = network.states[network.root]
+    root_bonds = root.neighbors
+    out = {network.root: dict(atoms=slab.copy(), ids=ids_of(root), mismatched=0,
+                              changed=[])}
+    for key in network.states:
+        if key == network.root:
+            continue
+        parent = network.parents[key]
+        moves = network.moves(parent, key) if parent in out else []
+        if not moves:
+            continue
+        _, _, _, after = moves[0]
+        src = network.states[parent]
+        taken = taken_molecule(src, after)
+        atoms, ids, mismatch = build_structure(
+            out[parent]["atoms"], src, after, network.framework,
+            molecule=molecules.get(taken) if taken else None, normal=normal,
+            fixed_ids=fixed, allow_metal_surface_bonds=reads_metal_surface_bonds(network))
+        before, now = root_bonds, after.neighbors
+        changed = [i for i in ids if i not in before or before[i] != now[i]]
+        out[key] = dict(atoms=atoms, ids=ids, mismatched=mismatch, changed=changed)
+    return out

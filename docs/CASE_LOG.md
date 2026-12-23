@@ -269,3 +269,43 @@ higher of the images over the higher end, eV: Ti(NMe2)4 turned 0.00,
 Mo(NtBu)2(NMe2)2 0.00, CpZr(NMe2)3 0.00, Co(amidinate)2 0.00, Al(acac)3 0.29
 and to its mirror image 4.2, two ligands of Ti(NMe2)4 exchanged 3.0, amine
 released from a silanol 5.9.  All eight pass the start check.
+
+## C05: one embedding for the structures of network states
+
+The structures of a network's states were embedded by a second, older
+routine: bonded pairs pulled to their covalent distance, pairs two bonds
+apart to a tetrahedral angle, every other pair pushed to 1.4 times the
+covalent distance.  `embed_graph` replaces it.  Two networks to depth 2,
+eight states each, nothing relaxed: TiCl4 on two hydroxyls of a frozen
+Al(111) slab, and DIPAS on hydroxylated SiO2 (`examples/half_reaction_network`).
+A contact is measured over its van der Waals distance, bonded and 1-3 pairs
+left out.
+
+### Failures
+
+| No. | Where | Symptom | Cause | Change | Kept by | Status |
+|---|---|---|---|---|---|---|
+| F40 | contacts | the older routine left DIPAS states at 0.52 of the van der Waals distance, six pairs under 0.8 | found: it pushes non-bonded pairs to 1.4 covalent distances, which for H...H and C...H is well inside van der Waals contact | none: the routine is replaced | none | fixed |
+| F41 | bonds | `embed_graph` built 22 bonds the TiCl4 states do not have (Ti-H across Ti-O-H, O-Cl, Si-Si, O-N) | found: two atoms bonded to a third were held only by the angle, and the angle allowed them inside the distance at which a bond is read | every pair the graph does not bond, two bonds apart included, is kept beyond 1.3 covalent distances (`APART_SCALE`; the bond is read at 1.2); two metals are exempt | `test_atoms_two_bonds_apart_are_kept_beyond_a_bond` | fixed: 22 -> 12 |
+| F42 | contacts | after F41 the median closest contact of the DIPAS states was 0.70 | found: the minimizer stops in a local minimum where two pieces lie across each other | `restarts`: an unsound result is embedded again with each moving piece turned at random about the held atoms it is bonded to; the best by wrong bonds, then closest contact, then stretch, is kept | `test_restarts_never_make_an_embedding_worse` | fixed: median 0.97, one pair under 0.8 |
+| F43 | placement | four TiCl4 states bond a Cl to a surface O and Al with either routine | suspected: `build_structure` places the leaving Cl before the embedding sees it; the same four states fail with both | none | none | open |
+| F44 | gas band | the band from the TiCl4-water adduct ended 1.6 eV below it, 5.7 eV below the separated products | found: the older routine's product complex held HCl with its Cl just past the distance at which a bond to Ti is read: the graph was right, the energy that of a bond | none in the library: with `embed_graph` the product complex relaxes back onto Ti, and the products pushed apart end 0.4 eV below the separated products, 3.7 eV above the adduct, as the network's own levels say | none yet: the band of a gas-phase network comes with `computed_networks` | fixed |
+| F45 | free molecule | a molecule read from a file, with a zero cell, could not be embedded: the cell was inverted | found: the neighbor search inverts the cell | an axis that is not periodic and has no length is replaced by a unit vector off the others | `test_a_molecule_with_a_zero_cell_is_embedded` | fixed |
+
+### Results
+
+| Network | Embedding | States with wrong bonds | Wrong bonds | Closest contact | Median closest | Pairs under 0.8 | Time |
+|---|---|---|---|---|---|---|---|
+| TiCl4, 8 states | older routine | 4 | 12 | 0.79 | 0.87 | 2 | 0.5 s |
+| | `embed_graph` before F41 | 8 | 22 | 0.73 | 0.92 | 1 | 0.2 s |
+| | after F41 | 4 | 12 | 0.74 | 0.99 | 1 | 0.2 s |
+| | after F41, F42 (8 restarts) | 4 | 10 | **0.94** | 0.99 | **0** | 1.4 s |
+| DIPAS, 8 states | older routine | 0 | 0 | 0.52 | 0.61 | 6 | 45 s |
+| | `embed_graph` before F41 | 5 | 5 | 0.69 | 0.81 | 3 | 33 s |
+| | after F41 | 1 | 1 | 0.69 | 0.70 | 5 | 33 s |
+| | after F41, F42 (8 restarts) | 1 | 1 | 0.71 | **0.97** | 1 | 35 s |
+
+The one wrong DIPAS bond (O...N 1.63 A of 1.78, on the five-coordinate Si of
+the Si-N split) is absent where the states are built one from another as the
+example builds them: there every state has its bonds.  The four TiCl4 states
+of F43 are the same with both routines.
