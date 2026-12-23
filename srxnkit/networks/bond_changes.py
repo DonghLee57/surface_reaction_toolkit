@@ -17,6 +17,9 @@ Comput. Sci. 1, 479 (2021)).  What is done here, and why:
 * **Interchangeable atoms are tried once.**  Atoms of one element hanging from
   the same atom (the hydrogens of a methyl) give the same step; one is
   enumerated and carries the number it stands for, so degeneracies stay exact.
+* **A pi system on a metal is one bond.**  The five metal-carbon bonds of a
+  cyclopentadienyl count as one when they break together, so that it can
+  leave; one of them breaking alone is a step as well (the ring slips).
 * **One step at a time.**  The changed bonds must hang together, through the
   atoms they share or through the pi system between them.  Two unrelated
   changes are two steps, and are found as such one after the other.
@@ -38,7 +41,7 @@ from dataclasses import dataclass, field
 from itertools import combinations, permutations, product
 from math import inf
 
-from ..graphs.bonds import bonded_neighbors
+from ..graphs.bonds import bonded_neighbors, haptic_donors
 from ..graphs.elements import STANDARD_VALENCE
 
 __all__ = [
@@ -253,11 +256,21 @@ def enumerate_bond_edits(symbols: Mapping, bonds: Iterable, *,
                 if i in active and j in active
                 and rank.get(i, 0) < breaks and rank.get(j, 0) < breaks
                 and (breakable is None or breakable(i, j))]
+    units = [(b,) for b in cuttable]
+    for m in sorted(metal):
+        for donors in sorted({haptic_donors(m, i, symbols, before) for i in before[m]},
+                             key=sorted):
+            held = tuple(sorted(_pair(m, i) for i in donors))
+            if len(held) > 1 and all(b in cuttable for b in held):
+                units.append(held)
     joinable = sorted(i for i in active if rank.get(i, 0) < breaks + forms)
     near_cache: dict = {}
     seen = set()
     for n in range(breaks + 1):
-        for broken in combinations(cuttable, n):
+        for chosen in combinations(units, n):
+            broken = tuple(sorted({b for unit in chosen for b in unit}))
+            if len(broken) < sum(map(len, chosen)):
+                continue                  # a bond and the pi system it is part of
             nb = dict(before)
             for i, j in broken:
                 nb[i], nb[j] = nb[i] - {j}, nb[j] - {i}

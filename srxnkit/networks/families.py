@@ -14,6 +14,7 @@ from .states import (
     _doses,
     _ligands_of,
     _release,
+    _with_new_bonds,
     hill_formula,
 )
 
@@ -54,8 +55,8 @@ class MolecularAdsorption:
 
 @dataclass(frozen=True)
 class DissociativeAdsorption:
-    """``M-L(g) + A* + B* -> M-A*, L-B*``: the molecule splits one center-ligand
-    bond across a surface pair -- the center on a ``parent_elements`` atom, the
+    """``M-L(g) + A* + B* -> M-A*, L-B*``: the molecule splits the bond of its
+    center to one ligand (all of it, for a pi system such as a cyclopentadienyl) across a surface pair -- the center on a ``parent_elements`` atom, the
     ligand's binding atom on an ``acceptors`` atom within ``reach`` bonds of
     it."""
 
@@ -70,8 +71,10 @@ class DissociativeAdsorption:
         if _doses(state, self.molecule.formula) >= self.max_doses:
             return
         c = self.molecule.center
-        for b, piece in self.molecule.ligands():
-            atoms, bonds, ids = _add_molecule(state, self.molecule, broken=[(c, b)])
+        for b, piece in ((b, piece) for start, piece in self.molecule.ligands()
+                         for b in sorted(self.molecule.donors(start))):
+            atoms, bonds, ids = _add_molecule(
+                state, self.molecule, broken=[(c, k) for k in self.molecule.donors(b)])
             m, lb = ids[c], ids[b]
             lig = hill_formula(self.molecule.symbols[k] for k in piece)
             for a, s in state.atoms:
@@ -124,8 +127,9 @@ class LigandExchange:
                                 or t == m or not ctx.may_react(t)):
                             continue
                         form = [(b, t)] + ([] if a in state.neighbors[m] else [(m, a)])
-                        new = state.edit(break_=[(m, b), (a, t)], form=form,
-                                         untouch=[(t, c) for c in state.contact_neighbors[t]])
+                        new = _with_new_bonds(
+                            state, m, [b], break_=[(a, t)], form=form,
+                            untouch=[(t, c) for c in state.contact_neighbors[t]])
                         if not ctx.valence_ok(new, (m, a, b, t)):
                             continue
                         if (self.require_release
