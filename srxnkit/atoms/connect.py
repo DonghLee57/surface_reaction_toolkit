@@ -8,7 +8,8 @@ algorithm (Carr, Trygubenko and Wales, J. Chem. Phys. 122, 234903 (2005)).
 :class:`~srxnkit.paths.connection.ConnectionGraph` picks the next
 pair of known minima to join. Each cycle then does three things:
 
-* a climbing-image band runs between the pair;
+* a climbing-image band runs between the pair, and further ones between two of
+  its images when a bond jumps across them beside the top;
 * **every** interior maximum of the band is refined to a saddle (dimer or
   P-RFO). A candidate is kept only if it converged with a negative
   curvature;
@@ -59,6 +60,7 @@ from ..saddles.results import SaddleResult
 from .objective import largest_displacement, permuted_onto
 from .search import (
     _SETTINGS,
+    MAX_BANDS,
     _artifact,
     _direction_vector,
     _local_push,
@@ -70,6 +72,7 @@ from .search import (
     prepared_final,
     refine_band_maximum,
     relaxed_band,
+    resolved_top,
     starting_images,
 )
 from .verify import IDENTITIES, MATCH_TOLERANCE_A, descend_and_match, same_bonds
@@ -305,6 +308,7 @@ def connected_path(initial, final, calculator=None, *, active=None, rigid: str =
                    relabel="auto",
                    refine: str = "dimer", refine_settings=None,
                    max_cycles: int = 10, max_attempts: int = 2, max_candidates: int = 4,
+                   max_bands: int = MAX_BANDS,
                    tolerance_A: float = MATCH_TOLERANCE_A,
                    minima=(), explore: int = 0, explore_atoms=None,
                    explore_settings: ARTnSettings | None = None,
@@ -321,7 +325,8 @@ def connected_path(initial, final, calculator=None, *, active=None, rigid: str =
     band's. ``relabel`` renumbers ``final``'s equivalent atoms onto
     ``initial``'s once, before anything else, as it does there.
     ``refine`` (``"dimer"`` or ``"eigenvector"``) refines up to
-    ``max_candidates`` maxima per band. ``tolerance_A`` is the largest atom
+    ``max_candidates`` maxima per band. ``max_bands`` is as for
+    :func:`minimum_energy_path`, for the highest of them. ``tolerance_A`` is the largest atom
     displacement under which two structures are the same. ``max_cycles``
     bounds the bands run in this call; ``resume`` continues from the artifact
     under ``workdir``. Each cycle's relaxed band is written there too, all its
@@ -376,8 +381,8 @@ def connected_path(initial, final, calculator=None, *, active=None, rigid: str =
         raise ValueError("refine must be dimer or eigenvector")
     if explore_design not in ("random", "adaptive"):
         raise ValueError("explore_design must be random or adaptive")
-    if max_cycles < 0 or max_candidates < 1:
-        raise ValueError("max_cycles must be >= 0 and max_candidates >= 1")
+    if max_cycles < 0 or max_candidates < 1 or max_bands < 1:
+        raise ValueError("max_cycles must be >= 0, max_candidates and max_bands >= 1")
     if resume and workdir is None:
         raise ValueError("resume needs the workdir of the run to continue")
     refine_settings = refine_settings or _SETTINGS[refine]()
@@ -413,6 +418,7 @@ def connected_path(initial, final, calculator=None, *, active=None, rigid: str =
                 relabel=relabel_record, refine=refine,
                 refine_settings=asdict(refine_settings), max_cycles=max_cycles,
                 max_attempts=max_attempts, max_candidates=max_candidates,
+                max_bands=max_bands,
                 tolerance_A=tolerance_A, verify=verify, true_saddle=true_saddle,
                 delta_A=delta_A, floor_meV=floor_meV, resume=resume,
                 given_minima=len(minima),
@@ -462,6 +468,10 @@ def connected_path(initial, final, calculator=None, *, active=None, rigid: str =
                 objective, counted, kind, xa, xb, images, settings, report,
                 tag=label, interpolation=how, string_record=string_record,
                 start_record=start_record)
+            top, peak, resolution, _ = resolved_top(
+                objective, counted, kind, ends[0], b_aligned, band,
+                band_record["peak_index"], settings, report, max_bands=max_bands,
+                tag=label)
         except ValueError as err:
             cycle["error"] = str(err)
             _checkpoint(objective, kind, graph, cycles, args, start, end, workdir, tag,
@@ -472,12 +482,17 @@ def connected_path(initial, final, calculator=None, *, active=None, rigid: str =
             "energies_eV", "forward_barrier_eV")}
         if workdir is not None:
             cycle["band"]["images"] = _band_images(workdir, tag, cycle["cycle"], band_frames)
-        for index in band_record["maxima"][:max_candidates]:
-            saddle = refine_band_maximum(refine, counted, kind, band, index,
+        cycle["band"]["resolution"] = resolution
+        tops = [(band, index) for index in band_record["maxima"][:max_candidates]]
+        if top is not band:              # the highest one, or one the band did not show
+            tops[:1] = [(top, peak)]
+        for source, index in tops:
+            saddle = refine_band_maximum(refine, counted, kind, source, index,
                                          refine_settings, report, tag=label)
             row = dict(image=int(index), method=saddle.method, energy_eV=saddle.energy_eV,
                        fmax=saddle.fmax, curvature_eV_A2=saddle.curvature_eV_A2,
-                       converged=saddle.converged, saddle=None, reason="")
+                       converged=saddle.converged, resolved=source is not band, saddle=None,
+                       reason="")
             cycle["candidates"].append(row)
             if not saddle.converged or not saddle.curvature_eV_A2 < 0.0:
                 row["reason"] = saddle.reason or "no negative curvature"
@@ -629,6 +644,7 @@ def _checkpoint(objective, kind, graph, cycles, args, start, end, workdir, tag, 
 def barrier_between(initial, final, calculator, *, active=None, rigid: str = "auto",
                     settings=None, refine="dimer",
                     connect: bool = False, max_cycles: int = 10,
+                    max_bands: int = MAX_BANDS,
                     identity: str = "positions", delta_A: float = 0.01,
                     floor_meV: float = transition_guards.IMAGINARY_FLOOR_MEV,
                     tag: str = "step") -> dict:
@@ -640,15 +656,15 @@ def barrier_between(initial, final, calculator, *, active=None, rigid: str = "au
     both endpoints. Then the barrier is that saddle's height above
     ``initial``. Otherwise the band has passed an intermediate, or its top is
     another event's saddle. Without ``connect`` the barrier is the band's
-    highest image. With a climbing image that is the highest saddle the band
+    highest image, the bands between two of its images included. With a climbing image that is the highest saddle the band
     crosses, though the step it belongs to and the intermediates are unknown.
     Without a climbing image it lies below that saddle (by 0.18 eV for three
     images on Muller-Brown; ``examples/transitions/band_top_vs_chain.py``).
     With ``connect``, :func:`connected_path`
     joins the endpoints, and the barrier is the chain's highest saddle above
     ``initial``. ``ts_atoms`` is then the saddle of the rate-limiting step.
-    ``active`` and ``rigid`` are as for :func:`minimum_energy_path`;
-    ``identity`` is how minima are compared, in the band's descent check and
+    ``active``, ``rigid`` and ``max_bands`` are as for
+    :func:`minimum_energy_path`; ``identity`` is how minima are compared, in the band's descent check and
     in the chain (:func:`connected_path`).
 
     Returns ``path`` (the band's artifact), ``chain`` (the connected path's
@@ -662,7 +678,8 @@ def barrier_between(initial, final, calculator, *, active=None, rigid: str = "au
     settings = settings or NEBSettings()
     path = minimum_energy_path(initial, final, calculator, active=active, rigid=rigid,
                                settings=settings, refine=refine, identity=identity,
-                               delta_A=delta_A, floor_meV=floor_meV, tag=tag)
+                               max_bands=max_bands, delta_A=delta_A,
+                               floor_meV=floor_meV, tag=tag)
     band = path["band"]
     reached = {side.get("reached") for side in (path.get("descent") or {}).values()}
     elementary = refine is not None and reached == {"initial", "final"}
@@ -675,12 +692,19 @@ def barrier_between(initial, final, calculator, *, active=None, rigid: str = "au
         return out
     out.update(ts_atoms=path["images"][band["peak_index"]].copy(),
                barrier_eV=float(band["forward_barrier_eV"]))
+    finer = band.get("resolution")
+    if finer and finer["used"] and finer["forward_barrier_eV"] > out["barrier_eV"]:
+        images = path["resolved_images"]
+        highest = max(images[1:-1], key=lambda a: a.info["energy_eV"])
+        if highest.info["energy_eV"] >= finer["top_eV"]:
+            out.update(ts_atoms=highest.copy(), barrier_eV=finer["forward_barrier_eV"])
     if not connect:
         return out
     chain = connected_path(initial, final, calculator, active=active, rigid=rigid,
                            settings=settings,
                            refine=refine or "dimer", max_cycles=max_cycles,
-                           identity=identity, delta_A=delta_A, floor_meV=floor_meV, tag=f"{tag} connected")
+                           max_bands=max_bands, identity=identity, delta_A=delta_A,
+                           floor_meV=floor_meV, tag=f"{tag} connected")
     out["chain"] = chain
     record = chain.get("chain")
     if record is None:

@@ -150,6 +150,30 @@ def band_has_interior_maximum(energies, label: str = "band") -> Verdict:
         "the endpoints with mode following first.")
 
 
+def band_resolves_bonds(resolved: bool, bands: int, jumps=(), rise_eV: float = 0.0,
+                        label: str = "band") -> Verdict:
+    """Whether the bonds that break and form change gradually beside the top.
+
+    ``bands`` -- how many were run, the first included; ``jumps`` -- the
+    intervals of the last one, away from its top, that a bond jumps across;
+    ``rise_eV`` -- how far the last top is above the first band's."""
+    detail = (f"{label}: {bands} bands, the last one's top {1000 * rise_eV:+.1f} meV from "
+              "the first one's")
+    if jumps:
+        detail += f"; a bond jumps across intervals {list(jumps)}, away from the top"
+    return Verdict(
+        "transition.band_resolves_bonds",
+        Severity.INFO if resolved else Severity.WARN,
+        "the bonds that break and form change gradually on both sides of the top",
+        float(bands), "one band, or more between the images a bond jumps across", detail,
+        interpretation="" if resolved else
+        "A bond is whole in one image and gone in the next beside the highest "
+        "one, so the saddle is between two images and the top is a lower bound. "
+        "Allow more bands, or more images per band.",
+        blind_to="a second barrier inside an interval a bond jumps across away "
+                 "from the top")
+
+
 #: closest contact in a band's first images, as a fraction of the two
 #: covalent radii, below which two atoms are taken to pass through each other
 START_CONTACT_FRACTION = 0.5

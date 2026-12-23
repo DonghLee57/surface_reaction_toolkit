@@ -1,7 +1,7 @@
 # Module map
 
 What each module answers, which function to call, and what is still written
-twice: 79 modules, 12.5 k lines of code (19.2 k with docstrings and
+twice: 80 modules, 12.6 k lines of code (19.4 k with docstrings and
 comments).  Look here before writing a helper; change the entry with the code.
 
 ## Where things are
@@ -9,16 +9,16 @@ comments).  Look here before writing a helper; change the entry with the code.
 | Layer | Code lines | Answers |
 |---|---|---|
 | `numerics` | 145 | shortest periodic image, rotations, units |
-| `evidence` | 1198 | verdicts, vibrational modes, provenance, JSON records |
+| `evidence` | 1215 | verdicts, vibrational modes, provenance, JSON records |
 | `symmetry` | 541 | operations as data, orbits, molecules, site lattices |
 | `graphs` | 459 | bonds, walks over them, element tables, contacts, relabeling |
 | `networks` | 1746 | states as graphs, reaction families, template-free steps |
 | `saddles` | 1249 | dimer, ARTn, eigenvector following, push directions |
-| `paths` | 1279 | bands, strings, ligand images, numbering by path |
-| `atoms` | 1666 | all of the above on ASE structures, with artifacts |
+| `paths` | 1281 | bands, strings, ligand images, numbering by path |
+| `atoms` | 1753 | all of the above on ASE structures, with artifacts |
 | `surfaces` | 2180 | sites, dangling bonds, placement, candidates |
 | `geometry` | 1034 | networks from structures, structures from graphs |
-| `computed_networks` | 1007 | a network relaxed, pruned, banded, drawn |
+| `computed_networks` | 1032 | a network relaxed, pruned, banded, drawn |
 
 ## One function for each question
 
@@ -45,6 +45,8 @@ comments).  Look here before writing a helper; change the entry with the code.
 | positions for a graph | `geometry.embed_graph` | |
 | both ends of one step | in a network, `computed_networks.band_complexes`; from bonds alone, `geometry.reaction_pairs` | |
 | minimum, saddle, band | `atoms.relax_to_minimum`, `find_saddle`, `minimum_energy_path` | |
+| a band whose bonds jump between two images | `atoms.minimum_energy_path` and `barrier_between` run the finer ones themselves; on plain data `paths.saddle_from_band.resolve_band` | more images over the whole path |
+| a band on each edge of a network | `computed_networks.shared.edge_bands`, given how an edge's two ends are built | |
 | a path through intermediates | `atoms.connected_path`, `barrier_between` | |
 | modes of a structure | `atoms.modes_from_calculator` | |
 | steps with templates | `networks.enumerate_network`, `enumerate_gas_network` | |
@@ -65,8 +67,6 @@ Lines are code lines that would go, estimated.
 
 | What | Where | Keep | Lines |
 |---|---|---|---|
-| surface and gas networks computed | `computed_networks.surface`, `.gas`: 37 of about 90 lines of the band functions are the same, 16 of 30 of the `explore` ones | one loop over the edges, given how each kind builds its two ends | 45 |
-| atoms held fixed | `surface._fixed_ids_of`, `network_states.fixed_ids` | `fixed_ids` | 6 |
 | what images do to the atoms | `atoms.band_start.start_geometry`, `paths.image_report` | `image_report`, its result judged by `band_start_sound` | 45 |
 | numerical Hessian | `saddles.curvature.finite_difference_hessian`, `saddles.push_design.pushed_hessian` | one, over chosen coordinates | 10 |
 | artifact written | `atoms.connect._save`, `atoms.search._write` | one with a `preserve` switch | 12 |
@@ -74,7 +74,7 @@ Lines are code lines that would go, estimated.
 | layers of a slab | `adsorption_sites._layers`, `figures._layers` | one | 6 |
 | nearest contact radius | `graphs.contacts` (ASE table), `graphs.elements` (own table; equal wherever both have a value) | own table, covalent radius + 0.7 A where it has none | 5 |
 
-About 145 lines, 1 % of the code.  The gain is one answer to each question
+About 95 lines, 1 % of the code.  The gain is one answer to each question
 more than size: F47 was two copies grown apart.  Same name, different
 meaning: `CONTACT_SCALE` is 0.8 of the van der Waals distance in
 `graphs.contacts` and 1.25 of the covalent one in `surfaces.readback`; rename
@@ -84,7 +84,7 @@ the second.
 
 | What | Lines | State |
 |---|---|---|
-| `paths.saddle_from_band` | 185 | nothing in the package calls it.  It finds bonds that jump between two images and stalled searches, which `atoms.connect`, and so every network's bands, does not.  Call `resolve_band` and `restarted_search` from `atoms`; `descend_to_ends` then repeats `atoms.verify.descend_and_match`, and `ResolvedBand.peak` repeats `neb.band_maxima` |
+| `paths.saddle_from_band`: `descend_to_ends`, `saddle_from_band` | 40 | tests only.  `atoms` calls `resolve_band` and `restarted_search`; its descents are those of `atoms.verify.descend_and_match`, which ends on true minima.  `ResolvedBand.peak` is close to `neb.band_maxima` |
 | `geometry.reaction_pairs` | 124 | used by one example.  Networks build the two ends of a step with `band_complexes`, forward and then back; compare the two before keeping both |
 | `networks.BondChange` in the gas phase | 0 | cannot join two separate molecules: `reach` counts bonds.  Needs a `bimolecular` switch like the templates; no network builder of `geometry` offers it |
 | `evidence.modes.match_modes`, `region_of_elements`; `evidence.verdicts.get_logger` | 45 | no caller; the first is tested only |
@@ -117,8 +117,6 @@ which has not been made.
 
 ## Order of work
 
-1. One band loop for surface and gas networks, then `saddle_from_band` called
-   from `atoms`, so that both gain it.
-2. `image_report` in place of `start_geometry`.
-3. Unused functions, private names, radii.
-4. Templates: compare on surfaces, then decide.
+1. `image_report` in place of `start_geometry`.
+2. Unused functions, private names, radii.
+3. Templates: compare on surfaces, then decide.

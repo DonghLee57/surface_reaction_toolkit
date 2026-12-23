@@ -323,3 +323,21 @@ suspicion, no calculator involved.
 | F47 | ARTn descents | `explore_network` relaxed the descents with the default settings, whatever it was given | found: `settings` not passed on; the gas version does | passed on | `test_the_relaxation_settings_reach_the_descents_of_artn` | fixed |
 | F48 | ligand exchange | AlCl3 beside an O-H across a cell edge was put on the O 11 degrees above the surface, 57 when both lie inside the cell | found: plain differences of positions in `product_structure` and `band_end_structure` | shortest periodic images; no atom is taken across the cell between the band's ends | `test_an_exchange_across_a_cell_edge_is_the_one_inside_the_cell` | fixed |
 | F49 | example | `examples/gas_ligand_exchange/run.py build` stopped with a `TypeError` | found: two functions named `_methyl`, the later replacing the first | the first renamed | `test_no_function_replaces_another_of_its_name` | fixed; later stages not run |
+
+## C07: the answers to F09 and F13 in the search every caller uses
+
+`resolve_band` and `restarted_search` answered both failures but nothing in the
+package called them.  System: a hydrogen passed between two held oxygens 3.2 A
+apart, coupled to an argon that moves 4 A, on an analytic potential; the saddle
+is 1.018 eV above the start.  Not yet run on the systems of F09 and F13 with
+their potential.
+
+### Failures
+
+| No. | Where | Symptom | Cause | Change | Kept by | Status |
+|---|---|---|---|---|---|---|
+| F50 | barrier of a step | `barrier_between` without refinement gave 0.42 eV (*not a result*) from 4 images, with or without a climbing image; `converged` was true | found: the O-H bond is whole in one image and gone in the next, as in F09; `minimum_energy_path` did not look | further bands between those two images, 5 in all at most (`max_bands`, 1 = off); the last one's top is refined, and is the barrier when the step is not refined | `test_a_barrier_is_not_read_from_a_band_that_jumps_over_the_saddle` | fixed: 1.02 eV, one more band of 86 force calls |
+| F51 | refinement | eigenvector following stopped at its step limit and the step had no saddle | found: as F13, nothing started it again | a search out of steps starts again where it stopped, twice at most (`MAX_RESTARTS`); one that lost its curvature or ran up in energy does not | `test_a_refinement_that_runs_out_of_steps_starts_again` | fixed: 4 steps and 3 more, where one run without a limit takes 11 |
+
+A band in which no bond jumps beside the top gives the same result at the same
+cost as before.
