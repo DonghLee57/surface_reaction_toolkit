@@ -33,7 +33,13 @@ from pathlib import Path
 
 import numpy as np
 
-from .orientations import Orientation, on_one_line, same_arrangement, site_rotations
+from .orientations import (
+    Orientation,
+    in_plane_images,
+    on_one_line,
+    same_arrangement,
+    site_rotations,
+)
 from .placement import METAL_SITE_KINDS, site_axis, slab_sites
 from .starts import _binding_choices, enumerate_starts
 
@@ -113,25 +119,16 @@ class AdsorptionCandidates:
         return _table(self, site_names)
 
 
-def _in_plane(cell) -> np.ndarray:
-    return np.asarray(cell, float)[:2, :2].T
-
-
 def _toward(site, every_site, cell, u) -> str:
     """The kind of the nearest site along the in-plane unit vector ``u``."""
-    a = _in_plane(cell)
-    a_inv = np.linalg.inv(a)
     cone = math.cos(math.radians(POINTING_CONE_DEG))
     best = None
     for other in every_site:
-        d = np.asarray(other.position[:2] - site.position[:2], float)
-        f = a_inv @ d
-        d = a @ (f - np.round(f))
-        length = float(np.linalg.norm(d))
-        if length < 0.1 or d @ u < length * cone:
-            continue
-        if best is None or length < best[0]:
-            best = (length, other.kind)
+        d = in_plane_images(other.position[:2] - site.position[:2], cell)
+        lengths = np.linalg.norm(d, axis=1)
+        along = lengths[(lengths >= 0.1) & (d @ u >= lengths * cone)]
+        if len(along) and (best is None or along.min() < best[0]):
+            best = (float(along.min()), other.kind)
     return KIND_LETTER.get(best[1], best[1]) if best else "x"
 
 

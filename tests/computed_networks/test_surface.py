@@ -23,7 +23,7 @@ from ase.constraints import FixAtoms
 from pair_morse import PairMorse
 
 from srxnkit.computed_networks import explore_network, surface
-from srxnkit.evidence.verdicts import Severity
+from srxnkit.evidence.verdicts import GuardReport, Severity
 from srxnkit.geometry import half_reaction_network
 from srxnkit.paths import NEBSettings
 from srxnkit.saddles import FollowingSettings
@@ -153,3 +153,23 @@ def test_coadsorbed_network_realizes_end_to_end():
     assert out["guards"].verdicts[0].severity == Severity.PASS
     assert any(r.survived and k != net.root
                for k, r in out["realized"]["states"].items())
+
+
+def test_the_relaxation_settings_reach_the_descents_of_artn(monkeypatch):
+    slab = _hydroxylated()
+    net = half_reaction_network(slab, TICL4, max_depth=1)
+    given = {}
+
+    def realized(*args, **kwargs):
+        return dict(states={}, levels_eV=dict.fromkeys(net.states, 0.0),
+                    guards=GuardReport("none"))
+
+    def explored_from(*args, **kwargs):
+        given.update(kwargs)
+        return dict(guards=GuardReport("none"))
+
+    monkeypatch.setattr(surface, "realize_network", realized)
+    monkeypatch.setattr(surface, "artn_exploration", explored_from)
+    explore_network(net, slab, {}, None, bands=False, artn_states=[net.root],
+                    settings=RELAX)
+    assert given["relax_settings"] is RELAX
