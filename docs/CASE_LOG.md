@@ -365,3 +365,15 @@ Eta-3 and eta-1 of CpZr(NMe2)3 itself are no minima: built from the network and
 relaxed with 7net-nano, both go back to eta-5 in 50 and 69 steps, to the same
 energy within 7 meV.  Such a state is dropped when a network is relaxed, and
 with it every step through it, which is why eta-5 to eta-1 is a move of its own.
+
+## C09: CpZr(NMe2)3 on hydroxylated SiO2, amine against cyclopentadiene
+
+The slab and settings of C01, searched with 7net-nano.  The barriers are not
+settled yet; the two failures below are of the search, not of the system.
+
+### Failures
+
+| No. | Where | Symptom | Cause | Change | Kept by | Status |
+|---|---|---|---|---|---|---|
+| F56 | band refinement | O-H went 0.98 -> 2.43 A between two images, and the band was called resolved | found: the jump began at an image 0.01 eV below the highest, so it did not count as beside the top | images within 0.05 eV of the highest are the top as well (`TOP_WIDTH_EV`) | `test_a_jump_next_to_an_image_level_with_the_top_is_entered` | fixed; entering that jump by hand led to the saddle another orientation had found |
+| F57 | descent | both sides of a converged saddle ended in one state | found: L-BFGS undid the displacement of 0.1 A and stopped 0.007 A from the saddle; the tighter relaxation then fell to the other side | a side that ends nearer the saddle than half its displacement starts again from twice as far | `test_a_descent_that_returns_to_the_saddle_starts_from_farther` | fixed; from 0.2 A with FIRE the side reached the product |
