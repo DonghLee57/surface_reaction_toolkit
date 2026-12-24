@@ -1,8 +1,11 @@
 """Adsorption sites of an arbitrary slab, grouped by symmetry.
 
-Sites are found from the geometry of the outermost layer alone, so any facet
+Sites are found from the geometry of the exposed atoms alone, so any facet
 of any lattice -- (111), (100), (110), a stepped or an alloy surface -- is
-treated the same way:
+treated the same way.  Exposed are the outermost layer and, on a stepped
+facet, every metal atom below it that has lost at least two nearest neighbors
+on its outer side: the terrace and the foot of the step, not the second layer
+of an open facet such as fcc(110), which has lost one.
 
 * **top** -- an outermost atom;
 * **bridge** -- the midpoint of a Delaunay edge between outermost atoms;
@@ -15,7 +18,7 @@ treated the same way:
 Each site carries what distinguishes it chemically -- its coordination to the
 outermost layer, and which layer is directly beneath it (on fcc(111), the hcp
 hollow has a second-layer atom beneath it and the fcc hollow a third-layer
-one) -- and, given the slab's :func:`srxnkit.symmetry.layer_operations`, the orbit it
+one; "beneath" is along the normal of the terrace the hollow is on) -- and, given the slab's :func:`srxnkit.symmetry.layer_operations`, the orbit it
 belongs to.  Equivalent sites need one calculation; the multiplicity says how
 many there are per cell.
 """
@@ -26,14 +29,21 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from ..graphs.elements import is_metal
 from ..symmetry import in_plane_lattice
+
+#: nearest neighbors: within this of an element's shortest distance.  Below the
+#: second shell of bcc, 1.155.
+NEAREST_SHELL = 1.1
+#: nearest neighbors an atom below the outer layer has lost when it is exposed
+LEAST_LOST = 2
 
 __all__ = ["AdsorptionSite", "find_adsorption_sites", "site_orbits"]
 
 
 @dataclass
 class AdsorptionSite:
-    position: np.ndarray          # (3,) Cartesian, at the height of the outer layer
+    position: np.ndarray          # (3,) Cartesian, at the height of the exposed atoms
     kind: str                     # top | bridge | hollow
     coordination: int             # outermost atoms at the shortest distance
     beneath_layer: int | None     # 0 outermost, 1 next ... ; None if nothing below
@@ -89,6 +99,45 @@ def _min2(d, a, a_inv):
     return a @ (f - np.round(f))
 
 
+def _exposed_below(x, cell, numbers, layer) -> list:
+    """The metal atoms below the outer layer that have lost
+    :data:`LEAST_LOST` nearest neighbors or more, on their outer side."""
+    from ase.data import chemical_symbols
+    metal = [k for k in range(len(x)) if is_metal(chemical_symbols[numbers[k]])]
+    if not metal:
+        return []
+    shifts = np.array([[i, j, 0] for i in range(-2, 3) for j in range(-2, 3)]) @ cell
+    d = x[metal][None, :, None] + shifts[None, None] - x[metal][:, None, None]
+    r = np.linalg.norm(d, axis=-1)
+    r[r < 1e-6] = np.inf
+    near = r < NEAREST_SHELL * r.min(axis=(1, 2))[:, None, None]
+    count = near.sum(axis=(1, 2))
+    toward = np.where(near[..., None], d, 0.0).sum(axis=(1, 2))
+    out = []
+    for n, k in enumerate(metal):
+        full = max(count[m] for m, j in enumerate(metal) if numbers[j] == numbers[k])
+        if layer[k] > 0 and full - count[n] >= LEAST_LOST and toward[n, 2] < -1e-3:
+            out.append(k)
+    return out
+
+
+def _steps_below(p, normal, x, cell, tol) -> tuple:
+    """``(layers down, atom)`` of the first atom under ``p`` along ``normal``."""
+    shifts = np.array([[i, j, 0] for i in range(-2, 3) for j in range(-2, 3)]) @ cell
+    d = (x[:, None] + shifts[None] - p).reshape(-1, 3)
+    depth = -d @ normal
+    beside = np.linalg.norm(d + depth[:, None] * normal, axis=1)
+    under = np.flatnonzero((depth > tol) & (beside < tol))
+    if not len(under):
+        return None, None
+    first = under[np.argmin(depth[under])]
+    # the layers of the terrace: the depths at which there are atoms at all
+    levels = np.unique(np.round(depth[(depth > tol) & (np.linalg.norm(d, axis=1) < 8.0)
+                                      & (depth <= depth[first] + tol)] / tol).astype(int))
+    count = 1 + int(np.sum(np.diff(levels) > 5))
+    return count, int(first // len(shifts))
+
+
 def find_adsorption_sites(positions, cell, numbers, layer_tol_A: float = 0.5,
                           site_tol_A: float = 0.1, operations=None) -> list:
     """Top, bridge and hollow sites in one surface cell of a clean slab.
@@ -104,6 +153,11 @@ def find_adsorption_sites(positions, cell, numbers, layer_tol_A: float = 0.5,
     a = in_plane_lattice(cell)
     a_inv = np.linalg.inv(a)
     layer = _layers(x[:, 2], layer_tol_A)
+    lower = _exposed_below(x, np.asarray(cell, float), numbers, layer)
+    if lower:
+        return _stepped_sites(x, np.asarray(cell, float), numbers,
+                              np.sort([*np.flatnonzero(layer == 0), *lower]),
+                              site_tol_A, operations)
     top = np.flatnonzero(layer == 0)
     z_top = float(x[top, 2].max())
 
@@ -160,6 +214,61 @@ def find_adsorption_sites(positions, cell, numbers, layer_tol_A: float = 0.5,
         from ..symmetry import layer_operations
         operations = layer_operations(x, np.asarray(cell, float), numbers)
     site_orbits(sites, cell, operations, site_tol_A)
+    _distinguish(sites)
+    return sites
+
+
+def _stepped_sites(x, cell, numbers, exposed, tol, operations) -> list:
+    """The sites between ``exposed`` atoms at several heights: triangulated as
+    seen from above, placed where they are in space."""
+    from scipy.spatial import Delaunay
+
+    a = in_plane_lattice(cell)
+    a_inv = np.linalg.inv(a)
+    shifts = np.array([[i, j, 0] for i in range(-2, 3) for j in range(-2, 3)]) @ cell
+    pts = np.array([x[k] + s for s in shifts for k in exposed])
+    tri = Delaunay(pts[:, :2])
+    rim = set(np.unique(tri.convex_hull).tolist())
+    hollows, bridges = [], []
+    for simplex in tri.simplices:
+        if rim.intersection(simplex.tolist()):
+            continue
+        p = pts[simplex]
+        b, c = p[1] - p[0], p[2] - p[0]
+        n = np.cross(b, c)
+        if abs(n[2]) < 1e-9:
+            continue
+        # circumcenter in the plane of the three atoms
+        center = p[0] + np.cross(n, (c @ c) * b - (b @ b) * c) / (2.0 * n @ n)
+        hollows.append((center, n * np.sign(n[2]) / np.linalg.norm(n)))
+        bridges += [(0.5 * (p[i] + p[j]), None) for i, j in ((0, 1), (1, 2), (0, 2))]
+
+    def once(points, taken=()):
+        kept = []
+        for q, n in points:
+            f = a_inv @ q[:2]
+            cell_of = np.floor(f + 1e-6)
+            q = q - np.array([*cell_of, 0.0]) @ cell
+            if not any(np.linalg.norm(_min2(q[:2] - o[:2], a, a_inv)) < tol
+                       for o, _ in [*kept, *taken]):
+                kept.append((q, n))
+        return kept
+
+    hollows = once(hollows)
+    bridges = once(bridges, hollows)
+    tops = once([(x[k], None) for k in exposed])
+    sites = []
+    for kind, group in (("top", tops), ("bridge", bridges), ("hollow", hollows)):
+        for q, n in group:
+            d = np.linalg.norm(pts - q, axis=1)
+            down, k = (None, None) if n is None else _steps_below(q, n, x, cell, 2.0 * tol)
+            sites.append(AdsorptionSite(
+                q, kind, 1 if kind == "top" else int(np.sum(d < d.min() + tol)), down,
+                None if k is None else int(numbers[k]), reach_A=float(d.min())))
+    if operations is None:
+        from ..symmetry import layer_operations
+        operations = layer_operations(x, cell, numbers)
+    site_orbits(sites, cell, operations, tol)
     _distinguish(sites)
     return sites
 

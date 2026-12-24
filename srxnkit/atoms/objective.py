@@ -25,8 +25,8 @@ from __future__ import annotations
 
 import numpy as np
 
-from ..graphs.bonds import molecule_bonds
-from ..graphs.relabeling import connected_pieces, whole_piece
+from ..graphs.bonds import connected_pieces, molecule_bonds
+from ..graphs.relabeling import whole_piece
 from ..numerics import kabsch_align, minimum_image
 from ..saddles.objective import RIGID_KINDS, rigid_basis
 

@@ -6,7 +6,9 @@ one structure's atoms onto another's without breaking a bond.
               its van der Waals radius
     bonds     the bond rule -- covalent radii times a scale, nearest periodic
               image -- and bonded pairs of a structure or of a molecule
-              inside one, as plain data; bond-graph isomorphisms
+              inside one, as plain data; the walks over them (neighbors,
+              connected pieces, the ligands of a center); bond-graph
+              isomorphisms
     contacts  how near two atoms that are not bonded may come, metals included
     relabeling  one structure's atoms renumbered onto another's by the least
               motion that keeps every bond

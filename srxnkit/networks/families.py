@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ..graphs.elements import HYDROGEN_BOND_ELEMENTS, STANDARD_VALENCE
+from ..graphs.elements import HYDROGEN_BOND_ELEMENTS, STANDARD_VALENCE, is_metal
 from .states import (
     Molecule,
     NetworkState,
@@ -14,12 +14,15 @@ from .states import (
     _doses,
     _ligands_of,
     _release,
+    _with_new_bonds,
     hill_formula,
+    slipped_donors,
 )
 
 __all__ = [
     "ContactExchange",
     "DissociativeAdsorption",
+    "HapticityChange",
     "HydrogenBondAdsorption",
     "HydrogenTransfer",
     "LigandExchange",
@@ -54,8 +57,8 @@ class MolecularAdsorption:
 
 @dataclass(frozen=True)
 class DissociativeAdsorption:
-    """``M-L(g) + A* + B* -> M-A*, L-B*``: the molecule splits one center-ligand
-    bond across a surface pair -- the center on a ``parent_elements`` atom, the
+    """``M-L(g) + A* + B* -> M-A*, L-B*``: the molecule splits the bond of its
+    center to one ligand (all of it, for a pi system such as a cyclopentadienyl) across a surface pair -- the center on a ``parent_elements`` atom, the
     ligand's binding atom on an ``acceptors`` atom within ``reach`` bonds of
     it."""
 
@@ -70,8 +73,10 @@ class DissociativeAdsorption:
         if _doses(state, self.molecule.formula) >= self.max_doses:
             return
         c = self.molecule.center
-        for b, piece in self.molecule.ligands():
-            atoms, bonds, ids = _add_molecule(state, self.molecule, broken=[(c, b)])
+        for b, piece in ((b, piece) for start, piece in self.molecule.ligands()
+                         for b in sorted(self.molecule.donors(start))):
+            atoms, bonds, ids = _add_molecule(
+                state, self.molecule, broken=[(c, k) for k in self.molecule.donors(b)])
             m, lb = ids[c], ids[b]
             lig = hill_formula(self.molecule.symbols[k] for k in piece)
             for a, s in state.atoms:
@@ -124,8 +129,9 @@ class LigandExchange:
                                 or t == m or not ctx.may_react(t)):
                             continue
                         form = [(b, t)] + ([] if a in state.neighbors[m] else [(m, a)])
-                        new = state.edit(break_=[(m, b), (a, t)], form=form,
-                                         untouch=[(t, c) for c in state.contact_neighbors[t]])
+                        new = _with_new_bonds(
+                            state, m, [b], break_=[(a, t)], form=form,
+                            untouch=[(t, c) for c in state.contact_neighbors[t]])
                         if not ctx.valence_ok(new, (m, a, b, t)):
                             continue
                         if (self.require_release
@@ -134,6 +140,36 @@ class LigandExchange:
                         lig = hill_formula(state.symbols[k] for k in piece)
                         yield (f"{s}-{lig} + {state.symbols[a]}-{self.terminal} -> "
                                f"{s}-{state.symbols[a]} + {lig}{self.terminal}"), new
+
+
+@dataclass(frozen=True)
+class HapticityChange:
+    """``M(eta-n L) -> M(eta-m L)`` and back: a pi system slips on the
+    metal (element in ``centers``; any metal of the adsorbate when empty) by
+    electron pairs (:func:`~.states.slipped_donors`): a cyclopentadienyl
+    between eta-5, eta-3 and eta-1, an allyl between eta-3 and eta-1.  Eta-5
+    to eta-1 is a move of its own, since eta-3 is often no minimum.  An
+    arene or alkene lets go of its last pair by :class:`~.gas.Dissociation`."""
+
+    centers: tuple = ()
+    elements: tuple = ("C",)
+    name: str = "hapticity_change"
+
+    def moves(self, state: NetworkState, ctx: _Context):
+        for m, s in state.atoms:
+            if (not is_metal(s) or (self.centers and s not in self.centers)
+                    or m in ctx.framework or not ctx.may_react(m)):
+                continue
+            for held in sorted({state.donors(m, x) for x in state.neighbors[m]
+                                if state.symbols[x] in self.elements}, key=sorted):
+                for group in slipped_donors(m, min(held), state.symbols,
+                                            state.neighbors, elements=self.elements):
+                    if not all(ctx.may_react(i) for i in group ^ held):
+                        continue
+                    new = state.edit(break_=[(m, i) for i in held - group],
+                                     form=[(m, i) for i in group - held])
+                    if ctx.valence_ok(new, group | {m}):
+                        yield f"{s}: eta-{len(held)} -> eta-{len(group)}", new
 
 
 @dataclass(frozen=True)

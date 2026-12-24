@@ -1,19 +1,24 @@
 """Bond graphs of structures: who is bonded to whom, as plain data.
 
 Two atoms are bonded when they are closer than ``scale`` times the sum of
-their covalent radii, measured to the nearest periodic image.  This module is
+their covalent radii, measured to the nearest periodic image; a carbon that
+has its four bonds without a metal is not bonded to one.  This module is
 the one place that rule lives: :data:`BOND_SCALE`, the radii
 (:func:`covalent_radius`, :func:`radii_of`), the bond length a new bond is
 built at (:func:`covalent_distance`), and the bonded pairs of a structure
 (:func:`bond_pairs`) or of a molecule inside one (:func:`molecule_bonds`),
 and whether two bond graphs are one molecule with atoms exchanged
-(:func:`bond_graph_mapping`).
+(:func:`bond_graph_mapping`).  The walks over a graph are here too: who is
+bonded to each atom (:func:`bonded_neighbors`), what an atom is connected to
+(:func:`reached_atoms`), the connected pieces (:func:`connected_pieces`) and
+the ligands of a center (:func:`ligands_around`) and the atoms one ligand holds
+it by side by side (:func:`haptic_donors`).
 Everything that judges or builds a bond -- dangling bonds, reactive groups,
 placement, coverage, exchanges, reaction networks -- takes them from here.
 The result is data -- symbols and sorted index pairs -- so that the
-reaction-network enumeration of :mod:`srxnkit.networks`
-consumes it without importing this module, the same way it takes symmetry
-operations as permutations from :mod:`srxnkit.symmetry`.
+reaction-network enumeration of :mod:`srxnkit.networks` never sees a
+structure, the same way it takes symmetry operations as permutations from
+:mod:`srxnkit.symmetry`.
 
 The nearest image gives one bond per pair: in a cell shorter than twice a bond
 length along a periodic axis, an atom bonded to two images of another gets
@@ -25,18 +30,24 @@ from __future__ import annotations
 import numpy as np
 
 from ..numerics import minimum_image
+from .elements import STANDARD_VALENCE, is_metal
 
 __all__ = [
     "BOND_SCALE",
     "bond_graph_isomorphisms",
     "bond_graph_mapping",
     "bond_pairs",
+    "bonded_neighbors",
+    "connected_pieces",
     "covalent_distance",
     "covalent_radius",
     "graph_data",
+    "haptic_donors",
     "layer_permutations",
+    "ligands_around",
     "molecule_bonds",
     "radii_of",
+    "reached_atoms",
 ]
 
 #: two atoms closer than this times the sum of their covalent radii are bonded
@@ -70,6 +81,10 @@ def bond_pairs(positions, symbols, cell=None, pbc=(False, False, False), *,
 
     ``radii`` overrides covalent radii by element, in A (a bond rule for an
     element whose tabulated radius does not fit the chemistry at hand).
+
+    A carbon with four neighbors that are not metals has neither an orbital
+    nor a lone pair left: a metal within the distance (the methyl of an amide
+    on zirconium, 3.1 A away) is a contact, not a bond.
     """
     x = np.asarray(positions, float)
     symbols = list(symbols)
@@ -86,6 +101,11 @@ def bond_pairs(positions, symbols, cell=None, pbc=(False, False, False), *,
     else:
         dist = np.linalg.norm(d, axis=2)
     bonded = dist < scale * (r[:, None] + r[None, :])
+    np.fill_diagonal(bonded, False)
+    metal = np.array([is_metal(q) for q in symbols], bool)
+    full = (np.array([q == "C" for q in symbols], bool)
+            & (bonded[:, ~metal].sum(axis=1) >= STANDARD_VALENCE["C"]))
+    bonded &= ~(full[:, None] & metal[None, :] | metal[:, None] & full[None, :])
     i, j = np.nonzero(np.triu(bonded, k=1))
     return sorted(zip(i.tolist(), j.tolist()))
 
@@ -115,12 +135,75 @@ def molecule_bonds(atoms, indices=None, *, scale: float = BOND_SCALE,
                           scale=scale, radii=radii))
 
 
-def _neighbor_lists(n: int, bonds) -> list:
-    neighbors = [set() for _ in range(n)]
+def bonded_neighbors(members, bonds) -> dict:
+    """``{atom: set of the atoms bonded to it}`` for every one of ``members``;
+    a bond to an atom that is not one of them is a ``KeyError``."""
+    neighbors = {i: set() for i in members}
     for i, j in bonds:
-        neighbors[int(i)].add(int(j))
-        neighbors[int(j)].add(int(i))
+        neighbors[i].add(j)
+        neighbors[j].add(i)
     return neighbors
+
+
+def reached_atoms(start, neighbors, blocked=()) -> set:
+    """The atoms connected to ``start``, itself included, over ``neighbors``
+    (:func:`bonded_neighbors`) without entering a ``blocked`` one."""
+    reached, stack = {start}, [start]
+    while stack:
+        for m in neighbors[stack.pop()]:
+            if m not in reached and m not in blocked:
+                reached.add(m)
+                stack.append(m)
+    return reached
+
+
+def connected_pieces(members, bonds) -> list:
+    """The connected pieces of ``members`` over ``bonds`` (pairs of the same
+    indices), each sorted, in the order of their first atoms; bonds to atoms
+    outside ``members`` are ignored."""
+    members = sorted(int(i) for i in members)
+    inside = set(members)
+    neighbors = bonded_neighbors(
+        members, ((i, j) for i, j in bonds if i in inside and j in inside))
+    seen, out = set(), []
+    for start in members:
+        if start not in seen:
+            piece = reached_atoms(start, neighbors)
+            seen |= piece
+            out.append(sorted(piece))
+    return out
+
+
+def ligands_around(center, neighbors) -> list:
+    """``(binding atom, atoms)`` of each piece left when ``center`` is taken
+    out: a chelating ligand once, by the first of its binding atoms."""
+    out, seen = [], set()
+    for start in sorted(neighbors[center]):
+        if start not in seen:
+            piece = reached_atoms(start, neighbors, blocked={center})
+            seen |= piece
+            out.append((start, piece))
+    return out
+
+
+def haptic_donors(center, atom, symbols, neighbors) -> frozenset:
+    """The atoms through which the pi system of a ligand holds the metal
+    ``center``, ``atom`` among them: five for a cyclopentadienyl, three for an
+    allyl, two for an alkene, one for a sigma or dative bond.
+
+    They are the atoms bonded to ``center`` that are reached from ``atom``
+    through each other, each short of its valence without its metals.  A
+    chelate's donors are apart, or saturated, and are bonds of their own.
+    """
+    def unsaturated(i):
+        limit = STANDARD_VALENCE.get(symbols[i])
+        return limit is not None and limit > sum(
+            not is_metal(symbols[j]) for j in neighbors[i])
+
+    if not is_metal(symbols[center]) or not unsaturated(atom):
+        return frozenset((atom,))
+    held = {i: neighbors[i] for i in neighbors[center] if unsaturated(i)}
+    return frozenset(reached_atoms(atom, {i: nb & held.keys() for i, nb in held.items()}))
 
 
 def _refined_colors(start_a, neighbors_a, start_b, neighbors_b):
@@ -175,7 +258,7 @@ def bond_graph_isomorphisms(symbols, bonds, other_symbols, other_bonds, *,
     fixed = {int(i) for i in fixed}
     if any(not 0 <= i < n or symbols[i] != other_symbols[i] for i in fixed):
         return
-    na, nb = _neighbor_lists(n, first), _neighbor_lists(n, second)
+    na, nb = bonded_neighbors(range(n), first), bonded_neighbors(range(n), second)
     ca, cb = _refined_colors(
         [("fixed", i) if i in fixed else s for i, s in enumerate(symbols)], na,
         [("fixed", i) if i in fixed else s for i, s in enumerate(other_symbols)], nb)

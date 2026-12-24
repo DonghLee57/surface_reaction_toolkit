@@ -30,6 +30,7 @@ from ..evidence import transitions as transition_guards
 from ..evidence.files import file_stem, write_json_preserving
 from ..evidence.provenance import calculator_record, runtime_metadata
 from ..evidence.verdicts import GuardReport, Severity, Verdict
+from ..graphs.bonds import molecule_bonds
 from ..numerics import kabsch_align
 from ..paths import (
     NEBSettings,
@@ -38,6 +39,7 @@ from ..paths import (
     nudged_elastic_band,
     spline_maximum,
 )
+from ..paths.saddle_from_band import resolve_band, restarted_search
 from ..paths.strings import StringSettings, string_path
 from ..saddles import (
     ARTnSettings,
@@ -74,6 +76,11 @@ INTERPOLATIONS = ("idpp", "linear", "fsm", "gsm", "fragments")
 #: where the refinement of a band maximum starts: the image, or the maximum
 #: of the band's energy spline beside it
 REFINE_STARTS = ("spline", "image")
+#: bands run for one step at most, the first included, when a bond jumps
+#: between two images beside the top
+MAX_BANDS = 5
+#: how often a refinement that ran out of steps starts again
+MAX_RESTARTS = 2
 _SETTINGS = {"dimer": DimerSettings, "artn": ARTnSettings,
              "eigenvector": EigenvectorFollowingSettings}
 
@@ -607,6 +614,82 @@ def relaxed_band(objective, counted, kind: str, x_initial, x_final, start,
     return band, record, frames
 
 
+def resolved_top(objective, counted, kind: str, initial, final, band, index: int,
+                 settings: NEBSettings, report: GuardReport, *,
+                 max_bands: int = MAX_BANDS, tag: str = "path") -> tuple:
+    """``(band, index, record, frames)``: the band and image to refine the
+    saddle from, once the bonds the step changes are resolved.
+
+    A light atom changes partners within a small part of a long path. When it
+    does so between two images beside the top of ``band``, further bands run
+    between those images (:func:`~srxnkit.paths.saddle_from_band.resolve_band`),
+    ``max_bands`` in all, and the last one's top is returned. Otherwise, or
+    when the last has no top, ``band`` and ``index`` come back as given.
+    ``initial`` and ``final`` are the band's ends as structures. ``record``
+    says what was run; it and ``frames``, the last band's images, are ``None``
+    when nothing was.
+    """
+    pairs = sorted(molecule_bonds(initial) ^ molecule_bonds(final))
+    if max_bands < 2 or not pairs:
+        return band, index, None, None
+    runs = [band]
+
+    def full(result):
+        return [objective.positions(x) for x in result.images], result.energies_eV
+
+    def run_band(a, b):
+        ends = (np.asarray(p, float)[objective.active].ravel() for p in (a, b))
+        runs.append(nudged_elastic_band(counted, *ends, settings, rigid=kind))
+        return full(runs[-1])
+
+    cell = np.asarray(objective.atoms.cell.array, float)
+    pbc = np.asarray(objective.atoms.pbc, bool)
+    images, energies = full(band)
+    fine = resolve_band(run_band, images[0], images[-1], pairs, first=(images, energies),
+                        cell=cell if pbc.any() else None, pbc=pbc, max_bands=max_bands)
+    if len(runs) == 1:
+        return band, index, None, None
+    last = runs[-1]
+    found = fine.peak is not None
+    top = float(max(r.energies_eV.max() for r in runs))
+    report.add(transition_guards.band_resolves_bonds(
+        fine.resolved and found, len(runs), fine.jumps,
+        top - float(band.energies_eV.max()), tag))
+    record = dict(
+        bonds=[[int(i), int(j)] for i, j in pairs], resolved=bool(fine.resolved),
+        jumps=[int(i) for i in fine.jumps], peak_index=fine.peak, used=found,
+        top_eV=top, forward_barrier_eV=top - float(band.energies_eV[0]),
+        intervals=[[int(i) for i in pair] for pair in fine.intervals],
+        bands=[dict(energies_eV=r.energies_eV.tolist(), converged=r.converged,
+                    steps=r.steps, force_calls=r.force_calls) for r in runs[1:]])
+    frames = [objective.structure(x, info=dict(energy_eV=float(e), image=i))
+              for i, (x, e) in enumerate(zip(last.images, last.energies_eV))]
+    return (last, fine.peak, record, frames) if found else (band, index, record, frames)
+
+
+def _restarted(method, counted, x0, tangent, settings, kind, seed) -> SaddleResult:
+    """The search, started again from where it stopped when it ran out of
+    steps: with a fresh Hessian and trust radius, or a fresh dimer."""
+    runs = []
+
+    def search(x, mode):
+        runs.append(_run_saddle(method, counted, x, mode, settings, kind, seed))
+        return runs[-1]
+
+    restarted_search(search, x0, tangent, max_restarts=MAX_RESTARTS,
+                     worth_restarting=lambda r: r.reason == "step limit")
+    if len(runs) == 1:
+        return runs[0]
+    best = runs[-1] if runs[-1].converged else min(runs, key=lambda r: r.fmax)
+    again = f"started again {len(runs) - 1} times"
+    return replace(
+        best, steps=sum(r.steps for r in runs),
+        force_calls=sum(r.force_calls for r in runs),
+        history=[h for r in runs for h in r.history],
+        start_energy_eV=runs[0].start_energy_eV,
+        reason=f"{best.reason}; {again}" if best.reason else again)
+
+
 def refine_band_maximum(refine: str, counted, kind: str, band, index: int,
                         refine_settings, report: GuardReport, *, tag: str,
                         seed: int = 0, start: str = "spline") -> SaddleResult:
@@ -619,7 +702,9 @@ def refine_band_maximum(refine: str, counted, kind: str, band, index: int,
     the segment it lies on: a saddle narrower than the image spacing is
     between two images, and the highest one is on its flank. A converged
     climbing image is on its saddle, and is started from as it is.
-    ``start="image"`` starts at the image, along its tangent.
+    ``start="image"`` starts at the image, along its tangent.  A search that
+    runs out of steps starts again from where it stopped, ``MAX_RESTARTS``
+    times at most.
     """
     if start not in REFINE_STARTS:
         raise ValueError(f"start must be one of {REFINE_STARTS}")
@@ -629,7 +714,7 @@ def refine_band_maximum(refine: str, counted, kind: str, band, index: int,
     if start == "spline" and not on_saddle:
         top = spline_maximum(band, index)
         x0, tangent, energy0 = top["x"], top["tangent"], top["energy_eV"]
-    saddle = _run_saddle(refine, counted, x0, tangent, refine_settings, kind, seed)
+    saddle = _restarted(refine, counted, x0, tangent, refine_settings, kind, seed)
     moved = largest_displacement(x0, saddle.x)
     report.add(transition_guards.refinement_stayed_on_band(
         moved, saddle.energy_eV - energy0, label=tag))
@@ -643,7 +728,7 @@ def minimum_energy_path(initial, final, calculator=None, *, active=None,
                         relabel="auto",
                         string_settings: StringSettings | None = None,
                         refine: str | None = "dimer", refine_settings=None,
-                        refine_start: str = "spline",
+                        refine_start: str = "spline", max_bands: int = MAX_BANDS,
                         verify: bool = True, descend: bool = True,
                         identity: str = "positions", true_saddle: bool = True,
                         delta_A: float = 0.01,
@@ -688,7 +773,12 @@ def minimum_energy_path(initial, final, calculator=None, *, active=None,
     ``"eigenvector"`` following, starting along the band tangent, or leaves it
     (``None``) -- then the climbing image itself is verified.
     ``refine_start`` is where that refinement starts (:func:`refine_band_maximum`):
-    the band's spline maximum (default) or the highest image.  A band with
+    the band's spline maximum (default) or the highest image.  When a bond the
+    step changes jumps between two images beside the top, up to ``max_bands``
+    bands run (the first included), each between those images of the one
+    before, and the last one's top is refined (:func:`resolved_top`; ``1``
+    keeps the first band's).  The band record says so under ``resolution``,
+    ``None`` when the first band was enough.  A band with
     several maxima crosses intermediates: only the highest is refined here,
     and :func:`~srxnkit.atoms.connect.connected_path`
     joins the endpoints through all of them.  ``identity`` is how the descents
@@ -699,8 +789,11 @@ def minimum_energy_path(initial, final, calculator=None, *, active=None,
     under ``"images"`` (``energy_eV`` in each image's info) and the band it
     started from under ``"start_images"`` -- the relabeled ``final`` is its
     last image -- or ``None`` when the band interpolated linearly itself.
+    The last band of a resolved step is under ``"resolved_images"``.
     With ``workdir`` each is also written as extended XYZ.
     """
+    if max_bands < 1:
+        raise ValueError("max_bands must be at least 1")
     if interpolation not in INTERPOLATIONS:
         raise ValueError(f"interpolation must be one of {INTERPOLATIONS}")
     if refine_start not in REFINE_STARTS:
@@ -727,22 +820,24 @@ def minimum_energy_path(initial, final, calculator=None, *, active=None,
         tag=tag, interpolation="given" if images is not None else interpolation,
         string_record=string_record, start_record=start_record)
     band_record["relabel"] = relabel_record
-    peak = band_record["peak_index"]
+    top, peak, band_record["resolution"], resolved_frames = resolved_top(
+        objective, counted, kind, initial, final_aligned, band,
+        band_record["peak_index"], settings, report, max_bands=max_bands, tag=tag)
 
     if refine is not None:
         refine_settings = refine_settings or _SETTINGS[refine]()
-        saddle = refine_band_maximum(refine, counted, kind, band, peak,
+        saddle = refine_band_maximum(refine, counted, kind, top, peak,
                                      refine_settings, report, tag=tag,
                                      start=refine_start)
         target_fmax = refine_settings.fmax
     else:
         saddle = SaddleResult(
-            method="climbing_image", x=band.images[peak],
-            energy_eV=float(band.energies_eV[peak]), forces=band.forces[peak],
-            curvature_eV_A2=float("nan"), mode=band.tangents[peak],
-            converged=band.converged and band.climbing_index is not None,
-            steps=band.steps, force_calls=0,
-            reason="" if band.converged else "band not converged")
+            method="climbing_image", x=top.images[peak],
+            energy_eV=float(top.energies_eV[peak]), forces=top.forces[peak],
+            curvature_eV_A2=float("nan"), mode=top.tangents[peak],
+            converged=top.converged and top.climbing_index is not None,
+            steps=top.steps, force_calls=0,
+            reason="" if top.converged else "band not converged")
         target_fmax = settings.fmax
     endpoints = {"initial": initial, "final": final_aligned}
     record, verification, descent, frames = _saddle_record(
@@ -756,7 +851,8 @@ def minimum_energy_path(initial, final, calculator=None, *, active=None,
         dict(settings=asdict(settings), interpolation=interpolation,
              string_settings=None if string_record is None
              else string_record["settings"],
-             refine=refine, refine_start=refine_start, true_saddle=true_saddle,
+             refine=refine, refine_start=refine_start, max_bands=max_bands,
+             true_saddle=true_saddle,
              refine_settings=None if refine is None else asdict(refine_settings),
              verify=verify, descend=descend, identity=identity, delta_A=delta_A,
              floor_meV=floor_meV), report,
@@ -768,8 +864,11 @@ def minimum_energy_path(initial, final, calculator=None, *, active=None,
     frames["path"] = path_frames
     if start_frames is not None:
         frames["start"] = start_frames
+    if resolved_frames is not None:
+        frames["resolved"] = resolved_frames
     artifact = _write(artifact, workdir, tag, frames)
     artifact["atoms"] = frames["saddle"]
     artifact["images"] = path_frames
     artifact["start_images"] = start_frames
+    artifact["resolved_images"] = resolved_frames
     return artifact

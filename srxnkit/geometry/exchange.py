@@ -29,8 +29,15 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from ..graphs.bonds import bond_pairs, covalent_distance, molecule_bonds
+from ..graphs.bonds import (
+    bond_pairs,
+    bonded_neighbors,
+    covalent_distance,
+    ligands_around,
+    molecule_bonds,
+)
 from ..graphs.elements import electronegativity
+from ..networks import hill_formula
 from ..numerics import minimum_image
 
 __all__ = [
@@ -51,11 +58,6 @@ class Ligand:
     atoms: list          # indices in the structure
     binding: int         # the ligand atom bound to the center
     formula: str
-
-
-def _formula(symbols) -> str:
-    from ase.formula import Formula
-    return str(Formula("".join(symbols)).format("hill"))
 
 
 def molecule_center(molecule, center=None) -> int:
@@ -86,28 +88,10 @@ def ligands(positions, symbols, center: int, offset: int = 0, *, cell=None,
     the structure the positions come from, so that a molecule lying across
     its boundary keeps its bonds."""
     bonds = bond_pairs(positions, symbols, cell, pbc)
-    n = len(symbols)
-    neighbors = {i: set() for i in range(n)}
-    for i, j in bonds:
-        neighbors[i].add(j)
-        neighbors[j].add(i)
-    seen, out = {center}, []
-    for start in sorted(neighbors[center]):
-        if start in seen:
-            continue
-        piece, stack = [], [start]
-        seen.add(start)
-        while stack:
-            k = stack.pop()
-            piece.append(k)
-            for m in neighbors[k]:
-                if m not in seen:
-                    seen.add(m)
-                    stack.append(m)
-        piece.sort()
-        out.append(Ligand(atoms=[offset + k for k in piece], binding=offset + start,
-                          formula=_formula([symbols[k] for k in piece])))
-    return out
+    neighbors = bonded_neighbors(range(len(symbols)), bonds)
+    return [Ligand(atoms=[offset + k for k in sorted(piece)], binding=offset + start,
+                   formula=hill_formula(symbols[k] for k in piece))
+            for start, piece in ligands_around(center, neighbors)]
 
 
 def _shortest(d, atoms) -> np.ndarray:

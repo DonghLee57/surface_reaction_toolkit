@@ -323,3 +323,135 @@ suspicion, no calculator involved.
 | F47 | ARTn descents | `explore_network` relaxed the descents with the default settings, whatever it was given | found: `settings` not passed on; the gas version does | passed on | `test_the_relaxation_settings_reach_the_descents_of_artn` | fixed |
 | F48 | ligand exchange | AlCl3 beside an O-H across a cell edge was put on the O 11 degrees above the surface, 57 when both lie inside the cell | found: plain differences of positions in `product_structure` and `band_end_structure` | shortest periodic images; no atom is taken across the cell between the band's ends | `test_an_exchange_across_a_cell_edge_is_the_one_inside_the_cell` | fixed |
 | F49 | example | `examples/gas_ligand_exchange/run.py build` stopped with a `TypeError` | found: two functions named `_methyl`, the later replacing the first | the first renamed | `test_no_function_replaces_another_of_its_name` | fixed; later stages not run |
+
+## C07: the answers to F09 and F13 in the search every caller uses
+
+`resolve_band` and `restarted_search` answered both failures but nothing in the
+package called them.  System: a hydrogen passed between two held oxygens 3.2 A
+apart, coupled to an argon that moves 4 A, on an analytic potential; the saddle
+is 1.018 eV above the start.  Not yet run on the systems of F09 and F13 with
+their potential.
+
+### Failures
+
+| No. | Where | Symptom | Cause | Change | Kept by | Status |
+|---|---|---|---|---|---|---|
+| F50 | barrier of a step | `barrier_between` without refinement gave 0.42 eV (*not a result*) from 4 images, with or without a climbing image; `converged` was true | found: the O-H bond is whole in one image and gone in the next, as in F09; `minimum_energy_path` did not look | further bands between those two images, 5 in all at most (`max_bands`, 1 = off); the last one's top is refined, and is the barrier when the step is not refined | `test_a_barrier_is_not_read_from_a_band_that_jumps_over_the_saddle` | fixed: 1.02 eV, one more band of 86 force calls |
+| F51 | refinement | eigenvector following stopped at its step limit and the step had no saddle | found: as F13, nothing started it again | a search out of steps starts again where it stopped, twice at most (`MAX_RESTARTS`); one that lost its curvature or ran up in energy does not | `test_a_refinement_that_runs_out_of_steps_starts_again` | fixed: 4 steps and 3 more, where one run without a limit takes 11 |
+
+A band in which no bond jumps beside the top gives the same result at the same
+cost as before.
+
+## C08: a cyclopentadienyl precursor, CpZr(NMe2)3
+
+An eta-5 ligand holds the metal by five bonds.  Bonds, ligand pieces, ring
+rotation, renumbering and the embedding were right; the reaction networks were
+not.  Precursor on two hydroxyls of an Al(111) slab, and with water in the gas.
+Shaken with 7net-nano, 0.4 ps at each temperature.
+
+### Failures
+
+| No. | Where | Symptom | Cause | Change | Kept by | Status |
+|---|---|---|---|---|---|---|
+| F52 | ligand exchange | no state had released C5H6: none on the surface, none of 1299 for CpZrCl3 + H2O at depth 3 | found: ligands with more than one bond to the center were skipped as chelates, and every family broke one Zr-C bond at a time | the atoms by which a pi system holds a metal are one group (`haptic_donors`); it leaves whole when the piece left is closed shell, else only the reacting atom does; `BondChange` counts the group as one broken bond | `test_a_cyclopentadienyl_is_exchanged_for_a_surface_oxygen`, `test_a_proton_takes_the_ring_off_in_the_gas` | fixed: 279 states at depth 3, 11 with C5H6 |
+| F53 | dissociative adsorption | 8 of 27 surface states said "C5H5-Al" with four Zr-C bonds left | found: as F52 | all bonds of the ligand break | `test_a_cyclopentadienyl_moves_to_the_surface_whole` | fixed |
+| F54 | bonds | at 300 K 32 % and at 500 K 49 % of the frames read an amide's methyl carbon as bonded to Zr (3.11 A at rest, limit 3.02 A), another state each time | found: distance alone decided | a carbon with four bonds to non-metals is not bonded to a metal | `test_a_carbon_with_four_bonds_is_not_bonded_to_a_metal_beside_it` | fixed: none |
+| F55 | ring slip | a ring that comes back through a C-H bond is bound by one carbon, and no template takes it to eta-5; `BondChange` moves one bond at a time | found: no family changes the hapticity | `HapticityChange`: a pi system lets go of, or takes, its atoms in pairs, the free ones paired in double bonds; in the default families of a precursor with a pi-bound ligand and of the gas phase | `test_cyclopentadiene_comes_back_as_an_eta_5_ring`, `test_a_ring_slips_by_electron_pairs_and_back` | fixed for the templates; `BondChange` alone as before |
+
+The first guess of the state with Cp on Al bonds the ring to a surface O as
+well, as the one with NMe2 on Al does: F43, not the ring.
+
+Eta-3 and eta-1 of CpZr(NMe2)3 itself are no minima: built from the network and
+relaxed with 7net-nano, both go back to eta-5 in 50 and 69 steps, to the same
+energy within 7 meV.  Such a state is dropped when a network is relaxed, and
+with it every step through it, which is why eta-5 to eta-1 is a move of its own.
+
+## C09: CpZr(NMe2)3 on hydroxylated SiO2, amine against cyclopentadiene
+
+The slab and settings of C01, searched with 7net-nano and then with 7net-omni
+(`mpa`).  The amine barrier is not settled with omni: its band is postponed,
+see *To go on* below.  The two failures are of the search, not of the system.
+
+### Failures
+
+| No. | Where | Symptom | Cause | Change | Kept by | Status |
+|---|---|---|---|---|---|---|
+| F56 | band refinement | O-H went 0.98 -> 2.43 A between two images, and the band was called resolved | found: the jump began at an image 0.01 eV below the highest, so it did not count as beside the top | images within 0.05 eV of the highest are the top as well (`TOP_WIDTH_EV`) | `test_a_jump_next_to_an_image_level_with_the_top_is_entered` | fixed; entering that jump by hand led to the saddle another orientation had found |
+| F57 | descent | both sides of a converged saddle ended in one state | found: L-BFGS undid the displacement of 0.1 A and stopped 0.007 A from the saddle; the tighter relaxation then fell to the other side | a side that ends nearer the saddle than half its displacement starts again from twice as far | `test_a_descent_that_returns_to_the_saddle_starts_from_farther` | fixed; from 0.2 A with FIRE the side reached the product |
+
+### Results
+
+Energies over the clean slab and the gas molecule, eV:
+
+| | nano | omni |
+|---|---|---|
+| lowest reactant found, O-H...N | -1.36 | -1.045 |
+| amine saddle | -1.228, 939i cm^-1 | not found; about -1.00 where the search passed |
+| amine still on Zr | -1.96 | -1.588 |
+| amine released | -2.43 | -2.233 |
+| ring slipped, before the CpH saddle | -0.89 | -0.155, fmax 0.10 |
+| CpH saddle | -0.442, 1021i cm^-1 | 0.339, fmax 0.096 |
+| CpH released | -1.35 | -0.970, fmax 0.08 |
+| **barrier, NMe2H** | **0.13** | **open** |
+| **barrier, CpH** | **0.92** | **about 1.38, provisional** |
+
+- Omni structures without a force are converged to 0.05 eV/A.  The CpH saddle
+  is not (target 0.04): over four restarts its energy stayed within 0.339 to
+  0.350 eV and its O-H and C-H at 1.27 and 1.38 A.  Its descents, stopped at
+  0.10 and 0.23 eV/A, go to the reactant side and to CpH.
+- The amine search started from the nano saddle was at -1.004 eV (O-H 1.09,
+  N-H 1.49 A, fmax 0.47), then lost its negative curvature and slid to the
+  product.  This hints at a barrier of some hundredths of an eV or none, and
+  proves neither.
+- No zero-point energy, no DFT, one site.
+
+### To go on
+
+What is missing is the omni band of the amine release, from the lowest
+reactant to the amine still on Zr.  It was stopped on 2026-12-24 before it
+had moved far: the saved band is the start, 8 images, highest force 2.28 eV/A.
+Its energies, -1.045, -0.927, -0.835, -0.925, -1.004, -0.940, -1.259, -1.588,
+are of interpolated images and give *no barrier*.
+
+The files are in `runs/zr_cp_nme2_3_sio2`, which git ignores, so they are only
+on the machine that made them.  There, from the repository root:
+
+```powershell
+$env:PYTHONPATH = "$PWD"; python runs/zr_cp_nme2_3_sio2/omni_band.py 60
+```
+
+- The number is how many steps to take now.  The band is saved after each one
+  to `omni_amine_band.extxyz`; the same command goes on from there, and the
+  run may be stopped at any time.
+- It uses 12 threads (3 processes of 4), so nothing else heavy beside it.
+  The first evaluation took two minutes, loading included: 60 steps are
+  hours, not minutes.
+- It ends with `converged` when the climbing band is under 0.08 eV/A.
+
+Then:
+
+1. If an inner image stays the highest, start `eigenvector_following` from it
+   along the band, converge to 0.04 eV/A, and check one negative mode and both
+   descents.  The barrier is that energy + 1.045 eV.
+2. If the band only goes down, there is no barrier at this level; say so with
+   the band as the evidence.
+3. Fill in the table above.  If the two barriers are to be published, converge
+   the CpH saddle as well (`omni2.py cph`, which starts over from
+   `omni_cph1_ts.extxyz`; `omni2_cph1_ts.extxyz` is nearer).
+
+If the files are gone, the band needs only its two ends: the lowest reactant
+(O-H 1.01, H...N 1.76, Zr-O 3.38, Zr-N 2.14 A) and the amine on Zr (O-H 1.97,
+N-H 1.03, Zr-O 2.15, Zr-N 2.49 A), both relaxed with omni to 0.05 eV/A.
+
+## C10: surfaces whose sites are known
+
+The site finders against `docs/BENCHMARKS.md`, tier 1.
+
+### Failures
+
+| No. | Where | Symptom | Cause | Change | Kept by | Status |
+|---|---|---|---|---|---|---|
+| F58 | dangling bonds | Si(100) in a 1x1 cell: three bonds in two orbits instead of two in one; no error | found: a neighbor bonded through several of its images was counted once | neighbors are taken from a cell repeated until no two images of an atom are within reach | `test_the_distinct_dangling_bonds_of_a_covalent_surface` | fixed |
+| F59 | dangling bonds | none on InAs(110); ZnO refused for want of a Zn valence | found: In and As were given their valence, 3, which an atom that lost one of its four bonds still has | the elements of a crystal in which all have four bonds want four, read from the slab | the same | fixed |
+| F60 | metal sites | fcc(211) and (311): only the upper edge of the step had sites, some bridging 6.8 A from edge to edge | found: only the layer within 0.5 A of the highest atom was looked at | metal atoms below it that lost two nearest neighbors or more on their outer side are exposed too | `test_the_distinct_sites_of_a_metal_surface` | fixed; the facets without steps go the old way |
+| F61 | placement | `height_A="bonded"` put O 0.13 A too near on fcc(110), 0.85 A on fcc(211) once it had all sites | found: the height came from the one atom nearest in the plane | the lowest height at which no slab atom is closer than a bond | `test_an_atom_put_on_a_site_is_never_closer_than_a_bond` | fixed |

@@ -41,13 +41,13 @@ from math import factorial
 
 import numpy as np
 
-from ..graphs.bonds import covalent_radius
+from ..graphs.bonds import bonded_neighbors, connected_pieces, covalent_radius
 from ..graphs.contacts import contact_distance
 from ..graphs.elements import is_metal
 from ..graphs.relabeling import (
-    connected_pieces,
     fragment_map,
     metal_centers_and_fragments,
+    unwrapped_piece,
 )
 from ..numerics import kabsch_rotation, minimum_image, rotation_about
 
@@ -400,22 +400,11 @@ def _setting(positions, final, symbols, held, cell, pbc):
 def _unwrapped(a, b, bonds, mobile, image) -> np.ndarray:
     """``b`` with every mobile piece whole and in the image nearest ``a``."""
     b = b.copy()
-    near = {i: [] for i in mobile}
-    for i, j in bonds:
-        if i in near and j in near:
-            near[i].append(j)
-            near[j].append(i)
     for piece in connected_pieces(mobile, bonds):
         # from the metal, so that what it holds lies around it
-        stack, seen = [piece[0]], {piece[0]}
-        b[piece[0]] = a[piece[0]] + image(b[piece[0]] - a[piece[0]])
-        while stack:
-            i = stack.pop()
-            for j in near[i]:
-                if j not in seen:
-                    b[j] = b[i] + image(b[j] - b[i])
-                    seen.add(j)
-                    stack.append(j)
+        first = piece[0]
+        b[first] = a[first] + image(b[first] - a[first])
+        b[piece] = unwrapped_piece(b, piece, bonds, image)
     return b
 
 
@@ -665,10 +654,7 @@ def image_report(images, symbols, bonds: Iterable, bonds_final: Iterable | None 
     radius = np.array([covalent_radius(s) for s in symbols])
     kept = np.array([p in shared for p in pairs])
     # neighbors but one are held apart by their angle, not by contact
-    near = {k: set() for k in range(len(symbols))}
-    for p, q in either:
-        near[p].add(q)
-        near[q].add(p)
+    near = bonded_neighbors(range(len(symbols)), either)
     loose = np.array([p not in either and not (near[p[0]] & near[p[1]]) for p in pairs])
     floor = np.array([contact_distance(symbols[p], symbols[q]) for p, q in pairs])
     floor = np.minimum(floor, np.minimum(r[0], r[-1]))

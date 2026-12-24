@@ -31,7 +31,12 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from ..graphs.bonds import BOND_SCALE, covalent_radius
+from ..graphs.bonds import (
+    BOND_SCALE,
+    bonded_neighbors,
+    connected_pieces,
+    covalent_radius,
+)
 from ..graphs.contacts import CONTACT_SCALE, contact_distance, contact_radius
 from ..graphs.elements import STANDARD_VALENCE, is_metal
 from ..numerics import minimum_image
@@ -72,14 +77,6 @@ class Embedding:
         than ``tolerance``."""
         return (not self.missing and not self.extra and not self.inverted
                 and self.stretch <= tolerance / 2 and self.closest >= 1 - tolerance)
-
-
-def _graph(n, bonds) -> list:
-    out = [set() for _ in range(n)]
-    for i, j in bonds:
-        out[i].add(j)
-        out[j].add(i)
-    return out
 
 
 def _angle(symbols, center, nb, short) -> tuple[float, bool]:
@@ -157,7 +154,7 @@ def embed_graph(positions, symbols, bonds: Iterable, mobile: Iterable, *,
         known |= {b for b in bonds if not (is_mobile[b[0]] or is_mobile[b[1]])}
     else:
         known = {(min(b), max(b)) for b in known_bonds}
-    nb, old = _graph(n, bonds), _graph(n, known)
+    nb, old = bonded_neighbors(range(n), bonds), bonded_neighbors(range(n), known)
     short = [max(0, STANDARD_VALENCE.get(s, 0) - len(nb[i])) for i, s in enumerate(symbols)]
     was_short = [max(0, STANDARD_VALENCE.get(s, 0) - len(old[i])) for i, s in enumerate(symbols)]
 
@@ -223,7 +220,8 @@ def embed_graph(positions, symbols, bonds: Iterable, mobile: Iterable, *,
         if pair not in near and (is_mobile[i] or is_mobile[j]):
             springs[pair] = held_near[pair] = (float(d), 2.0, False)
 
-    pieces = _pieces(n, known & set(bonds))
+    piece_of = {i: k for k, piece in enumerate(
+        connected_pieces(range(n), known & set(bonds))) for i in piece}
     polar_h = [s == "H" and any(symbols[k] in _POLAR for k in nb[i])
                for i, s in enumerate(symbols)]
     wide = np.array([contact_radius(s) for s in symbols])
@@ -235,7 +233,7 @@ def embed_graph(positions, symbols, bonds: Iterable, mobile: Iterable, *,
         pair = (min(i, j), max(i, j))
         if pair in held_near:
             return min(d, held_near[pair][0])
-        if pieces[i] == pieces[j] and (is_mobile[i] or is_mobile[j]):
+        if piece_of[i] == piece_of[j] and (is_mobile[i] or is_mobile[j]):
             was = distance(i, j)
             if was > BOND_SCALE * (covalent[i] + covalent[j]):
                 d = min(d, was)
@@ -333,7 +331,7 @@ def embed_graph(positions, symbols, bonds: Iterable, mobile: Iterable, *,
     best = solved(start.copy())
     if restarts and not best.sound():
         rng = np.random.default_rng(seed)
-        moving = _mobile_pieces(n, bonds, is_mobile)
+        moving = connected_pieces(np.flatnonzero(is_mobile), bonds)
         for _ in range(restarts):
             got = solved(_turned(start, moving, nb, is_mobile, image, rng))
             if _rank(got) < _rank(best):
@@ -348,16 +346,6 @@ def _rank(e: Embedding) -> tuple:
     """Smaller is better: wrong bonds and inverted centers, then crowding."""
     return (len(e.missing) + len(e.extra) + len(e.inverted), -min(e.closest, 1.0),
             e.stretch)
-
-
-def _mobile_pieces(n, bonds, is_mobile) -> list:
-    """The connected pieces of the mobile atoms, bonds among them only."""
-    inner = [b for b in bonds if is_mobile[b[0]] and is_mobile[b[1]]]
-    label = _pieces(n, inner)
-    groups: dict = {}
-    for i in np.flatnonzero(is_mobile).tolist():
-        groups.setdefault(label[i], []).append(i)
-    return list(groups.values())
 
 
 def _turned(x, pieces, nb, is_mobile, image, rng):
@@ -376,22 +364,6 @@ def _turned(x, pieces, nb, is_mobile, image, rng):
         turn = Rotation.random(random_state=rng).as_matrix()
         y[rows] = center + image(x[rows] - center) @ turn.T
     return y
-
-
-def _pieces(n, bonds) -> list:
-    """The number of the connected piece each atom is in."""
-    nb, out, count = _graph(n, bonds), [-1] * n, 0
-    for start in range(n):
-        if out[start] >= 0:
-            continue
-        stack = [start]
-        while stack:
-            i = stack.pop()
-            if out[i] < 0:
-                out[i] = count
-                stack.extend(nb[i])
-        count += 1
-    return out
 
 
 def _spanning(cell, pbc) -> np.ndarray:

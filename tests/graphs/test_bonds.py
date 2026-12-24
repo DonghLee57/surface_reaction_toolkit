@@ -123,3 +123,12 @@ def test_fixed_atoms_keep_their_labels():
                                [(2, 4) if b == (3, 4) else b for b in ESTER_BONDS],
                                fixed=[0, 5])
     assert ester is not None and ester[0] == 0 and ester[5] == 5
+
+
+def test_a_carbon_with_four_bonds_is_not_bonded_to_a_metal_beside_it():
+    h = np.array([[1, 1, 1], [1, -1, -1], [-1, 1, -1], [-1, -1, 1]]) * 1.09 / np.sqrt(3)
+    x = np.vstack([[[0, 0, 0]], h, [[0, 0, 2.9]]])
+    names = ["C", "H", "H", "H", "H", "Zr"]
+    assert (0, 5) not in bond_pairs(x, names)
+    # a methyl, with room for it, is
+    assert (0, 4) in bond_pairs(np.delete(x, 1, axis=0), ["C", "H", "H", "H", "Zr"])

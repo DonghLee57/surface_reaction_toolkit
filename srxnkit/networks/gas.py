@@ -10,6 +10,7 @@ from .graph import ReactionNetwork, enumerate_network
 from .states import (
     NetworkState,
     _Context,
+    _with_new_bonds,
     closed_shell,
     hill_formula,
     radical_shell,
@@ -109,7 +110,8 @@ class Dissociation:
     closed-shell molecule (an adduct falls apart, a coordinated amine or imine
     leaves) or, with ``dechelate``, opening one dative arm of a chelated
     neutral donor (``kappa2 -> kappa1``: ``X`` exceeds its standard valence,
-    so breaking ``M-X`` restores it to closed-shell valence).  A radical (an
+    so breaking ``M-X`` restores it to closed-shell valence).  A pi system
+    (an alkene, a diene, an arene) leaves with all its bonds.  A radical (an
     amide or imido group torn off) is never made."""
 
     centers: tuple = ()
@@ -126,11 +128,14 @@ class Dissociation:
                 sx = sym[x]
                 if is_metal(sx) or not ctx.may_react(x) or not ctx.may_break(m, x):
                     continue
-                new = state.edit(break_=[(m, x)])
+                held = state.donors(m, x)
+                if x != min(held):
+                    continue
+                new = state.edit(break_=[(m, k) for k in held])
                 piece = _piece(new, x)
                 if m in piece:
                     if (self.dechelate and sx in STANDARD_VALENCE
-                            and len(nb[x]) > STANDARD_VALENCE[sx]
+                            and (len(held) > 1 or len(nb[x]) > STANDARD_VALENCE[sx])
                             and closed_shell(new, piece)):
                         yield f"{s}<-{sx} -> {s} + {sx} (dechelate)", new
                     continue
@@ -154,7 +159,9 @@ class BondMetathesis:
     molecule within ``reach`` steps of ``M`` (cyclometalation, ligand-ligand
     H transfer, or Langmuir-Hinshelwood on a surface), or, with
     ``bimolecular``, in another molecule.  Bond counts are unchanged, so
-    closed shells stay closed."""
+    closed shells stay closed.  A pi system takes the new atom at any of its
+    atoms and leaves the metal when that closes its shell (a
+    cyclopentadienyl as cyclopentadiene); its own C-H bonds are not taken."""
 
     centers: tuple = ()
     migrating: tuple = ("H",)
@@ -183,12 +190,14 @@ class BondMetathesis:
                     if sc != "H" and sym[d] not in self.alkyl_from:
                         continue
                     bonded = d in nb[m]          # D already on M: adduct or amide
+                    if bonded and len(state.donors(m, d)) > 1:
+                        continue                 # its electrons are in the pi system
                     for b in sorted(nb[m]):
                         if (b in (c, d) or b in nb[c] or not ctx.may_react(b)
                                 or not ctx.may_break(m, b)):
                             continue
-                        new = state.edit(
-                            break_=[(m, b), (c, d)],
+                        new = _with_new_bonds(
+                            state, m, [b], break_=[(c, d)],
                             form=[(c, b)] + ([] if bonded else [(m, d)]),
                             untouch=_untouch_of(state, c))
                         if ctx.valence_ok(new, (m, b, c, d)):
@@ -236,7 +245,7 @@ class Addition12:
                             # proton tautomerization between two metal-bound
                             # ligands: M(=Y)(A-Z) -> M(Y-Z)(=A), capped at M≡A
                             sa = sym[a]
-                            if (sa not in STANDARD_VALENCE
+                            if (sa not in STANDARD_VALENCE or len(state.donors(m, a)) > 1
                                     or STANDARD_VALENCE[sa] - (len(nb[a]) - 1) > 2):
                                 continue
                             new = state.edit(break_=[(a, z)], form=[(y, z)],
@@ -277,14 +286,16 @@ class Elimination12:
                         or not (is_metal(sym[x]) or sym[x] in self.leaving)):
                     continue
                 for b in sorted(nb[a]):
-                    if b == x or is_metal(sym[b]) or not ctx.may_react(b):
+                    if (b == x or is_metal(sym[b]) or not ctx.may_react(b)
+                            or (b in nb[x] and b in state.donors(x, a))):
                         continue
                     for z in sorted(nb[b]):
                         if (sym[z] not in self.migrating or z in (a, x) or z in nb[x]
                                 or not ctx.may_react(z) or not ctx.may_break(b, z)):
                             continue
-                        new = state.edit(break_=[(x, a), (b, z)], form=[(x, z)],
-                                         untouch=_untouch_of(state, z))
+                        new = _with_new_bonds(state, x, [a], break_=[(b, z)],
+                                              form=[(x, z)],
+                                              untouch=_untouch_of(state, z))
                         if ctx.valence_ok(new, (x, a, b, z)):
                             yield (f"{sym[x]}-{sa}-{sym[b]}-{sym[z]} -> "
                                    f"{sym[x]}-{sym[z]} + {sa}={sym[b]}"), new
@@ -319,7 +330,8 @@ class SixCenterElimination:
                         or not (is_metal(sym[x]) or sym[x] in self.leaving)):
                     continue
                 for b in sorted(nb[a]):
-                    if b == x or is_metal(sym[b]) or not ctx.may_react(b):
+                    if (b == x or is_metal(sym[b]) or not ctx.may_react(b)
+                            or (b in nb[x] and b in state.donors(x, a))):
                         continue
                     for z in sorted(nb[b]):
                         if (sym[z] not in self.migrating or z in (a, x)
@@ -332,8 +344,9 @@ class SixCenterElimination:
                                 if (y in (x, a, b, z) or sym[y] not in self.acceptors
                                         or z in nb[y] or not ctx.may_react(y)):
                                     continue
-                                new = state.edit(break_=[(x, a), (b, z)], form=[(y, z)],
-                                                 untouch=_untouch_of(state, z))
+                                new = _with_new_bonds(state, x, [a], break_=[(b, z)],
+                                                      form=[(y, z)],
+                                                      untouch=_untouch_of(state, z))
                                 if ctx.valence_ok(new, (x, a, b, z, y, w)):
                                     yield (f"{sym[y]}-{sym[w]}-{sym[x]}-{sa}-{sym[b]}-"
                                            f"{sym[z]} -> {sym[y]}-{sym[z]} + "
@@ -369,12 +382,12 @@ class ReductiveElimination:
             ]
             for idx, b in enumerate(ligs):
                 for c in ligs[idx + 1:]:
-                    if c in nb[b]:
+                    if c in nb[b] or c in state.donors(m, b):
                         continue
                     if (not self.allow_three_membered
                             and ((nb[b] & nb[c]) - {m})):
                         continue
-                    new = state.edit(break_=[(m, b), (m, c)], form=[(b, c)])
+                    new = _with_new_bonds(state, m, [b, c], form=[(b, c)])
                     if ctx.valence_ok(new, (m, b, c)):
                         yield (f"{sym[b]}-{s}-{sym[c]} -> {s} + "
                                f"{sym[b]}-{sym[c]}"), new
@@ -445,7 +458,7 @@ class AlphaTransfer:
                 sa = sym[a]
                 if is_metal(sa) or sa not in STANDARD_VALENCE or not ctx.may_react(a):
                     continue
-                if STANDARD_VALENCE[sa] - (len(nb[a]) - 1) > 2:
+                if STANDARD_VALENCE[sa] - (len(nb[a]) - 1) > 2 or len(state.donors(m, a)) > 1:
                     continue
                 for z in sorted(nb[a]):
                     if (sym[z] not in self.migrating or z == m or z in nb[m]
@@ -476,6 +489,7 @@ class Homolysis:
             if not (ctx.may_react(a) and ctx.may_react(b) and ctx.may_break(a, b)):
                 continue
             ma, mb = is_metal(sym[a]), is_metal(sym[b])
+            cut = [(a, b)]
             if self.metal_only:
                 if ma == mb:
                     continue
@@ -483,12 +497,15 @@ class Homolysis:
                 if not _center_ok(m, sym[m], self.centers, self.adsorbate_only, ctx):
                     continue
                 sx = sym[x]
-                if sx in STANDARD_VALENCE and len(nb[x]) != STANDARD_VALENCE[sx]:
+                held = state.donors(m, x)
+                if x != min(held) or (len(held) == 1 and sx in STANDARD_VALENCE
+                                      and len(nb[x]) != STANDARD_VALENCE[sx]):
                     continue
+                cut = [(m, k) for k in held]
             elif self.centers and sym[a] not in self.centers \
                     and sym[b] not in self.centers:
                 continue
-            new = state.edit(break_=[(a, b)])
+            new = state.edit(break_=cut)
             if b in _piece(new, a):
                 continue          # ring opening would leave a diradical
             yield (f"{sym[a]}-{sym[b]} -> "

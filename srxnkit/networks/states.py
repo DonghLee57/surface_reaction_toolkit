@@ -7,8 +7,15 @@ import re
 from collections import Counter, deque
 from dataclasses import dataclass, field
 from functools import cached_property
+from itertools import combinations, product
 
-from ..graphs.elements import HYDROGEN_BOND_ELEMENTS, STANDARD_VALENCE
+from ..graphs.bonds import (
+    bonded_neighbors,
+    haptic_donors,
+    ligands_around,
+    reached_atoms,
+)
+from ..graphs.elements import HYDROGEN_BOND_ELEMENTS, STANDARD_VALENCE, is_metal
 
 __all__ = [
     "DEFAULT_MAX_DEGREE",
@@ -21,6 +28,7 @@ __all__ = [
     "molecules_of",
     "radical_shell",
     "release",
+    "slipped_donors",
 ]
 
 
@@ -59,6 +67,17 @@ def _gas_tuple(gas: dict) -> tuple:
 
 # ---------------------------------------------------------------------------
 # states
+
+
+def _pieces(atoms, neighbors) -> list:
+    """The connected pieces ``atoms`` are in, as sets, in the order met."""
+    seen, out = set(), []
+    for i in atoms:
+        if i not in seen:
+            piece = reached_atoms(i, neighbors)
+            seen |= piece
+            out.append(piece)
+    return out
 
 
 @dataclass(frozen=True)
@@ -106,19 +125,11 @@ class NetworkState:
 
     @cached_property
     def neighbors(self) -> dict:
-        nb = {i: set() for i, _ in self.atoms}
-        for i, j in self.bonds:
-            nb[i].add(j)
-            nb[j].add(i)
-        return nb
+        return bonded_neighbors((i for i, _ in self.atoms), self.bonds)
 
     @cached_property
     def contact_neighbors(self) -> dict:
-        nb = {i: set() for i, _ in self.atoms}
-        for i, j in self.contacts:
-            nb[i].add(j)
-            nb[j].add(i)
-        return nb
+        return bonded_neighbors((i for i, _ in self.atoms), self.contacts)
 
     @property
     def gas_dict(self) -> dict:
@@ -153,23 +164,23 @@ class NetworkState:
                     queue.append(m)
         return dist
 
+    def donors(self, center: int, atom: int) -> frozenset:
+        """The atoms that hold ``center`` together with ``atom``
+        (:func:`~srxnkit.graphs.bonds.haptic_donors`)."""
+        return haptic_donors(center, atom, self.symbols, self.neighbors)
+
+    def coordination(self, i: int) -> int:
+        """How many bonds atom ``i`` has, a pi system on a metal counted once."""
+        if not is_metal(self.symbols[i]):
+            return len(self.neighbors[i])
+        return len({self.donors(i, j) for j in self.neighbors[i]})
+
     def components(self) -> list:
         """Connected pieces, through bonds and contacts."""
-        seen, out = set(), []
-        for i, _ in self.atoms:
-            if i in seen:
-                continue
-            piece, stack = set(), [i]
-            seen.add(i)
-            while stack:
-                k = stack.pop()
-                piece.add(k)
-                for m in self.neighbors[k] | self.contact_neighbors[k]:
-                    if m not in seen:
-                        seen.add(m)
-                        stack.append(m)
-            out.append(piece)
-        return out
+        near = self.neighbors
+        if self.contacts:
+            near = {i: near[i] | self.contact_neighbors[i] for i in near}
+        return _pieces((i for i, _ in self.atoms), near)
 
     def edit(self, *, add_atoms: dict | None = None, form=(), break_=(),
              remove=(), gas: dict | None = None, touch=(),
@@ -225,25 +236,16 @@ class Molecule:
 
     def ligands(self) -> list:
         """``(binding atom, atoms)`` of each piece left when the center goes."""
-        nb = {i: set() for i in self.symbols}
-        for i, j in self.bonds:
-            nb[i].add(j)
-            nb[j].add(i)
-        out, seen = [], {self.center}
-        for start in sorted(nb[self.center]):
-            if start in seen:
-                continue
-            piece, stack = set(), [start]
-            seen.add(start)
-            while stack:
-                k = stack.pop()
-                piece.add(k)
-                for m in nb[k]:
-                    if m not in seen:
-                        seen.add(m)
-                        stack.append(m)
-            out.append((start, piece))
-        return out
+        return ligands_around(self.center, self.neighbors)
+
+    @cached_property
+    def neighbors(self) -> dict:
+        return bonded_neighbors(self.symbols, self.bonds)
+
+    def donors(self, atom: int) -> frozenset:
+        """The atoms that hold the center together with ``atom``
+        (:func:`~srxnkit.graphs.bonds.haptic_donors`)."""
+        return haptic_donors(self.center, atom, self.symbols, self.neighbors)
 
 
 # ---------------------------------------------------------------------------
@@ -311,7 +313,7 @@ class _Context:
     def valence_ok(self, state: NetworkState, atoms) -> bool:
         for i in atoms:
             limit = self.max_degree.get(state.symbols[i])
-            if limit is not None and len(state.neighbors[i]) > limit:
+            if limit is not None and state.coordination(i) > limit:
                 return False
         return True
 
@@ -339,23 +341,10 @@ def _prune_stale_contacts(state: NetworkState) -> NetworkState:
     return state.edit(untouch=stale) if stale else state
 
 
-def _covalent_pieces(state: NetworkState, atoms) -> list:
-    """Connected components of ``atoms`` through covalent bonds only."""
-    subset, seen, out = set(atoms), set(), []
-    for i in sorted(subset):
-        if i in seen:
-            continue
-        piece, stack = set(), [i]
-        seen.add(i)
-        while stack:
-            k = stack.pop()
-            piece.add(k)
-            for m in state.neighbors[k]:
-                if m in subset and m not in seen:
-                    seen.add(m)
-                    stack.append(m)
-        out.append(piece)
-    return out
+def _covalent_pieces(state: NetworkState, piece) -> list:
+    """What a piece of :meth:`NetworkState.components` is made of, through
+    covalent bonds only."""
+    return _pieces(sorted(piece), state.neighbors)
 
 
 def _release(state: NetworkState, framework) -> NetworkState:
@@ -539,28 +528,94 @@ def _doses(state: NetworkState, formula: str) -> int:
 
 
 def _ligands_of(state: NetworkState, center: int, framework) -> list:
-    """``(binding atom, atoms)`` of the ligands of an adsorbed center: pieces
-    reached through one bond of the center that contain no framework atom and
-    are bound to the center by that bond only (chelating ligands are skipped)."""
-    out, seen = [], {center}
-    for start in sorted(state.neighbors[center]):
-        if start in seen:
-            continue
-        piece, stack = set(), [start]
-        seen.add(start)
-        while stack:
-            k = stack.pop()
-            piece.add(k)
-            for m in state.neighbors[k]:
-                if m not in seen:
-                    seen.add(m)
-                    stack.append(m)
-        if piece & framework:
-            continue
-        if sum(1 for m in state.neighbors[center] if m in piece) != 1:
-            continue
-        out.append((start, piece))
-    return out
+    """``(binding atom, atoms)`` of the ligands of an adsorbed center that
+    contain no framework atom and hold it by one bond or by one pi system
+    (chelating ligands are skipped); a pi system once for each of its atoms."""
+    return [(b, piece) for start, piece in ligands_around(center, state.neighbors)
+            if not piece & framework
+            and state.neighbors[center] & piece == state.donors(center, start)
+            for b in sorted(state.donors(center, start))]
+
+
+def _with_new_bonds(state: NetworkState, center: int, leaving, *, break_=(),
+                    **changes) -> NetworkState:
+    """``state.edit`` with the bonds of ``center`` to the atoms ``leaving``
+    broken, each of which forms a new bond in ``form``.
+
+    An atom of a pi system takes the whole of it off the metal when what is
+    left is closed shell (a cyclopentadienyl that gains an H leaves as
+    cyclopentadiene), and only its own bond otherwise (an alkene that gains
+    one stays as an alkyl).
+    """
+    def edited(taken):
+        cut = [(center, k) for donors in taken for k in donors]
+        return state.edit(break_=[*cut, *break_], **changes)
+
+    single = [frozenset((b,)) for b in leaving]
+    whole = [state.donors(center, b) for b in leaving]
+    options = [dict.fromkeys(pair) for pair in zip(whole, single)]
+    for taken in product(*options):
+        if list(taken) == single:
+            break
+        new = edited(taken)
+        metals = {i for i, s in new.atoms if is_metal(s)}
+        if all(closed_shell(new, reached_atoms(b, new.neighbors, blocked=metals))
+               for b in leaving):
+            return new
+    return edited(single)
+
+
+def slipped_donors(center: int, atom: int, symbols: dict, neighbors: dict, *,
+                   elements=("C",), most: int = 8) -> list:
+    """The other sets of atoms by which the ligand at ``atom`` can hold
+    ``center`` after its pi system slips by one electron pair or more, as
+    frozensets: atoms added two by two, or let go two by two, still side by
+    side.  No atom is given up for another: that is a slip each way.
+
+    Each donor gives the metal the one p electron it is short of; the atoms of
+    the pi system left free must pair up in double bonds.  So a
+    cyclopentadienyl holds by five, three or one, an allyl by three or one, an
+    arene by six, four or two, and a phenyl, bound by its sigma orbital, by
+    one only.  Atoms of ``elements`` slip, onto at most ``most`` of them.
+    """
+    def short(i):
+        return STANDARD_VALENCE[symbols[i]] - sum(
+            not is_metal(symbols[j]) for j in neighbors[i])
+
+    held = haptic_donors(center, atom, symbols, neighbors)
+    metals = {i for i, s in symbols.items() if is_metal(s)}
+    ligand = reached_atoms(atom, neighbors, blocked=metals)
+    lacking = {i: short(i) for i in ligand if short(i) > 0}
+    carriers = {i: {j for j in neighbors[i] if j in lacking} for i in lacking
+                if symbols[i] in elements and lacking[i] == 1
+                and not (neighbors[i] & metals) - {center}}
+    if not held <= carriers.keys():
+        return []
+
+    def pairs_up(group):
+        free = {i: d for i, d in lacking.items() if i not in group}
+        return _pi_match(free, {i: [j for j in neighbors[i] if j in free] for i in free},
+                         set(), {}) is not None
+
+    def fewer(group):
+        for pair in combinations(sorted(group), 2):
+            left = group - set(pair)
+            if left and reached_atoms(min(left), {i: carriers[i] & left for i in left}) == left:
+                yield left
+
+    def more(group):
+        if len(group) + 2 <= most:
+            for a in {k for i in group for k in carriers[i]} - group:
+                for b in {k for i in group | {a} for k in carriers[i]} - group - {a}:
+                    yield group | {a, b}
+
+    found = set()
+    for change in (fewer, more):
+        reached = [held]
+        while reached:
+            reached = {g for old in reached for g in change(old) if pairs_up(g)} - found
+            found |= reached
+    return sorted(found, key=lambda g: (len(g), sorted(g)))
 
 
 def _add_molecule(state: NetworkState, molecule: Molecule, broken=()):

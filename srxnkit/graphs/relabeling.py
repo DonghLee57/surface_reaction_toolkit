@@ -33,16 +33,16 @@ import numpy as np
 
 from srxnkit.numerics import minimum_image
 
-from .bonds import bond_graph_isomorphisms
+from .bonds import bond_graph_isomorphisms, bonded_neighbors, connected_pieces
 from .elements import is_metal
 
 __all__ = [
     "ISOMORPHISM_LIMIT",
     "SAME_STATE_A",
-    "connected_pieces",
     "fragment_map",
     "least_motion_relabeling",
     "metal_centers_and_fragments",
+    "unwrapped_piece",
     "whole_piece",
 ]
 
@@ -56,30 +56,27 @@ ISOMORPHISM_LIMIT = 2000
 SAME_STATE_A = 0.2
 
 
-def connected_pieces(members, bonds) -> list:
-    """The connected pieces of ``members`` over ``bonds`` (pairs of the same
-    indices), each sorted; bonds to atoms outside ``members`` are ignored."""
-    members = sorted(int(i) for i in members)
-    inside = set(members)
-    neighbors = {i: set() for i in members}
-    for i, j in bonds:
-        if i in inside and j in inside:
-            neighbors[i].add(j)
-            neighbors[j].add(i)
-    seen, out = set(), []
-    for start in members:
-        if start in seen:
-            continue
-        piece, stack = [], [start]
-        seen.add(start)
-        while stack:
-            k = stack.pop()
-            piece.append(k)
-            for m in neighbors[k] - seen:
-                seen.add(m)
-                stack.append(m)
-        out.append(sorted(piece))
-    return out
+def unwrapped_piece(positions, piece, bonds, image) -> np.ndarray:
+    """The positions of the connected ``piece``, each atom put bond by bond
+    next to the one it is reached from, starting from the first atom where it
+    stands.  ``image`` gives the shortest periodic image of a displacement.
+    A piece bonded to its own image is cut open somewhere
+    (:func:`whole_piece` refuses it)."""
+    piece = [int(i) for i in piece]
+    inside = set(piece)
+    near = bonded_neighbors(piece, ((i, j) for i, j in bonds
+                                    if i in inside and j in inside))
+    x = np.asarray(positions, float)
+    placed, stack = {piece[0]: x[piece[0]]}, [piece[0]]
+    while stack:
+        i = stack.pop()
+        for j in near[i]:
+            if j not in placed:
+                placed[j] = placed[i] + image(x[j] - placed[i])
+                stack.append(j)
+    if len(placed) != len(piece):
+        raise ValueError("the piece is not connected over these bonds")
+    return np.array([placed[i] for i in piece])
 
 
 def whole_piece(positions, piece, bonds, cell, pbc) -> np.ndarray | None:
@@ -87,27 +84,19 @@ def whole_piece(positions, piece, bonds, cell, pbc) -> np.ndarray | None:
     its bonds put it on, starting from the first atom where it stands; ``None``
     when the piece is bonded to its own image (a chain or a layer through the
     cell), which has no whole."""
-    piece = [int(i) for i in piece]
-    x, cell, pbc = np.asarray(positions, float), np.asarray(cell, float), np.asarray(pbc, bool)
-    inside = set(piece)
-    near = {i: [] for i in piece}
+    cell, pbc = np.asarray(cell, float), np.asarray(pbc, bool)
+
+    def image(d):
+        return minimum_image(d, cell, pbc)
+
+    whole = unwrapped_piece(positions, piece, bonds, image)
+    row = {int(i): k for k, i in enumerate(piece)}
     for i, j in bonds:
-        if i in inside and j in inside:
-            near[i].append(j)
-            near[j].append(i)
-    placed, stack = {piece[0]: x[piece[0]]}, [piece[0]]
-    while stack:
-        i = stack.pop()
-        for j in near[i]:
-            at = placed[i] + minimum_image(x[j] - x[i], cell, pbc)
-            if j not in placed:
-                placed[j] = at
-                stack.append(j)
-            elif np.abs(placed[j] - at).max() > 1.0e-6:
+        if i in row and j in row:
+            d = whole[row[j]] - whole[row[i]]
+            if np.abs(d - image(d)).max() > 1.0e-6:
                 return None
-    if len(placed) != len(piece):
-        raise ValueError("the piece is not connected over these bonds")
-    return np.array([placed[i] for i in piece])
+    return whole
 
 
 def metal_centers_and_fragments(symbols, movable, bonds):

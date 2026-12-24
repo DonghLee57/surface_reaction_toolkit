@@ -53,9 +53,17 @@ from ..geometry.network_states import (
     ids_of,
     state_of,
 )
-from ..networks import NetworkState, canonical_key, molecules_of, prune
+from ..networks import NetworkState, canonical_key, molecules_of
 from ..saddles import FollowingSettings
-from .surface import RealizedState, _artn_coverage, _artn_saddles, _relax
+from .shared import (
+    BandEnds,
+    RealizedState,
+    artn_coverage,
+    artn_saddles,
+    edge_bands,
+    explored,
+    relaxed_copy,
+)
 
 __all__ = [
     "band_complexes",
@@ -139,7 +147,7 @@ def realize_gas_network(network, molecules, calculator, *,
 
     ``molecules`` -- the reactant structures (ASE ``Atoms``) in the order
     given to :func:`srxnkit.geometry.gas_phase_network`.  Returns ``states``
-    (:class:`.surface.RealizedState` by key; ``atoms`` the molecules side
+    (:class:`.shared.RealizedState` by key; ``atoms`` the molecules side
     by side, ``energy_eV`` the sum of their separate energies),
     ``levels_eV``, ``molecules`` (``{molecule key: {formula, energy_eV,
     atoms, survived}}``) and a :class:`~srxnkit.evidence.verdicts.GuardReport`.
@@ -159,7 +167,7 @@ def realize_gas_network(network, molecules, calculator, *,
         k = canonical_key(sub_state, _NONE)
         if k not in cache:
             sub, sub_ids = _subset(atoms, ids, piece)
-            relaxed, e, run = _relax(sub, calculator, settings, f"{tag} {label}")
+            relaxed, e, run = relaxed_copy(sub, calculator, settings, f"{tag} {label}")
             report.absorb(run, label)
             cache[k] = dict(formula=sub_state.adsorbate_formula(_NONE), energy_eV=e,
                             atoms=relaxed, ids=sub_ids,
@@ -271,10 +279,10 @@ def band_complexes(source_atoms, source: NetworkState, target: NetworkState,
     product_key = canonical_key(prod_state, _NONE)
     for attempt in range(max(1, separation_tries)):
         moved = _apart(prod, sub_ids, prod_state, separation_A * attempt)
-        final, e_final, run_end = _relax(moved, calculator, settings, f"{tag} end")
+        final, e_final, run_end = relaxed_copy(moved, calculator, settings, f"{tag} end")
         if _graph_key(final, sub_ids) == product_key:
             break
-    initial, e_init, run_start = _relax(reac, calculator, settings, f"{tag} start")
+    initial, e_init, run_start = relaxed_copy(reac, calculator, settings, f"{tag} start")
     return dict(reactant=initial, product=final,
                 reactant_energy_eV=e_init, product_energy_eV=e_final,
                 reactant_kept=_graph_key(initial, sub_ids) == canonical_key(reac_state, _NONE),
@@ -307,40 +315,19 @@ def gas_network_bands(network, realized: dict, calculator, *, edges=None,
     transition-state rate, its temperatures set by ``functools.partial``);
     ``None`` computes none.
     Returns ``bands`` by ``(source, target)`` and the guards."""
-    from ..atoms import barrier_between
-    from ..paths import NEBSettings
-    neb_settings = neb_settings or NEBSettings()
-    report = GuardReport(f"{tag} bands")
-    states, mols = realized["states"], realized["molecules"]
-    bands, done = {}, set()
-    for e in edges if edges is not None else network.edges:
-        pair = (e.source, e.target)
-        if (families is not None and e.family not in families) or pair in done \
-                or pair[::-1] in done:
-            continue
-        done.add(pair)
-        src_r, tgt_r = states.get(e.source), states.get(e.target)
-        if not (src_r and tgt_r and src_r.survived and tgt_r.survived):
-            continue
-        name = f"{network.names[e.source]}->{network.names[e.target]}"
-        _, label, _, after = network.moves(e.source, e.target)[0]
-        src = network.states[e.source]
-        pair_ = band_complexes(src_r.atoms, src, after, calculator, settings=settings,
-                               separation_A=separation_A,
-                               separation_tries=separation_tries, tag=f"{tag} {name}")
-        report.absorb(pair_["runs"]["product"], f"{name} end")
-        report.absorb(pair_["runs"]["reactant"], f"{name} start")
-        touched, sub_ids = pair_["touched"], pair_["ids"]
-        n_in = sum(1 for piece in src.components() if piece & touched)
-        n_out = sum(1 for piece in after.components() if piece & touched)
-        initial, final = pair_["reactant"], pair_["product"]
-        e_init, e_final = pair_["reactant_energy_eV"], pair_["product_energy_eV"]
-        ok_start, ok_end = pair_["reactant_kept"], pair_["product_kept"]
-        if not (ok_end and ok_start):
-            went = {}
-            for side, ok, atoms_ in (("reactant", ok_start, initial), ("product", ok_end, final)):
-                if not ok:
-                    went[side] = _landed(network, src, touched, atoms_, sub_ids)
+    mols = realized["molecules"]
+
+    def ends(edge, source, move, name, report):
+        src, after = network.states[edge.source], move[3]
+        two = band_complexes(source.atoms, src, after, calculator, settings=settings,
+                             separation_A=separation_A,
+                             separation_tries=separation_tries, tag=f"{tag} {name}")
+        report.absorb(two["runs"]["product"], f"{name} end")
+        report.absorb(two["runs"]["reactant"], f"{name} start")
+        touched = two["touched"]
+        went = {side: _landed(network, src, touched, two[side], two["ids"])
+                for side in ("reactant", "product") if not two[f"{side}_kept"]}
+        if went:
             detail = "; ".join(f"the {side} complex relaxed into {where}"
                                for side, where in went.items())
             report.add(Verdict(
@@ -353,42 +340,27 @@ def gas_network_bands(network, realized: dict, calculator, *, edges=None,
                                "relaxed into another state of the network (the "
                                "adduct of a bimolecular step), the step runs "
                                "through that state: its band is that state's edge."))
-            bands[pair] = dict(edge=name, family=e.family, computed=False,
-                               relaxed_into=went)
-            continue
-        step = barrier_between(initial, final, calculator, settings=neb_settings,
-                               refine=refine, connect=connect_intermediates,
-                               tag=f"{tag} {name}")
-        report.absorb(step["path"], name)
-        if step["connected"]:
-            report.absorb(step["chain"], f"{name} connected")
-        ts, barrier, elementary = step["ts_atoms"], step["barrier_eV"], step["elementary"]
-        separated = sum(mols[canonical_key(_piece_state(src, piece), _NONE)]["energy_eV"]
-                        for piece in src.components() if piece & touched)
-        record = dict(edge=name, family=e.family, label=label, computed=True,
-                      barrier_eV=barrier,
-                      barrier_from_separated_eV=barrier + e_init - separated,
-                      complex_binding_eV=e_init - separated,
-                      reaction_energy_eV=e_final - e_init, elementary=elementary,
-                      converged=step["converged"],
-                      molecules_in=n_in, molecules_out=n_out, paths=e.paths)
-        if rate is not None and n_in == n_out == 1 and elementary:
-            got = rate(initial, ts, final, calculator, tag=f"{tag} {name} rate")
-            report.absorb(got, f"{name} rate")
-            record["rate"] = got["model"]
-        elif rate is not None:
-            report.add(Verdict(
+            return dict(relaxed_into=went)
+        reactants = [piece for piece in src.components() if piece & touched]
+        n_in = len(reactants)
+        n_out = sum(1 for piece in after.components() if piece & touched)
+        return BandEnds(
+            two["reactant"], two["product"], two["reactant_energy_eV"],
+            two["product_energy_eV"],
+            separated_eV=sum(mols[canonical_key(_piece_state(src, piece), _NONE)]["energy_eV"]
+                             for piece in reactants),
+            record=dict(molecules_in=n_in, molecules_out=n_out),
+            no_rate=None if n_in == n_out == 1 else Verdict(
                 "network.gas_step_rate", Severity.INFO,
                 "rates of steps that join or separate molecules", None,
                 "the molecules' gas partition functions in the rate",
                 f"{name}: {n_in} -> {n_out} molecules; barrier only",
                 blind_to="the translational and rotational entropy the step "
                          "gains or loses"))
-        if step["chain"] is not None:
-            record.update(connected=step["connected"], steps=step["steps"],
-                          intermediates_below_endpoints=step["intermediates_below_endpoints"])
-        bands[pair] = record
-    return dict(bands=bands, guards=report)
+
+    return edge_bands(network, realized["states"], ends, calculator, edges=edges,
+                      families=families, neb_settings=neb_settings, refine=refine,
+                      connect_intermediates=connect_intermediates, rate=rate, tag=tag)
 
 
 #: fewest descents to new minima before the Good-Turing estimate may pass:
@@ -509,7 +481,7 @@ def gas_artn_exploration(network, realized: dict, key: str, calculator, *,
     for t_idx, (atoms_t, ids_t, touched) in enumerate(targets):
         push = (list(range(len(atoms_t))) if push_atoms is None
                 else list(push_atoms))
-        saddles = _artn_saddles(atoms_t, calculator, push=push, searches=searches,
+        saddles = artn_saddles(atoms_t, calculator, push=push, searches=searches,
                                 settings=settings, displacement_A=displacement_A,
                                 relax_settings=relax_settings,
                                 tag=f"{tag} {t_idx}",
@@ -547,7 +519,7 @@ def gas_artn_exploration(network, realized: dict, key: str, calculator, *,
                         e_saddle, found[k]["saddle_energy_eV"])
                 found[k]["hits"] = hits[k]
 
-    report.add(_artn_coverage(name, found, converged, searches * len(targets)))
+    report.add(artn_coverage(name, found, converged, searches * len(targets)))
     if not converged:
         return dict(minima=[], converged=0, hits={}, total_events=0,
                     singletons=0, unseen_probability=None, guards=report)
@@ -579,27 +551,19 @@ def explore_gas_network(network, molecules, calculator, *, max_step_eV: float = 
     """All of it: realize, prune on the levels, bands on the kept edges, and
     optional blind ARTn audits from ``artn_states`` (keys).  Returns every
     intermediate result and one guard report."""
-    report = GuardReport(f"{tag} reaction network")
-    report.extend(network.verdicts)
-    real = realize_gas_network(network, molecules, calculator, settings=settings,
-                               tag=tag)
-    report.extend(real["guards"].verdicts)
-    kept = prune(network, real["levels_eV"], max_step_eV=max_step_eV,
-                 max_level_eV=max_level_eV)
-    report.add(kept.verdicts[-1])
-    out = dict(network=network, realized=real, pruned=kept, bands=None,
-               artn=[], guards=report)
-    if bands:
-        b = gas_network_bands(kept, real, calculator, neb_settings=neb_settings,
-                              refine=refine, connect_intermediates=connect_intermediates,
-                              settings=settings, rate=rate, tag=tag)
-        report.extend(b["guards"].verdicts)
-        out["bands"] = b["bands"]
-    for key in artn_states:
-        a = gas_artn_exploration(network, real, key, calculator,
-                                 searches=artn_searches,
-                                 approach_A=artn_approach_A,
-                                 relax_settings=settings, tag=tag)
-        report.extend(a["guards"].verdicts)
-        out["artn"].append(a)
-    return out
+    def run_bands(kept, real):
+        return gas_network_bands(kept, real, calculator, neb_settings=neb_settings,
+                                 refine=refine,
+                                 connect_intermediates=connect_intermediates,
+                                 settings=settings, rate=rate, tag=tag)
+
+    return explored(
+        network,
+        lambda: realize_gas_network(network, molecules, calculator, settings=settings,
+                                    tag=tag),
+        run_bands if bands else None,
+        lambda real, key: gas_artn_exploration(
+            network, real, key, calculator, searches=artn_searches,
+            approach_A=artn_approach_A, relax_settings=settings, tag=tag),
+        max_step_eV=max_step_eV, max_level_eV=max_level_eV, artn_states=artn_states,
+        tag=tag)
