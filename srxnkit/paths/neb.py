@@ -24,6 +24,7 @@ from itertools import pairwise
 
 import numpy as np
 
+from ..numerics import check_settings
 from ..saddles.objective import as_counted, max_atom_norm
 from ..saddles.optimize import Fire
 from ..saddles.results import NEBResult
@@ -74,6 +75,9 @@ class NEBSettings:
             raise ValueError("the spring constant must be positive")
         if self.climb_stretch_limit <= 1.0:
             raise ValueError("climb_stretch_limit must be above 1")
+        check_settings(positive=dict(max_step=self.max_step),
+                       not_negative=dict(fmax=self.fmax, max_steps=self.max_steps,
+                                         climb_after_fmax=self.climb_after_fmax))
 
 
 def interpolate(x_initial, x_final, n_images: int) -> list:
@@ -104,6 +108,9 @@ def tangent(previous, current, following, e_previous, e_current, e_following):
     if norm == 0.0:
         t = following - previous
         norm = float(np.linalg.norm(t))
+    if norm == 0.0:
+        raise ValueError("three images of the band are one structure: there is no "
+                         "path between equal ends")
     return t / norm
 
 

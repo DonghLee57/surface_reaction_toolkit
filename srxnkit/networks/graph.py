@@ -27,6 +27,8 @@ __all__ = [
 
 @dataclass
 class NetworkEdge:
+    """One step of a network: which family made it, between which states."""
+
     source: str           # canonical key
     target: str
     family: str           # template name
@@ -228,6 +230,8 @@ def enumerate_network(root: NetworkState, templates, *, framework,
     non-closed-shell fragment to the gas are dropped before release;
     ``valid(state)`` drops a generated state that fails it.
     """
+    if max_depth < 0:
+        raise ValueError(f"max_depth must not be negative, not {max_depth}")
     framework = frozenset(int(i) for i in framework)
     near = {}
     for i, j in proximity:

@@ -339,11 +339,12 @@ def _adsorbate_view(structure, atoms):
     x = [p[atoms[0]] + minimum_image(p[i] - p[atoms[0]], cell, pbc) for i in atoms]
     near = []
     others = [i for i in range(len(structure)) if i not in set(atoms)]
-    for i in others:
-        d = [minimum_image(p[i] - y, cell, pbc) for y in x]
-        k = int(np.argmin([np.linalg.norm(v) for v in d]))
-        if np.linalg.norm(d[k]) < BOND_SEARCH_A:
-            near.append(x[k] + d[k])
+    away = minimum_image(p[others][:, None] - np.array(x)[None], cell, pbc)
+    r = np.linalg.norm(away, axis=-1)
+    for n, i in enumerate(others):
+        k = int(np.argmin(r[n]))
+        if r[n, k] < BOND_SEARCH_A:
+            near.append(x[k] + away[n, k])
             atoms = [*atoms, i]
     x = np.array(x + near)
     symbols = [structure[int(i)].symbol for i in atoms]

@@ -144,7 +144,7 @@ class ConnectionGraph:
 
     def __init__(self, *, distance=None, separation=None, same_minimum=None,
                  tolerance_A: float = DEFAULT_TOLERANCE_A, max_attempts: int = 2):
-        if tolerance_A <= 0.0:
+        if not tolerance_A > 0.0:
             raise ValueError("tolerance_A must be positive")
         if max_attempts < 1:
             raise ValueError("max_attempts must be at least 1")
@@ -177,6 +177,8 @@ class ConnectionGraph:
 
     def add_minimum(self, x, energy_eV: float, origin: str = "") -> int:
         """The index of ``x``: an existing minimum's, or a new one's."""
+        if not (np.isfinite(energy_eV) and np.isfinite(np.asarray(x, float)).all()):
+            raise ValueError("a minimum with coordinates or an energy that is not finite")
         found = self.find_minimum(x)
         if found is not None:
             return found
@@ -195,6 +197,8 @@ class ConnectionGraph:
         for m in (a, b):
             if not 0 <= m < len(self.minima):
                 raise IndexError(f"no minimum {m}")
+        if not (np.isfinite(energy_eV) and np.isfinite(np.asarray(x, float)).all()):
+            raise ValueError("a saddle with coordinates or an energy that is not finite")
         found = self.find_saddle(x)
         if found is not None:
             return found
@@ -305,29 +309,34 @@ class ConnectionGraph:
         return None             # unreachable: joined endpoints returned above
 
     def path(self, start: int, end: int) -> ConnectedPath | None:
-        """The chain from ``start`` to ``end`` with the lowest highest saddle
-        (then the fewest steps), or ``None`` if they are not joined."""
+        """The chain from ``start`` to ``end`` with the lowest highest saddle,
+        or ``None`` if they are not joined.
+
+        Of the chains over the same highest saddle, the one whose second
+        highest is lowest, and so on: the chain is the same from either end,
+        and each part of it is the lowest between the minima it joins.
+        """
         start, end = int(start), int(end)
         adjacent = {m.index: [] for m in self.minima}
         for key, s in self._edges().items():
             p, q = tuple(key)
             adjacent[p].append((q, s))
             adjacent[q].append((p, s))
-        # minimax Dijkstra: the cost of a chain is (its highest saddle, its length)
-        best = {start: (-np.inf, 0)}
+        # Dijkstra: the cost of a chain is its saddles, the highest first
+        best = {start: ()}
         before = {}
-        heap = [(-np.inf, 0, start)]
+        heap = [((), start)]
         while heap:
-            top, length, p = heapq.heappop(heap)
-            if (top, length) > best.get(p, (np.inf, 0)):
+            cost, p = heapq.heappop(heap)
+            if cost > best[p]:
                 continue
             if p == end:
                 break
             for q, s in adjacent[p]:
-                cand = (max(top, self.saddles[s].energy_eV), length + 1)
-                if cand < best.get(q, (np.inf, 0)):
+                cand = tuple(sorted((*cost, self.saddles[s].energy_eV), reverse=True))
+                if q not in best or cand < best[q]:
                     best[q], before[q] = cand, (p, s)
-                    heapq.heappush(heap, (*cand, q))
+                    heapq.heappush(heap, (cand, q))
         if end not in best:
             return None
         minima, saddles = [end], []

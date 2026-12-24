@@ -24,13 +24,15 @@ from dataclasses import dataclass
 import numpy as np
 
 from ..graphs.bonds import BOND_SCALE, radii_of
-from ..numerics import minimum_image
+from ..numerics import check_positions, minimum_image
 
 __all__ = ["ReactiveGroup", "find_groups", "group_clearance_A", "group_density_per_nm2"]
 
 
 @dataclass
 class ReactiveGroup:
+    """One group on a surface: the atom that holds it, the one that ends it, its orbit."""
+
     parent: int          # index of the atom bound to the surface (the O of O-H)
     terminal: int        # index of the atom an exchange removes (the H)
     label: str           # "O-H#1": pattern and orbit
@@ -62,7 +64,7 @@ def find_groups(atoms, pattern: str = "O-H", *, side: str = "top",
     if side not in ("top", "bottom", "both"):
         raise ValueError("side must be top, bottom or both")
     symbols = atoms.get_chemical_symbols()
-    x = atoms.get_positions()
+    x = check_positions(atoms.get_positions())
     cell = np.asarray(atoms.cell, float)
     pbc = np.asarray(atoms.pbc, bool)
     mid = float(x[:, 2].mean())

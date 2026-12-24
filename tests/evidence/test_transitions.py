@@ -43,3 +43,10 @@ def test_unconverged_search_fails_and_says_why():
     assert v.severity is Severity.FAIL and "step limit" in v.detail
     assert g.refinement_stayed_on_band(0.05, 0.001).severity is Severity.PASS
     assert g.refinement_stayed_on_band(1.2, -0.1).severity is Severity.WARN
+
+
+def test_a_mode_without_curvature_beyond_the_rigid_ones_is_a_ridge():
+    assert g.no_flat_direction([-45.0, 2e-3, 1.9, 80.0], 1).severity is Severity.PASS
+    ridge = g.no_flat_direction([-45.0, -1e-4, 2e-3, 80.0], 1)
+    assert ridge.severity is Severity.FAIL and ridge.value == 1.0
+    assert "ridge" in ridge.interpretation

@@ -100,30 +100,45 @@ def _shortfall(i, symbols, neighbors, valence) -> tuple[int, int]:
 
 
 class _Shortfalls(dict):
-    """:func:`_shortfall` of each atom of one graph, worked out when asked for.
-    ``known`` -- those of a graph that differs only at the atoms ``changed``."""
+    """:func:`_shortfall` of each atom of one graph, worked out when asked for."""
 
-    def __init__(self, symbols, neighbors, valence, known=None, changed=()):
+    def __init__(self, symbols, neighbors, valence):
         super().__init__()
         self.of = symbols, neighbors, valence
-        self.known, self.changed = known, changed
+        self.seen: dict = {}
 
     def __missing__(self, i):
-        self[i] = (_shortfall(i, *self.of) if self.known is None or i in self.changed
-                   else self.known[i])
+        self[i] = _shortfall(i, *self.of)
         return self[i]
 
+    def changed(self, atoms, neighbors) -> dict:
+        """Those of ``atoms`` in a graph that has other bonds there.  The
+        steps of one state give an atom the same few surroundings."""
+        out, (symbols, _, valence) = {}, self.of
+        for i in atoms:
+            key = i, frozenset(neighbors[i])
+            if key not in self.seen:
+                self.seen[key] = _shortfall(i, symbols, neighbors, valence)
+            out[i] = self.seen[key]
+        return out
 
-def _pi_region(seeds, neighbors, short) -> set:
-    """The atoms short of electrons reached from ``seeds`` through each other."""
-    out, stack = set(), list(seeds)
-    while stack:
-        i = stack.pop()
-        if i in out or short[i] == (0, 0):
-            continue
-        out.add(i)
-        stack.extend(neighbors[i])
-    return out
+
+def _pi_region(touched, graphs) -> set:
+    """``touched``, and the atoms short of electrons reached from it through
+    each other in any of ``graphs``, ``(atoms that are short, neighbors)``."""
+    region = set(touched)
+    left = [(i, neighbors[i]) for short, neighbors in graphs for i in short]
+    while True:
+        far = []
+        for i, near in left:
+            if i not in region:
+                if region.isdisjoint(near):
+                    far.append((i, near))
+                else:
+                    region.add(i)
+        if len(far) == len(left):
+            return region
+        left = far
 
 
 def _unpaired(region, neighbors, short) -> int:
@@ -248,6 +263,7 @@ def enumerate_bond_edits(symbols: Mapping, bonds: Iterable, *,
     max_bonds = dict(max_bonds or {})
     before = bonded_neighbors(symbols, bonds)
     short = _Shortfalls(symbols, before, valence)
+    lacking = {i for i in symbols if short[i] != (0, 0)}
     classes = _interchangeable(symbols, before, active, set(held))
     metal = {i for i in active if symbols[i] not in valence}
 
@@ -320,12 +336,14 @@ def enumerate_bond_edits(symbols: Mapping, bonds: Iterable, *,
                         continue
                     after = dict(nb)
                     fits = True
-                    for i, j in formed:
-                        fits = (fits and room(i, after[i], j in metal)
-                                and room(j, after[j], i in metal))
+                    for i, j in formed:          # there is room for one bond each
+                        fits = ((after[i] is nb[i] or room(i, after[i], j in metal))
+                                and (after[j] is nb[j] or room(j, after[j], i in metal)))
+                        if not fits:
+                            break
                         after[i], after[j] = after[i] | {j}, after[j] | {i}
                     if not fits or not _one_closed_step(
-                            broken, formed, before, after, short, metal,
+                            broken, formed, before, after, short, lacking, metal,
                             extra_unpaired, min_ring):
                         continue
                     images = _images(broken, formed, classes)
@@ -356,27 +374,23 @@ def _slips(symbols, neighbors, metal, active, breakable, joinable) -> Iterator[t
                     yield broken, formed
 
 
-def _one_closed_step(broken, formed, before, after, short, metal,
+def _one_closed_step(broken, formed, before, after, short, lacking, metal,
                      extra_unpaired, min_ring) -> bool:
     """The step leaves the electrons paired, hangs together, and closes no
-    ring too small.  ``short`` -- the :class:`_Shortfalls` of ``before``."""
+    ring too small.  ``short`` -- the :class:`_Shortfalls` of ``before``,
+    ``lacking`` its atoms that are short."""
     touched = {i for b in broken + formed for i in b}
-    symbols, _, valence = short.of
-    short_after = _Shortfalls(symbols, after, valence, short, touched)
-    region, size = set(touched), -1
-    while len(region) != size:         # closed under both pi systems
-        size = len(region)
-        region |= _pi_region({k for i in region for k in before[i] | {i}},
-                             before, short)
-        region |= _pi_region({k for i in region for k in after[i] | {i}},
-                             after, short_after)
+    new = short.changed(touched, after)
+    lacking_after = (lacking - touched).union(i for i in touched if new[i] != (0, 0))
+    region = _pi_region(touched, ((lacking, before), (lacking_after, after)))
+    short_after = {i: new[i] if i in new else short[i] for i in region}
     if (_unpaired(region, after, short_after)
             - _unpaired(region, before, short)) > extra_unpaired:
         return False
     if len(broken) + len(formed) > 1:
-        links = [(i, j) for nb, less in ((before, short), (after, short_after))
-                 for i in region if less[i] != (0, 0) for j in nb[i]
-                 if j in region and less[j] != (0, 0)]
+        links = [(i, j) for nb, less in ((before, lacking & region),
+                                         (after, lacking_after & region))
+                 for i in less for j in nb[i] if j in less]
         if not _connected(broken + formed, links):
             return False
     return all(i in metal or j in metal

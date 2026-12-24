@@ -45,7 +45,7 @@ from ..graphs.elements import (
     is_metal,
 )
 from ..networks import multiple_bonds
-from ..numerics import minimum_image
+from ..numerics import check_positions, minimum_image
 
 __all__ = ["APART_SCALE", "Embedding", "embed_graph"]
 
@@ -133,11 +133,15 @@ def embed_graph(positions, symbols, bonds: Iterable, mobile: Iterable, *,
     centers, then the farthest closest contact.
     """
     from scipy.optimize import minimize
-    start = np.array(positions, float)
-    known_at = start if reference is None else np.array(reference, float)
-    n = len(start)
     symbols = list(symbols)
+    start = check_positions(positions, len(symbols)).copy()
+    known_at = start if reference is None else check_positions(
+        reference, len(symbols), what="the reference positions").copy()
+    n = len(start)
     mobile = np.array(sorted(set(mobile)), int)
+    bonds = list(bonds)
+    if not {*mobile.tolist(), *(i for b in bonds for i in b)} <= set(range(n)):
+        raise ValueError(f"the mobile atoms and the bonds must be of the {n} atoms given")
     is_mobile = np.zeros(n, bool)
     is_mobile[mobile] = True
     pbc = np.asarray(pbc, bool)
@@ -289,18 +293,19 @@ def embed_graph(positions, symbols, bonds: Iterable, mobile: Iterable, *,
         moved = np.r_[fixed_image, shift]
         d0, k = np.r_[target, low], np.r_[stiff, np.full(len(low), repulsion)]
         one_sided = np.r_[lower, np.ones(len(low), bool)]
-        ends = np.r_[b, a]
+        # by component, and all ends in one sum: called tens of thousands of times
+        y, moved, twice = x.T.copy(), moved.T, 2 * k
+        ends = (np.concatenate([b, a]) + n * np.arange(3)[:, None]).ravel()
 
         def energy(v):
-            y = x.copy()
-            y[mobile] = v.reshape(-1, 3)
-            d = y[b] - y[a] + moved
-            r = np.maximum(np.linalg.norm(d, axis=1), 1e-9)
+            y[:, mobile] = v.reshape(-1, 3).T
+            d = y[:, b] - y[:, a] + moved
+            r = np.maximum(np.sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]), 1e-9)
             off = r - d0
             off[one_sided & (off > 0)] = 0.0
-            g = (2 * k * off / r)[:, None] * d
-            grad = np.array([np.bincount(ends, np.r_[c, -c], n) for c in g.T]).T
-            return float(k @ off**2), grad[mobile].ravel()
+            g = twice * off / r * d
+            grad = np.bincount(ends, np.concatenate([g, -g], axis=1).ravel(), 3 * n)
+            return float(k @ off**2), grad.reshape(3, n)[:, mobile].T.ravel()
 
         out = minimize(energy, x[mobile].ravel(), jac=True, method="L-BFGS-B",
                        options=dict(maxiter=iterations))

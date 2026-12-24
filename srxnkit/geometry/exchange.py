@@ -55,6 +55,8 @@ LIFT_A = 2.5
 
 @dataclass
 class Ligand:
+    """A ligand of a molecule: its atoms and the one that binds."""
+
     atoms: list          # indices in the structure
     binding: int         # the ligand atom bound to the center
     formula: str

@@ -38,7 +38,7 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 
-from ..numerics import unit_vector
+from ..numerics import check_settings, unit_vector
 from .curvature import DEFAULT_SEPARATION_A, finite_difference_hessian, lanczos_lowest
 from .objective import as_counted, max_atom_norm
 from .optimize import minimize
@@ -136,6 +136,9 @@ class FollowingSettings:
     def __post_init__(self) -> None:
         if self.curvature_method not in ("auto", "hessian", "lanczos"):
             raise ValueError("curvature_method must be auto, hessian or lanczos")
+        check_settings(positive=dict(max_step=self.max_step, separation_A=self.separation_A,
+                                     displacement_A=self.displacement_A),
+                       not_negative=dict(fmax=self.fmax))
 
 
 def lowest_modes(obj, x, forces, settings: FollowingSettings, seed: int = 0):
@@ -176,6 +179,11 @@ class EigenvectorFollowingSettings:
     curvature_floor_eV_A2: float = 1.0e-3
     max_energy_rise_eV: float = 5.0
     max_refreshes: int = 5
+
+    def __post_init__(self) -> None:
+        check_settings(positive=dict(trust_radius_A=self.trust_radius_A,
+                                     delta_A=self.delta_A),
+                       not_negative=dict(fmax=self.fmax, max_steps=self.max_steps))
 
 
 #: a prediction this many times off, by the forces after a step, in

@@ -99,3 +99,18 @@ def test_bimolecular_route_with_an_adduct():
     panels = path_svgs(net, adduct)
     assert panels[-1]["family"] == "association"
     assert panels[-1]["formula"] == "C2H6Cl4MoO"
+
+
+def test_a_surface_state_is_drawn_with_the_atoms_that_hold_it():
+    """Al-O-H, an aluminum beside it that nothing is on, a water held to the
+    oxygen by a hydrogen bond, and an HCl gone to the gas."""
+    pytest.importorskip("rdkit")
+    from srxnkit.computed_networks.drawings import _drawn_atoms, _formula, state_svg
+    from srxnkit.networks import NetworkState
+    state = NetworkState.from_graph(
+        dict(enumerate(["Al", "Al", "O", "H", "O", "H", "H", "C", "H"])),
+        [(0, 1), (0, 2), (2, 3), (4, 5), (4, 6), (7, 8)], contacts=[(5, 2)])
+    assert _formula(state, {0, 1}) == "*H3O2 + CH"      # the contact holds the water
+    assert _drawn_atoms(state, {0, 1}, "all") == [0, 2, 3, 4, 5, 6, 7, 8]
+    assert _drawn_atoms(state, {0, 1}, "hetero") == [0, 2, 3, 4, 5, 6, 7]
+    assert "<svg" in state_svg(state, framework={0, 1}, hydrogens="all")

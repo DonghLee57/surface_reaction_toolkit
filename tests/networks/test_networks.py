@@ -797,8 +797,9 @@ def test_adsorbate_only_keeps_slab_metals_from_being_centers():
     assert grown(True) == 1
 
 
-def test_colorings_refined_together_are_those_refined_one_by_one():
+def test_colorings_refined_together_are_those_refined_one_by_one(monkeypatch):
     """Random graphs with contacts, unconnected atoms and a hub."""
+    from srxnkit.graphs import identity
     from srxnkit.graphs.identity import refined_colorings, refined_colors
     rng = np.random.default_rng(3)
     for n in (1, 2, 9, 14):
@@ -807,6 +808,55 @@ def test_colorings_refined_together_are_those_refined_one_by_one():
         touch = {0: {n - 1}, n - 1: {0}} if n > 2 else {}
         colorings = [[str(s) for s in rng.choice(["C", "H", "O@1", "O@12"], n)]
                      for _ in range(6)]
-        assert refined_colorings(colorings, near, touch) == [
-            sorted(refined_colors(dict(enumerate(c)), near, touch).values())
-            for c in colorings]
+        for together in (0, 10**9):
+            monkeypatch.setattr(identity, "REFINED_TOGETHER", together)
+            assert refined_colorings(colorings, near, touch) == [
+                sorted(refined_colors(dict(enumerate(c)), near, touch).values())
+                for c in colorings]
+
+
+def test_two_rings_and_one_that_look_alike_from_every_atom_are_told_apart():
+    """Two rings of three and one of six: every atom has two neighbors, which
+    have two ..., so the refined colors, and the keys, are the same.  The
+    exact comparison gives the second a name of its own."""
+    from srxnkit.networks.keys import _wl_keys, collision_verdict, resolved_key
+
+    def rings(*sizes):
+        bonds, first = [], 0
+        for n in sizes:
+            bonds += [(first + k, first + (k + 1) % n) for k in range(n)]
+            first += n
+        return NetworkState.from_graph(dict.fromkeys(range(first), "S"), bonds)
+    two, one = rings(3, 3), rings(6)
+    (key,), (same,) = (_wl_keys(s, frozenset(), [None]) for s in (two, one))
+    assert key == same
+    assert resolved_key(two, key, {}, {}, frozenset(), None) == (key, 0)
+    assert resolved_key(two, key, {key: two}, {}, frozenset(), None) == (key, 0)
+    assert resolved_key(one, key, {key: two}, {}, frozenset(), None) == (f"{key}~1", 1)
+    states = {key: two, f"{key}~1": one}
+    assert resolved_key(one, key, states, {}, frozenset(), None) == (f"{key}~1", 0)
+    assert collision_verdict(0, 2).ok and not collision_verdict(1, 2).ok
+
+
+def test_an_edited_state_is_the_one_made_from_its_graph():
+    """Edits carry over what the state before has worked out; random ones, one
+    after another, against the state made anew."""
+    rng = np.random.default_rng(5)
+    state = NetworkState.from_graph(dict.fromkeys(range(8), "C"), [(0, 1), (1, 2), (5, 6)],
+                                    contacts=[(0, 7)])
+    for step in range(60):
+        ids = [i for i, _ in state.atoms]
+        pick = [tuple(int(v) for v in rng.choice(ids, 2, replace=False)) for _ in range(4)]
+        gone = [ids[0]] if step % 7 == 3 else []
+        new = {state.next_id: "O"} if step % 5 == 2 else {}
+        after = state.edit(add_atoms=new, form=[*pick[:2], *((ids[-1], k) for k in new)],
+                           break_=[*pick[2:3], *list(state.bonds)[:1]],
+                           touch=pick[3:], untouch=list(state.contacts)[:1], remove=gone)
+        fresh = NetworkState.from_graph(after.symbols, after.bonds, after.ledger,
+                                        after.contacts)
+        assert after == fresh and after.atoms == fresh.atoms
+        assert after.neighbors == fresh.neighbors
+        assert after.contacts.isdisjoint(after.bonds)
+        state = after
+    with pytest.raises(ValueError, match="not between two atoms"):
+        state.edit(form=[(ids[0], 999)])

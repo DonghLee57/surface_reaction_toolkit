@@ -56,6 +56,7 @@ from ..graphs.relabeling import (
     unwrapped_piece,
 )
 from ..numerics import (
+    check_positions,
     kabsch_rotation,
     minimum_image,
     rotation_about,
@@ -123,7 +124,7 @@ def _axis_angle(r) -> tuple[np.ndarray, float]:
 
 
 def _turns(axis, angle, times) -> np.ndarray:
-    return np.array([rotation_about(axis, angle * t) for t in times])
+    return rotation_about(axis, angle * np.asarray(times))
 
 
 def _angle_about(axis, a, b) -> float:
@@ -522,6 +523,8 @@ def _setting(positions, final, symbols, held, cell, pbc):
     a, b = np.array(positions, float), np.array(final, float)
     if a.shape != b.shape or len(a) != len(symbols):
         raise ValueError("the ends and the symbols must describe the same atoms")
+    check_positions(a)
+    check_positions(b, what="the final positions")
     pbc = np.asarray(pbc, bool)
     cell = np.eye(3) if cell is None else np.asarray(cell, float)
 
@@ -554,6 +557,8 @@ def ligand_images(positions, final, symbols, bonds: Iterable,
     the final end is taken in the image nearest the initial one, unless
     ``unwrap`` is false: then the ends are taken where they are.
     """
+    if n_images < 1:
+        raise ValueError("a band needs at least one image between its ends")
     a, b, mobile, image = _setting(positions, final, symbols, held, cell, pbc)
     first = _pairs(bonds)
     shared = first if bonds_final is None else first & _pairs(bonds_final)

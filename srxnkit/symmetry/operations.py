@@ -30,6 +30,8 @@ __all__ = [
 
 @dataclass(frozen=True, eq=False)
 class SymmetryOperation:
+    """A rotation and a translation, and where they take each atom."""
+
     rotation: np.ndarray          # (3, 3) Cartesian
     translation: np.ndarray       # (3,) Cartesian, A
     permutation: np.ndarray       # (N,) atom k -> atom permutation[k]

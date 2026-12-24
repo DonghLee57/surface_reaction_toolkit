@@ -54,7 +54,7 @@ import math
 
 import numpy as np
 
-from ..numerics import rotation_about
+from ..numerics import check_positions, check_settings, on_one_line, rotation_about
 
 __all__ = ["analyze_molecule"]
 
@@ -137,9 +137,14 @@ def analyze_molecule(symbols, positions, masses, tolerance_A: float = 0.02
     """
     species = np.asarray(list(symbols))
     m = np.asarray(masses, float)
-    x = np.asarray(positions, float).reshape(-1, 3)
-    if x.shape[0] != m.size or m.size != species.size:
+    x = check_positions(positions, species.size)
+    if m.size != species.size:
         raise ValueError("symbols, positions and masses must have one entry per atom")
+    check_settings(positive=dict(tolerance_A=tolerance_A,
+                                 **{"the lightest mass": np.min(m)}))
+    apart = np.linalg.norm(x[:, None] - x[None], axis=-1) + np.eye(len(x))
+    if apart.min() < 1e-6:
+        raise ValueError("two atoms are at one point")
     pos = x - (m[:, None] * x).sum(axis=0) / m.sum()
 
     inertia = np.einsum("i,ij,ik->jk", m, pos, pos)
@@ -151,7 +156,7 @@ def analyze_molecule(symbols, positions, masses, tolerance_A: float = 0.02
                     moments_amu_A2=[0.0, 0.0, 0.0], centrosymmetric=True)
 
     same = species[:, None] == species[None, :]
-    if np.linalg.matrix_rank(pos, tol=1e-3) <= 1:
+    if on_one_line(pos, tolerance_A):
         centro = _maps_onto_itself(-np.eye(3), pos, same, tolerance_A)
         return dict(geometry="linear", symmetry_number=2 if centro else 1,
                     n_rotations=2 if centro else 1,

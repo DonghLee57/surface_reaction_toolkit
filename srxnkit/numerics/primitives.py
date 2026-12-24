@@ -33,6 +33,7 @@ __all__ = [
     "kabsch_align",
     "kabsch_rotation",
     "minimum_image",
+    "on_one_line",
     "reduced_lattice",
     "rotation_about",
     "rotation_onto",
@@ -46,6 +47,8 @@ def reduced_lattice(cell, pbc) -> np.ndarray:
     span the same lattice (Minkowski-reduced), the others as they are.  A cell
     that is reduced already comes back unchanged."""
     c = np.array(cell, float)
+    if not np.isfinite(c).all():
+        raise ValueError("the cell is not finite")
     axes = np.flatnonzero(np.asarray(pbc, bool))
     if len(axes) < 2:
         return c
@@ -89,8 +92,13 @@ def minimum_image(d, cell, pbc):
     pbc = np.asarray(pbc, bool)
     if not pbc.any():
         return d.copy()
+    if not np.isfinite(d).all():
+        raise ValueError("a displacement is not finite")
     c = reduced_lattice(cell, pbc)
-    f = d @ np.linalg.inv(c)
+    try:
+        f = d @ np.linalg.inv(c)
+    except np.linalg.LinAlgError:
+        raise ValueError("the vectors of the cell do not span a lattice") from None
     f[..., pbc] -= np.round(f[..., pbc])
     best = f @ c
     gram = c @ c.T
@@ -110,6 +118,10 @@ def minimum_image(d, cell, pbc):
 def _nearest_image(f, c, steps):
     """The shortest of ``(f + step) @ c`` over ``steps``, for each row."""
     best = f @ c
+    if len(f) * len(steps) < 1000:             # few: all at once is quicker
+        every = np.concatenate([best[None], (f[None] + steps[:, None]) @ c])
+        which = np.linalg.norm(every, axis=-1).argmin(axis=0)
+        return every[which, np.arange(len(f))]
     best_n = np.linalg.norm(best, axis=-1)
     for s in steps:
         if not s.any():
@@ -127,8 +139,9 @@ def unit_vector(v, what: str = "a direction") -> np.ndarray:
     direction is refused by the name ``what``."""
     v = np.asarray(v, float)
     length = float(np.linalg.norm(v))
-    if length < 1.0e-12:
-        raise ValueError(f"{what} of zero length")
+    if not 1.0e-12 <= length < np.inf:
+        raise ValueError(f"{what} " + ("of zero length" if length < 1.0
+                                       else "that is not finite"))
     return v / length
 
 
@@ -136,9 +149,33 @@ def _cross_matrix(v) -> np.ndarray:
     return np.array([[0.0, -v[2], v[1]], [v[2], 0.0, -v[0]], [-v[1], v[0], 0.0]])
 
 
-def rotation_about(axis, angle: float) -> np.ndarray:
-    """The rotation by ``angle`` (radians) about ``axis`` (Rodrigues)."""
+#: atoms within this of one line are a linear molecule, A: looser than any
+#: relaxation leaves one, and tighter than a bent molecule comes to
+LINEAR_TOLERANCE_A = 0.02
+
+
+def on_one_line(positions, tolerance_A: float = LINEAR_TOLERANCE_A) -> bool:
+    """Whether every point is within ``tolerance_A`` of one line, the best
+    fit through their center.  A linear molecule is never exactly so after a
+    relaxation, and its bends are two for each, not one and a rotation."""
+    x = np.asarray(positions, float).reshape(-1, 3)
+    if len(x) < 3:
+        return True
+    if not np.isfinite(x).all():
+        raise ValueError("the positions are not finite")
+    x = x - x.mean(axis=0)
+    along = np.linalg.svd(x, full_matrices=False)[2][0]
+    off = x - np.outer(x @ along, along)
+    return bool(np.linalg.norm(off, axis=1).max() <= tolerance_A)
+
+
+def rotation_about(axis, angle) -> np.ndarray:
+    """The rotation by ``angle`` (radians) about ``axis`` (Rodrigues); for an
+    array of angles, one rotation each, ``(..., 3, 3)``."""
     k = _cross_matrix(unit_vector(axis, "a rotation axis"))
+    angle = np.asarray(angle, float)[..., None, None]
+    if not np.isfinite(angle).all():
+        raise ValueError("a rotation angle is not finite")
     return np.eye(3) + np.sin(angle) * k + (1.0 - np.cos(angle)) * (k @ k)
 
 
@@ -168,6 +205,8 @@ def kabsch_rotation(source, target) -> tuple[np.ndarray, np.ndarray]:
     values of their covariance: fewer than two non-zero ones mean the points
     lie on a line and leave the rotation about it free."""
     h = np.asarray(source, float).T @ np.asarray(target, float)
+    if not np.isfinite(h).all():
+        raise ValueError("the points to superpose are not finite")
     u, s, vt = np.linalg.svd(h)
     d = np.sign(np.linalg.det(vt.T @ u.T)) or 1.0
     return vt.T @ np.diag([1.0, 1.0, d]) @ u.T, s

@@ -31,6 +31,8 @@ __all__ = [
 
 @dataclass
 class RealizedState:
+    """A network state with its relaxed structure and energy."""
+
     key: str
     atoms: object            # relaxed ASE Atoms, atoms in the order of ``ids``
     ids: list

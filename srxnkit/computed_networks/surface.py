@@ -44,8 +44,10 @@ from ..geometry.network_states import (
     build_structure,
     fixed_ids,
     gas_change,
+    held_ids,
     ids_of,
     molecule_of,
+    placement_verdict,
     reads_metal_surface_bonds,
     species_of,
     state_of,
@@ -140,6 +142,7 @@ def realize_network(network, slab, molecules: dict, calculator, *,
                        "falls apart); fix the slab or its constraints first."))
     out = {root: RealizedState(root, root_atoms, ids_of(network.states[root]),
                                e_root, True, None, 0)}
+    wrong = {}
     for key in network.states:
         if key == root:
             continue
@@ -162,6 +165,12 @@ def realize_network(network, slab, molecules: dict, calculator, *,
             molecule=molecule_of(taken, molecules), normal=normal,
             fixed_ids=fixed,
             allow_metal_surface_bonds=reads_metal_surface_bonds(network))
+        if mismatch:
+            placed = placement_verdict(
+                atoms, ids, after, network.framework,
+                held_ids(src, after, network.framework, fixed),
+                allow_metal_surface_bonds=reads_metal_surface_bonds(network))
+            wrong[key] = f"{network.names[key]} ({placed.detail})"
         at_rest, e, run = relaxed_copy(atoms, calculator, settings,
                                        f"{tag} {network.names[key]}")
         report.absorb(run, network.names[key])
@@ -175,15 +184,16 @@ def realize_network(network, slab, molecules: dict, calculator, *,
         st = network.states[key]
         level = r.energy_eV + sum(n * gas_e[names[k]] for k, n in st.ledger.items()) - e_root
         levels[key] = level if r.survived else math.inf
-    wrong = [network.names[k] for k, r in out.items() if r.mismatch]
     report.add(Verdict(
         "network.embedding", Severity.WARN if wrong else Severity.PASS,
         "every embedded guess has its state's bonds", float(len(wrong)),
         "0 states with wrong bonds before relaxation",
-        f"wrong: {wrong}" if wrong else "",
+        "; ".join(wrong.values()),
         interpretation="The graph embedding could not place the atoms with "
                        "exactly the target's bonds (a crowded site); the "
-                       "relaxation started from a different graph."))
+                       "relaxation started from a different graph.  Where the "
+                       "held atoms leave no place, only letting surface atoms "
+                       "move helps."))
     away = {network.names[k]: (network.names.get(r.relaxed_to, "new graph")
                                if r.relaxed_to else None)
             for k, r in out.items() if not r.survived}
