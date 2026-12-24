@@ -350,11 +350,12 @@ def _start_check(images, start: str, report_label: str) -> dict:
 def _polished(images):
     """``images`` relaxed on the image-dependent pair potential, ends fixed."""
     try:
-        from ase.mep.neb import idpp_interpolate
+        from ase.mep.neb import NEB, idpp_interpolate
     except ImportError:                                  # ASE < 3.23
-        from ase.neb import idpp_interpolate
+        from ase.neb import NEB, idpp_interpolate
     out = [image.copy() for image in images]
-    idpp_interpolate(out, traj=None, log=None, mic=False)
+    idpp_interpolate(NEB(out, method="improvedtangent"),
+                     traj=None, log=None, mic=False)
     return out
 
 
