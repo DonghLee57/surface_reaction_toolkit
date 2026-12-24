@@ -4,8 +4,7 @@
 
 ### Added
 
-- The scaffold: the layers as subpackages, lowest first in
-  `srxnkit.LAYERS`, each stating what it will hold; `tests/test_layers.py`
+- The layers as subpackages, lowest first in `srxnkit.LAYERS`; `tests/test_layers.py`
   (each layer imports only the layers below it); CI running ruff and the
   tests on Python 3.10 and 3.12; contribution guidelines, issue forms and a
   pull request template. Licensed LGPL-2.1-or-later.
@@ -151,3 +150,44 @@
   `connected_path` and `barrier_between` through intermediates; the Hessian
   by finite displacement, symmetry-reduced when operations are given; and a
   gas molecule isolated and relaxed to a true minimum. A `slow` test marker.
+- Documentation: `docs/USER_GUIDE.md`, conventions, data structures, workflows
+  and limits, and a new README; the programs in both are run by
+  `tests/test_documentation.py`. `docs/MODULE_MAP.md` says which function
+  answers which question, `docs/BENCHMARKS.md` what is checked against known
+  answers, `docs/CASE_LOG.md` which failures were found.
+- `networks.BondChange(bimolecular=True)`: steps between atoms that no path
+  joins; the network builders of `geometry` take `families="bond_change"`.
+- `networks.gas_species`, `species_names`: gas molecules told apart by their
+  graph, so that isomers of one formula are different states.
+- `networks.multiple_bonds`: which bonds are double or triple; structures are
+  built with their lengths.
+- `eigenvector_following(initial_hessian=, max_refreshes=)`: a search may start
+  from the Hessian of another calculation, and measures its own when that one
+  misleads it.
+- `numerics.reduced_lattice`, `numerics.unit_vector`, `graphs.bonds.bridge_bonds`,
+  `atoms.band_start.with_stored_ends`.
+- Benchmarks: 28 surfaces, adatoms on stepped surfaces, networks of pi-bound
+  ligands, ligands that bridge two metals, first images compared with IDPP, and
+  invariance under other descriptions of the same system.
+
+### Changed
+
+- A slip of a pi system counts as one bond change, not as its several bonds.
+- `nudged_elastic_band(ends=)` takes the ends' energies and forces when they are
+  known, and the searches of `atoms` no longer compute them again.
+- State keys, step enumeration, the numbering of ligands and records are
+  worked out several times faster, with the same results.
+- `evidence.provenance.git_describe` asks git at most once a minute.
+
+### Fixed
+
+- `minimum_image` and the site finder depended on the choice of cell vectors
+  when these were strongly skewed.
+- Dangling bonds of oxides, and bridge sites around a vacancy.
+- First images: branches of a ligand turn about their bonds instead of
+  shrinking, and molecules of several metals turn as a whole.
+- Structures of crowded states: the unfrozen surface makes room.
+- CO and isocyanides are closed-shell molecules; a water on a metal takes no
+  third hydrogen; an alkene held by one carbon is found.
+- spglib is called without deprecation warnings and without changing its error
+  handling for other programs.
