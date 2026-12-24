@@ -143,9 +143,9 @@ def binding_position(slab, site: Site, element: str | None, *,
     ``bond_length_A`` from that atom along the site's direction, the sum of
     covalent radii when not given.  On a top, bridge or hollow site:
     ``height_A`` above it along the normal, or with ``height_A="bonded"`` at
-    the height that puts the atom at the sum of covalent radii from the
-    outermost atoms nearest the site, ``sqrt(d**2 - r**2)`` for an in-plane
-    reach ``r`` (``bond_length_A`` replaces ``d`` when given) -- higher over
+    the lowest height that leaves the atom the sum of covalent radii from
+    every slab atom, ``sqrt(d**2 - r**2)`` over atoms at an in-plane reach
+    ``r`` (``bond_length_A`` replaces ``d`` when given) -- higher over
     a top than over a hollow, as a bond would hold it; never below
     :data:`MIN_BONDED_HEIGHT_A`.  ``element`` is ``None`` for the centroid of
     a group bound eta-n, which has no covalent radius: on a dangling bond its
@@ -174,17 +174,18 @@ def binding_position(slab, site: Site, element: str | None, *,
 
 
 def _bonded_height(slab, site: Site, element: str, bond_length_A=None) -> float:
-    """The height over ``site`` at which ``element`` is a bond length from the
-    outermost atoms nearest it in the plane."""
-    x = slab.get_positions()
-    top = np.flatnonzero(x[:, 2] > x[:, 2].max() - OUTER_LAYER_A)
-    d = minimum_image(x[top] - np.asarray(site.position, float), slab.cell, slab.pbc)
-    reach = np.hypot(d[:, 0], d[:, 1])
-    nearest = top[int(np.argmin(reach))]
-    length = (covalent_distance(slab[nearest].symbol, element)
-              if bond_length_A is None else float(bond_length_A))
-    r = float(reach.min())
-    return max(MIN_BONDED_HEIGHT_A, float(np.sqrt(max(length ** 2 - r ** 2, 0.0))))
+    """The lowest height over ``site`` at which ``element`` is no closer than a
+    bond length to any atom of the slab: it touches the atoms of the site, or
+    one that stands higher beside it, as at the foot of a step."""
+    d = minimum_image(slab.get_positions() - np.asarray(site.position, float),
+                      slab.cell, slab.pbc)
+    symbols = slab.get_chemical_symbols()
+    lengths = {s: covalent_distance(s, element) if bond_length_A is None
+               else float(bond_length_A) for s in set(symbols)}
+    square = np.array([lengths[s] for s in symbols]) ** 2 - d[:, 0] ** 2 - d[:, 1] ** 2
+    within = square > 0.0
+    touching = d[within, 2] + np.sqrt(square[within])
+    return max(MIN_BONDED_HEIGHT_A, float(touching.max(initial=0.0)))
 
 
 def site_axis(site: Site) -> np.ndarray:

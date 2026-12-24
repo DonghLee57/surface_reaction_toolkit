@@ -38,7 +38,8 @@ result.
 **Bonds** are the same rule as :mod:`srxnkit.graphs.bonds`, :mod:`.functional_groups`
 and adsorption placement: covalent radii times ``scale``, nearest periodic
 image.  **Valences** are an input.  :data:`srxnkit.graphs.elements.TYPICAL_VALENCE` holds the usual
-covalent valence of main-group elements; anything else -- a transition metal,
+covalent valence of main-group elements, and the elements of a tetrahedral
+crystal (GaAs, InAs, GaN, ZnO) want four, as its interior shows; anything else -- a transition metal,
 or a main-group element in an unusual state -- must be given, and an element
 without one is refused rather than guessed.
 
@@ -230,14 +231,50 @@ def _arrays(atoms):
 
 
 def _neighbors(positions, symbols, cell, pbc, scale, radii):
-    """``{atom: [(neighbor, vector to it)]}``, nearest image."""
-    pairs = bond_pairs(positions, symbols, cell, pbc, scale=scale, radii=radii)
-    found = {i: [] for i in range(len(symbols))}
-    for i, j in pairs:
-        d = minimum_image(positions[j] - positions[i], cell, pbc)
-        found[i].append((j, d))
-        found[j].append((i, -d))
+    """``{atom: [(neighbor, vector to it)]}``, one entry per bond: in a small
+    cell an atom is bonded to several images of the same neighbor."""
+    n = len(symbols)
+    longest = 2.0 * scale * max(radii_of(symbols, radii), default=0.0)
+    repeats = [1, 1, 1]
+    for k in range(3):
+        if pbc[k]:
+            height = abs(np.linalg.det(cell)) / np.linalg.norm(
+                np.cross(cell[(k + 1) % 3], cell[(k + 2) % 3]))
+            # wide enough that no two images of an atom are both within reach
+            repeats[k] = int(np.ceil(2.0 * longest / height))
+    shifts = [np.array(m) @ cell for m in itertools.product(*map(range, repeats))]
+    x = np.concatenate([positions + t for t in shifts])
+    wide = cell * np.array(repeats)[:, None]
+    found = {i: [] for i in range(n)}
+    for i, j in bond_pairs(x, list(symbols) * len(shifts), wide, pbc, scale=scale,
+                           radii=radii):
+        d = minimum_image(x[j] - x[i], wide, pbc)
+        if i < n:
+            found[i].append((j % n, d))
+        if j < n:
+            found[j].append((i % n, -d))
     return found
+
+
+def _bonds_wanted(symbols, found, valences) -> dict:
+    """``{element: bonds}``: the usual valences, four for the elements of a
+    tetrahedral crystal, then what the caller gives.
+
+    In GaAs or ZnO each atom has four bonds, one of them or more dative, so
+    an atom with three has lost one although its valence is met.  The slab
+    shows which case it is: an element belongs to such a crystal when its
+    most-bonded atoms have four neighbors, hydrogen left out, and so do those
+    of every element it is bonded to.  Silica (O has two), alumina (Al has
+    six) and hexagonal BN (three) do not.
+    """
+    most, partners = {}, {}
+    for i, s in enumerate(symbols):
+        heavy = [symbols[j] for j, _ in found[i] if symbols[j] != "H"]
+        most[s] = max(most.get(s, 0), len(heavy))
+        partners.setdefault(s, set()).update(heavy)
+    four = {s: 4 for s, count in most.items()
+            if s != "H" and count == 4 and all(most[t] == 4 for t in partners[s])}
+    return {**TYPICAL_VALENCE, **four, **(valences or {})}
 
 
 def undercoordinated_atoms(atoms, *, valences=None, scale: float = BOND_SCALE,
@@ -251,8 +288,8 @@ def undercoordinated_atoms(atoms, *, valences=None, scale: float = BOND_SCALE,
     of sites.
     """
     x, symbols, cell, pbc = _arrays(atoms)
-    table = {**TYPICAL_VALENCE, **(valences or {})}
     found = _neighbors(x, symbols, cell, pbc, scale, radii)
+    table = _bonds_wanted(symbols, found, valences)
     mid = float(x[:, 2].mean())
     top, bottom = float(x[:, 2].max()), float(x[:, 2].min())
     out = []
@@ -275,7 +312,8 @@ def find_dangling_bonds(atoms, *, valences=None, side: str = "top",
     """Dangling bonds of the atoms within ``depth_A`` of the outermost atom on
     ``side`` (``"top"``, ``"bottom"`` or ``"both"``).
 
-    ``valences`` overrides or extends :data:`srxnkit.graphs.elements.TYPICAL_VALENCE`; an element in
+    ``valences`` overrides or extends :data:`srxnkit.graphs.elements.TYPICAL_VALENCE` and the four
+    bonds of a tetrahedral crystal's elements; an element in
     that layer with no valence raises, naming it.  ``elements`` restricts the
     search to those elements.  A dangling bond whose component along the
     outward normal is not above ``min_outward`` points into the slab and is
@@ -289,9 +327,9 @@ def find_dangling_bonds(atoms, *, valences=None, side: str = "top",
     if side not in ("top", "bottom", "both"):
         raise ValueError("side must be top, bottom or both")
     x, symbols, cell, pbc = _arrays(atoms)
-    table = {**TYPICAL_VALENCE, **(valences or {})}
     wanted = None if elements is None else set(elements)
     found = _neighbors(x, symbols, cell, pbc, scale, radii)
+    table = _bonds_wanted(symbols, found, valences)
     mid = float(x[:, 2].mean())
     top, bottom = float(x[:, 2].max()), float(x[:, 2].min())
     sides = ("top", "bottom") if side == "both" else (side,)
