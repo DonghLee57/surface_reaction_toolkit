@@ -13,8 +13,9 @@ from ase import Atoms
 from ase.build import fcc111
 from ase.constraints import FixAtoms
 
+from srxnkit.evidence.verdicts import Severity
 from srxnkit.geometry import half_reaction_network, network_structures
-from srxnkit.geometry.network_states import build_structure, state_of
+from srxnkit.geometry.network_states import build_structure, placement_verdict, state_of
 from srxnkit.graphs.bonds import BOND_SCALE, covalent_distance
 from srxnkit.numerics import minimum_image
 
@@ -79,7 +80,30 @@ def test_under_a_frozen_hydroxyl_there_is_no_place_for_a_chlorine():
     assert not np.any((here < BOND_SCALE) & (ratio.min(axis=0) > BOND_SCALE))
     net = half_reaction_network(slab, TICL4, max_depth=2)
     built = network_structures(net, slab, {"Cl4Ti": TICL4, "ClH": HCL})
-    assert sum(v["mismatched"] > 0 for k, v in built.items() if k != net.root) == 4
+    wrong = [v["placement"] for v in built.values() if v["mismatched"]]
+    assert len(wrong) == 4
+    for verdict in wrong:
+        assert verdict.severity is Severity.FAIL
+        assert "missing" in verdict.detail or "not in the state" in verdict.detail
+        assert "no place among the held atoms for: Cl" in verdict.detail
+        assert "O18" in verdict.detail or "O20" in verdict.detail
+    assert all(v["placement"].ok for v in built.values() if not v["mismatched"])
+
+
+def test_a_wrong_placement_that_had_a_place_says_so():
+    """An adduct pushed off its site: the bonds could be had, so the verdict
+    blames the search and not the held atoms."""
+    slab = _hydroxylated()
+    net = half_reaction_network(slab, TICL4, max_depth=1)
+    adduct = next(e.target for e in net.edges if e.family == "molecular_adsorption")
+    after = net.moves(net.root, adduct)[0][3]
+    atoms, ids, _ = build_structure(slab, net.states[net.root], after,
+                                    net.framework, molecule=TICL4)
+    atoms.positions[len(slab):] += [0, 0, 3.0]
+    verdict = placement_verdict(atoms, ids, after, net.framework, net.framework)
+    assert verdict.severity is Severity.FAIL and verdict.value == 1
+    assert "missing: O18-Ti22" in verdict.detail or "missing: O20-Ti22" in verdict.detail
+    assert "no place" not in verdict.detail and "crowded" in verdict.interpretation
 
 
 def test_a_physisorbed_molecule_is_built_on_its_hydrogen_bond():

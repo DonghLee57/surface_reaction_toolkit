@@ -28,6 +28,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from ..numerics import check_settings
 from .curvature import DEFAULT_SEPARATION_A, lanczos_lowest
 from .dimer import modified_force
 from .objective import as_counted, max_atom_norm
@@ -43,6 +44,8 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class ARTnSettings:
+    """Settings of :func:`artn_search`: how it pushes, and when it stops."""
+
     push_step_A: float = 0.1
     max_pushes: int = 60
     perpendicular_steps: int = 4
@@ -80,6 +83,9 @@ class ARTnSettings:
                                  f"not {getattr(self, name)!r}")
         if self.stiffening_pushes < 1 or self.stalling_steps < 1:
             raise ValueError("stiffening_pushes and stalling_steps must be at least 1")
+        check_settings(positive=dict(push_step_A=self.push_step_A, max_step=self.max_step,
+                                     separation_A=self.separation_A),
+                       not_negative=dict(fmax=self.fmax, max_steps=self.max_steps))
 
 
 def random_direction(size: int, seed: int = 0, atoms=None) -> np.ndarray:

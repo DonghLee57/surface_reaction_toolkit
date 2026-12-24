@@ -35,6 +35,8 @@ _TOL_A = 1e-3
 
 @dataclass
 class PairClass:
+    """One kind of pair of sites: pairs that a symmetry operation takes onto each other."""
+
     distance_A: float
     basis_pair: tuple             # (b, c) of the representative
     representative: tuple         # (b, c, n1, n2): site b in cell 0 to c in cell n

@@ -254,27 +254,40 @@ class NetworkState:
         """A new state: atoms added (``{id: symbol}``) and removed, bonds
         broken and formed, contacts formed (``touch``) and broken
         (``untouch``), ``gas`` added to the ledger."""
-        symbols = dict(self.symbols)
-        symbols.update(add_atoms or {})
+        symbols = {**self.symbols, **{int(k): str(v) for k, v in (add_atoms or {}).items()}}
         gone = set(remove)
         for i in gone:
             del symbols[i]
         bonds = set(self.bonds)
         for i, j in break_:
             bonds.discard((min(i, j), max(i, j)))
-        for i, j in form:
-            bonds.add((min(i, j), max(i, j)))
-        bonds = {b for b in bonds if b[0] not in gone and b[1] not in gone}
+        # what this state has was checked when it was made
+        bonds |= self._pairs((b for b in form if gone.isdisjoint(b)), symbols, "bond")
+        if gone:
+            bonds = {b for b in bonds if b[0] not in gone and b[1] not in gone}
         contacts = set(self.contacts)
         for i, j in untouch:
             contacts.discard((min(i, j), max(i, j)))
-        for i, j in touch:
-            contacts.add((min(i, j), max(i, j)))
-        contacts = {c for c in contacts if c[0] not in gone and c[1] not in gone}
+        contacts |= self._pairs((c for c in touch if gone.isdisjoint(c)), symbols, "contact")
+        if gone:
+            contacts = {c for c in contacts if c[0] not in gone and c[1] not in gone}
         ledger = Counter(self.ledger)
         for f, n in (gas or {}).items():
             ledger[f] += n
-        return NetworkState.from_graph(symbols, bonds, dict(ledger), contacts)
+        by_formula, species = _by_formula(dict(ledger))
+        atoms = tuple(sorted(symbols.items())) if add_atoms or gone else self.atoms
+        out = NetworkState(atoms, frozenset(bonds), by_formula,
+                           frozenset(contacts - bonds), species)
+        # the neighbors too, from those of this state: a set is never changed
+        near = {**dict.fromkeys(symbols, frozenset()), **self.neighbors}
+        for i, j in self.bonds - bonds:
+            near[i], near[j] = near[i] - {j}, near[j] - {i}
+        for i, j in bonds - self.bonds:
+            near[i], near[j] = near[i] | {j}, near[j] | {i}
+        for i in gone:
+            del near[i]
+        out.__dict__["neighbors"] = near           # the cached property
+        return out
 
     def adsorbate_formula(self, framework) -> str:
         """Formula of the atoms that are not framework."""

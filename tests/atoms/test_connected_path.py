@@ -351,3 +351,52 @@ def test_a_final_numbered_separately_is_renumbered_before_the_first_band(tmp_pat
 
     assert np.allclose(end("auto"), final.positions, atol=1e-6)
     assert np.allclose(end("given", relabel=False), shuffled.positions, atol=1e-6)
+
+
+class Washboard(Calculator):
+    """One atom over ``n`` equal steps of 2 A in x, tilted: ``h (1 - cos(pi x))
+    + tilt x``, in a channel.  ``ridge`` takes the walls of the channel away."""
+
+    implemented_properties = ("energy", "forces")
+    h, tilt = 0.2, -0.03
+
+    def __init__(self, ky=6.0):
+        super().__init__()
+        self.ky = ky
+
+    def calculate(self, atoms=None, properties=("energy",), system_changes=all_changes):
+        super().calculate(atoms, properties, system_changes)
+        x, y, z = self.atoms.positions[0]
+        self.results = dict(
+            energy=self.h * (1 - np.cos(np.pi * x)) + self.tilt * x
+            + (self.ky * y * y + 6.0 * z * z) / 2,
+            forces=-np.array([[self.h * np.pi * np.sin(np.pi * x) + self.tilt,
+                               self.ky * y, 6.0 * z]]))
+
+
+@pytest.mark.parametrize("steps", [3, 4])
+def test_a_path_over_two_or_three_intermediates_has_each_of_their_saddles(steps):
+    """Stationary where ``sin(pi x) = -tilt / (h pi)``: the well at 2 k + d,
+    the saddle at 2 k + 1 - d."""
+    d = np.arcsin(0.03 / (0.2 * np.pi)) / np.pi
+    ends = [Atoms("H", positions=[[2.0 * k + d, 0, 0]]) for k in (0, steps)]
+    out = connected_path(*ends, Washboard(), rigid="none", interpolation="linear",
+                         settings=NEBSettings(n_images=4 * steps - 1, fmax=0.01),
+                         tolerance_A=0.1)
+    assert out["trusted"] and len(out["chain"]["saddles"]) == steps
+    x = np.array([a.positions[0, 0] for a in out["atoms"]])
+    exact = [v for k in range(steps) for v in (2 * k + d, 2 * k + 1 - d)] + [2 * steps + d]
+    assert np.allclose(x, exact, atol=0.02)
+    barrier = 0.4 * np.cos(np.pi * d) - 0.03 * (1 - 2 * d)
+    for step in out["chain"]["steps"]:
+        assert step["forward_barrier_eV"] == pytest.approx(barrier, abs=1e-3)
+        assert step["reaction_energy_eV"] == pytest.approx(-0.06, abs=1e-3)
+
+
+def test_a_chain_over_a_flat_ridge_is_not_trusted():
+    d = np.arcsin(0.03 / (0.2 * np.pi)) / np.pi
+    ends = [Atoms("H", positions=[[2.0 * k + d, 0, 0]]) for k in (0, 1)]
+    out = connected_path(*ends, Washboard(ky=0.0), rigid="none", interpolation="linear",
+                         settings=NEBSettings(n_images=5, fmax=0.01), tolerance_A=0.1)
+    assert not out["trusted"]
+    assert _guard(out, "transition.no_flat_direction")["severity"] == "FAIL"

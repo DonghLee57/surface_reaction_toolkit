@@ -1,10 +1,12 @@
 """An adatom on fcc(110) and at the foot of the step of fcc(211), EMT, against
 saddles found without the library.
 
-Hops cross a mirror plane, on which a plain minimizer ends at the saddle.  In
-an exchange on (110) the symmetric structure, two atoms side by side across the
-site one of them leaves, is itself a minimum; the saddle before it has no
-symmetry, and is taken from ASE's own band, climbing, to 0.003 eV/A.
+Hops cross a mirror plane, on which a plain minimizer ends at the saddle --
+unless the structure on it is itself a minimum.  That is so in an exchange on
+(110), two atoms side by side across the site one of them leaves, and at the
+step of Ag and Pt(211), where the adatom rests half way.  The saddle before
+such a minimum has no symmetry, and is taken from ASE's own band to it,
+climbing, to 0.003 eV/A.
 """
 
 from __future__ import annotations
@@ -22,6 +24,7 @@ from ase.optimize import BFGS, FIRE
 
 from srxnkit.atoms import minimum_energy_path
 from srxnkit.paths import NEBSettings
+from srxnkit.saddles import DimerSettings
 
 
 def _minimized(atoms):
@@ -57,7 +60,12 @@ def exchange_through_the_row(metal):
     across = pair.positions[-1] - middle
     pair.positions[site] = [*(middle - across)[:2], pair.positions[-1, 2]]
     initial, pair = _minimized(initial), _minimized(pair)
-    images = [initial, *(initial.copy() for _ in range(7)), pair]
+    return initial, pair, _climbed(initial, pair)
+
+
+def _climbed(initial, final):
+    """The top image of ASE's climbing band."""
+    images = [initial, *(initial.copy() for _ in range(7)), final]
     band = NEB(images, method="improvedtangent")
     band.interpolate("idpp")
     for image in images[1:-1]:
@@ -65,7 +73,7 @@ def exchange_through_the_row(metal):
     FIRE(band, logfile=None).run(fmax=0.05, steps=300)
     band.climb = True
     assert FIRE(band, logfile=None).run(fmax=0.003, steps=1500)
-    return initial, pair, max(images, key=lambda image: image.get_potential_energy())
+    return max(images, key=lambda image: image.get_potential_energy())
 
 
 def hop_along_the_step(metal):
@@ -109,4 +117,40 @@ def test_the_barrier_on_a_stepped_surface(process, metal):
     expected = saddle.get_potential_energy() - start
     assert expected > 0.1
     assert barrier == pytest.approx(expected, abs=3e-3)
+    assert np.linalg.norm(out["atoms"].positions - saddle.positions, axis=1).max() < 0.05
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("metal", ["Ag", "Pt"])
+def test_a_hop_with_a_rest_half_way_has_a_saddle_on_each_side(metal):
+    """Along the step of (211).  The search between the ends may give either
+    of the two mirror images, and must say that it is one step of two."""
+    initial, final, rest = hop_along_the_step(metal)
+    start = initial.get_potential_energy()
+    saddles = [_climbed(end, rest) for end in (initial, final)]
+    expected = [s.get_potential_energy() - start for s in saddles]
+    assert expected[0] == pytest.approx(expected[1], abs=1e-3)
+    assert expected[0] > rest.get_potential_energy() - start + 5e-4
+    out = minimum_energy_path(initial, final, EMT(), settings=NEBSettings(n_images=5))
+    assert out["trusted"]
+    assert out["atoms"].info["energy_eV"] - start == pytest.approx(expected[0], abs=3e-3)
+    assert min(np.linalg.norm(out["atoms"].positions - s.positions, axis=1).max()
+               for s in saddles) < 0.05
+    (ends,) = [v for v in out["guards"]["verdicts"]
+               if v["id"] == "transition.connects_endpoints"]
+    assert ends["severity"] == "WARN"
+
+
+@pytest.mark.slow
+def test_a_flat_saddle_needs_a_tight_convergence():
+    """The exchange on Al(110): beside the unstable mode there is one of 0.02
+    eV/A^2, so that a force of 0.003 eV/A still leaves the saddle 0.15 A away,
+    0.8 meV too high."""
+    initial, pair, saddle = exchange_through_the_row("Al")
+    start = initial.get_potential_energy()
+    out = minimum_energy_path(initial, pair, EMT(), settings=NEBSettings(n_images=5),
+                              refine_settings=DimerSettings(fmax=1e-3))
+    assert out["trusted"]
+    assert out["atoms"].info["energy_eV"] - start == pytest.approx(
+        saddle.get_potential_energy() - start, abs=1e-3)
     assert np.linalg.norm(out["atoms"].positions - saddle.positions, axis=1).max() < 0.05

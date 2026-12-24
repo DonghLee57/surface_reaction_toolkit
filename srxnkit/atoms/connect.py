@@ -544,6 +544,10 @@ def _checkpoint(objective, kind, graph, cycles, args, start, end, workdir, tag, 
                                  imaginary_wavenumber_cm1=found["imaginary_wavenumber_cm1"],
                                  trusted=sub.trusted)
                     orders.append(found["order"])
+                    # what else is wrong with a saddle is wrong with the chain
+                    for v in sub.verdicts:
+                        if v.severity >= Severity.FAIL and v.id != "transition.stationary_order":
+                            report.add(v)
                 chain["saddle_checks"].append(check)
             if verify:
                 wrong = [s for s, o in zip(path.saddles, orders) if o != 1]

@@ -29,7 +29,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from ..numerics import minimum_image
+from ..numerics import check_positions, check_settings, minimum_image
 from .elements import STANDARD_VALENCE, is_metal
 
 __all__ = [
@@ -60,6 +60,8 @@ def covalent_radius(symbol: str, radii: dict | None = None) -> float:
     if radii and symbol in radii:
         return float(radii[symbol])
     from ase.data import atomic_numbers, covalent_radii
+    if symbol not in atomic_numbers:
+        raise ValueError(f"no element {symbol!r}")
     return float(covalent_radii[atomic_numbers[symbol]])
 
 
@@ -87,10 +89,9 @@ def bond_pairs(positions, symbols, cell=None, pbc=(False, False, False), *,
     nor a lone pair left: a metal within the distance (the methyl of an amide
     on zirconium, 3.1 A away) is a contact, not a bond.
     """
-    x = np.asarray(positions, float)
     symbols = list(symbols)
-    if len(symbols) != len(x):
-        raise ValueError("one symbol per position")
+    x = check_positions(positions, len(symbols), empty=True)
+    check_settings(positive=dict(scale=scale))
     r = radii_of(symbols, radii)
     d = x[:, None, :] - x[None, :, :]
     pbc = np.asarray(pbc, bool)

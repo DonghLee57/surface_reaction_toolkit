@@ -23,11 +23,13 @@ from ..numerics.units import MEV
 from .verdicts import Severity, Verdict
 
 __all__ = [
+    "FLAT_MODE_MEV",
     "IMAGINARY_FLOOR_MEV",
     "band_has_interior_maximum",
     "band_intermediate_minima",
     "band_start_sound",
     "connects_endpoints",
+    "no_flat_direction",
     "refinement_stayed_on_band",
     "search_converged",
     "stationary_order",
@@ -41,6 +43,10 @@ __all__ = [
 #: and the saddle is flat -- so the floor is set low, and every imaginary mode
 #: under it is still listed by value.
 IMAGINARY_FLOOR_MEV = 1.0
+
+#: a mode below this has no curvature at all, meV: even for a hydrogen atom it
+#: is a force constant of 2e-6 eV/A^2, far below that of any soft vibration
+FLAT_MODE_MEV = 0.1
 
 
 def search_converged(method: str, converged: bool, fmax: float, target: float,
@@ -99,6 +105,30 @@ def stationary_order(imaginary_meV, expected: int, label: str = "structure",
         blind_to="instabilities the active coordinates cannot express: a "
                  "frozen region, a fixed cell, or a supercell incommensurate "
                  "with the unstable phonon")
+
+
+def no_flat_direction(energies_meV, expected_zero: int, label: str = "saddle",
+                      flat_meV: float = FLAT_MODE_MEV) -> Verdict:
+    """A saddle point is a point: no direction but the ``expected_zero`` rigid
+    motions leaves the energy as it is.  ``energies_meV`` -- all modes, the
+    imaginary ones negative."""
+    flat = sum(abs(float(e)) < flat_meV for e in energies_meV)
+    ok = flat <= expected_zero
+    return Verdict(
+        "transition.no_flat_direction",
+        Severity.PASS if ok else Severity.FAIL,
+        "the saddle is a point, not part of a ridge", float(flat - expected_zero),
+        f"0 modes below {flat_meV:g} meV beyond the {expected_zero} rigid motions",
+        f"{label}: {flat} mode(s) below {flat_meV:g} meV, {expected_zero} expected",
+        interpretation="" if ok else
+        "The energy does not change along a direction that is no rigid motion: "
+        "every point of the ridge is as good a saddle, the harmonic rate over it "
+        "is undefined, and the point found is the one the search happened to "
+        "stop at. If the potential does not depend on that atom or that "
+        "direction, freeze it; if the structure as a whole is free to move, "
+        "say so with rigid.",
+        blind_to="a ridge so nearly flat that the noise of the forces gives it "
+                 "a curvature")
 
 
 def connects_endpoints(matches: dict | None, label: str = "saddle") -> Verdict:

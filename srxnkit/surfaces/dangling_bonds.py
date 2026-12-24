@@ -67,7 +67,13 @@ from ..graphs.bonds import (
     radii_of,
 )
 from ..graphs.elements import TYPICAL_VALENCE, is_metal
-from ..numerics import kabsch_rotation, minimum_image, reduced_lattice, rotation_about
+from ..numerics import (
+    check_positions,
+    kabsch_rotation,
+    minimum_image,
+    reduced_lattice,
+    rotation_about,
+)
 from ..symmetry import orbits
 
 __all__ = [
@@ -226,7 +232,7 @@ def vsepr_directions(bonds, missing: int, outward=(0.0, 0.0, 1.0),
 
 
 def _arrays(atoms):
-    return (np.asarray(atoms.get_positions(), float), atoms.get_chemical_symbols(),
+    return (check_positions(atoms.get_positions()), atoms.get_chemical_symbols(),
             np.asarray(atoms.get_cell(), float), np.asarray(atoms.get_pbc(), bool))
 
 

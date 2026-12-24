@@ -30,7 +30,13 @@ from dataclasses import dataclass
 import numpy as np
 
 from ..graphs.elements import is_metal
-from ..numerics import minimum_image, reduced_lattice
+from ..numerics import (
+    check_cell,
+    check_positions,
+    check_settings,
+    minimum_image,
+    reduced_lattice,
+)
 from ..symmetry import in_plane_lattice
 
 #: nearest neighbors: within this of an element's shortest distance.  Below the
@@ -46,6 +52,8 @@ __all__ = ["AdsorptionSite", "find_adsorption_sites", "site_orbits"]
 
 @dataclass
 class AdsorptionSite:
+    """A top, bridge or hollow site of one surface cell, and its orbit."""
+
     position: np.ndarray          # (3,) Cartesian, at the height of the exposed atoms
     kind: str                     # top | bridge | hollow
     coordination: int             # outermost atoms at the shortest distance
@@ -198,8 +206,10 @@ def find_adsorption_sites(positions, cell, numbers, layer_tol_A: float = 0.5,
     """
     from scipy.spatial import Delaunay
 
-    x = np.asarray(positions, float)
     numbers = np.asarray(numbers, int)
+    x = check_positions(positions, len(numbers))
+    check_cell(cell, (True, True, False))
+    check_settings(positive=dict(layer_tol_A=layer_tol_A, site_tol_A=site_tol_A))
     # five cells each way are enough of the plane when the cell is compact and
     # the atoms are in it
     cell = reduced_lattice(cell, (True, True, False))

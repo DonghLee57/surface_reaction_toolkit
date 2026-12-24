@@ -2,7 +2,10 @@
 
     primitives  the shortest periodic image of a displacement, the shortest
                 vectors of a lattice, proper rotations (Rodrigues, onto a
-                direction, Kabsch), unit vectors, the trapezoid rule under either NumPy spelling
+                direction, Kabsch), whether atoms lie on one line, unit
+                vectors, the trapezoid rule under either NumPy spelling
+    checks      refusals of coordinates, cells and settings that are not finite,
+                empty, of the wrong length or on the wrong side of zero
     units       CODATA constants and the conversions between eV, K, THz,
                 bar and amu
 """
@@ -10,10 +13,12 @@
 from __future__ import annotations
 
 from . import units
+from .checks import check_cell, check_positions, check_settings
 from .primitives import (
     kabsch_align,
     kabsch_rotation,
     minimum_image,
+    on_one_line,
     reduced_lattice,
     rotation_about,
     rotation_onto,
@@ -22,9 +27,13 @@ from .primitives import (
 )
 
 __all__ = [
+    "check_cell",
+    "check_positions",
+    "check_settings",
     "kabsch_align",
     "kabsch_rotation",
     "minimum_image",
+    "on_one_line",
     "reduced_lattice",
     "rotation_about",
     "rotation_onto",

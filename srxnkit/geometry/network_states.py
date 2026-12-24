@@ -45,6 +45,7 @@ from collections import Counter
 
 import numpy as np
 
+from ..evidence.verdicts import Severity, Verdict
 from ..graphs.bonds import BOND_SCALE, bond_pairs, graph_data, radii_of
 from ..graphs.elements import HYDROGEN_BOND_A, HYDROGEN_BOND_ELEMENTS, is_metal
 from ..networks import GasSpecies, NetworkState, gas_species, named_ledger, release
@@ -52,8 +53,9 @@ from ..numerics import minimum_image
 from .embedding import embed_graph
 
 __all__ = ["EMBEDDING_RESTARTS", "HYDROGEN_BOND_A", "HYDROGEN_BOND_MAX_A",
-           "build_structure", "fixed_ids", "gas_change", "ids_of",
-           "molecule_of", "network_structures", "reads_metal_surface_bonds",
+           "build_structure", "fixed_ids", "gas_change", "held_ids", "ids_of",
+           "molecule_of", "network_structures", "placement_verdict",
+           "reads_metal_surface_bonds",
            "species_of", "state_of", "taken_molecule"]
 
 #: the longest H...acceptor distance read back as a contact, A
@@ -182,6 +184,109 @@ def _free_direction(x, a, neighbors, normal, cell, pbc) -> np.ndarray:
     return best
 
 
+def _yielding(parent_state, target, framework, fixed_ids) -> list:
+    """The non-metal framework atoms, not fixed, on a surface atom with a new
+    partner: they make room for it when they have to."""
+    fixed = set(fixed_ids)
+    return sorted({j for i in framework & set(ids_of(target))
+                   if target.neighbors[i] - parent_state.neighbors[i]
+                   for j in target.neighbors[i]
+                   if j in framework and j not in fixed
+                   and not is_metal(target.symbols[j])})
+
+
+def held_ids(parent_state: NetworkState, target: NetworkState, framework,
+             fixed_ids=()) -> frozenset:
+    """The ids of ``target`` that :func:`build_structure` does not move."""
+    still = (frozenset(framework) | set(fixed_ids)) & set(ids_of(target))
+    return still - set(_yielding(parent_state, target, framework, fixed_ids))
+
+
+#: directions tried around a held atom for a place (:func:`_has_place`)
+_DIRECTIONS = 2000
+
+
+def _has_place(x, symbols, atom, partners, others, cell, pbc) -> bool:
+    """Whether any point is within a bond of every one of ``partners`` and
+    beyond one of every one of ``others``, atoms that do not move, for
+    ``atom``: necessary for its bonds, whatever finds the place."""
+    k = np.arange(_DIRECTIONS) + 0.5                      # even over the sphere
+    polar, turn = np.arccos(1 - 2 * k / _DIRECTIONS), np.pi * (1 + 5**0.5) * k
+    sphere = np.column_stack([np.cos(turn) * np.sin(polar), np.sin(turn) * np.sin(polar),
+                              np.cos(polar)])
+    r = radii_of(symbols)
+    reach = BOND_SCALE * (r + r[atom])
+    points = np.concatenate([x[partners[0]] + s * reach[partners[0]] * sphere
+                             for s in (0.7, 0.8, 0.9, 0.99)])
+
+    def distance(some):
+        return np.linalg.norm(minimum_image(points[:, None] - x[some][None], cell, pbc),
+                              axis=-1)
+    free = np.all(distance(partners) < reach[partners], axis=1)
+    if len(others):
+        free &= np.all(distance(others) > reach[others], axis=1)
+    return bool(free.any())
+
+
+def placement_verdict(atoms, ids, target: NetworkState, framework, held, *,
+                      allow_metal_surface_bonds: bool = False) -> Verdict:
+    """``network.placement``: whether ``atoms`` (rows ``ids``) have the bonds
+    of ``target``, and if not which are wrong and why.
+
+    ``held`` -- the ids that did not move when the structure was built.  An
+    atom that cannot have its bonds wherever it is put, because of the held
+    ones, is named: only letting some of those move helps, not another start.
+    """
+    framework, held = frozenset(framework), frozenset(held)
+    got = state_of(atoms, ids, target.ledger, framework, released=False,
+                   allow_metal_surface_bonds=allow_metal_surface_bonds).bonds
+    want = state_of_graph_without_metal_contacts(
+        target, framework, allow_metal_surface_bonds=allow_metal_surface_bonds)
+    if got == want:
+        return Verdict("network.placement", Severity.PASS,
+                       "the structure has the bonds of its state", 0.0, "0 wrong bonds",
+                       blind_to="strain and contacts that are not bonds")
+    index = {i: k for k, i in enumerate(ids)}
+    x, symbols = atoms.get_positions(), atoms.get_chemical_symbols()
+    cell, pbc = atoms.cell[:], np.asarray(atoms.get_pbc(), bool)
+
+    def named(i):
+        return f"{symbols[index[i]]}{i}"
+
+    def listed(bonds):
+        return ", ".join(
+            f"{named(i)}-{named(j)} "
+            f"({np.linalg.norm(minimum_image(x[index[j]] - x[index[i]], cell, pbc)):.2f} A)"
+            for i, j in sorted(bonds))
+    wrong = {i for b in got ^ want for i in b}
+    nowhere = []
+    for i in sorted(wrong - held):
+        partners = {b for pair in want if i in pair for b in pair if b != i} & held
+        if not partners:
+            continue
+        others = [j for j in sorted(held - partners) if allow_metal_surface_bonds
+                  or not (is_metal(target.symbols[i]) and is_metal(target.symbols[j]))]
+        if not _has_place(x, symbols, index[i], [index[j] for j in sorted(partners)],
+                          [index[j] for j in others], cell, pbc):
+            nowhere.append(named(i))
+    detail = [f"missing: {listed(want - got)}" if want - got else "",
+              f"not in the state: {listed(got - want)}" if got - want else "",
+              f"held: {', '.join(map(named, sorted(wrong & held)))}" if wrong & held else "",
+              f"no place among the held atoms for: {', '.join(nowhere)}" if nowhere else ""]
+    return Verdict(
+        "network.placement", Severity.FAIL, "the structure has the bonds of its state",
+        float(len(got ^ want)), "0 wrong bonds", "; ".join(d for d in detail if d),
+        interpretation=(
+            "The held atoms leave no point where these atoms would have their bonds and "
+            "no others: the state does not exist beside them.  Let the surface atoms "
+            "named move (not metals: they make room by themselves when not fixed), or "
+            "leave the state out." if nowhere else
+            "There is a place for each atom taken alone, but the embedding did not find "
+            "one for all of them: a crowded site.  A relaxation from here starts from "
+            "another graph."),
+        blind_to="" if nowhere else "whether the atoms fit together, not one by one")
+
+
 def build_structure(parent, parent_state: NetworkState, target: NetworkState,
                     framework, *, molecule=None, normal: float = 1.0,
                     lift_A: float = 0.0, fixed_ids=(),
@@ -198,7 +303,8 @@ def build_structure(parent, parent_state: NetworkState, target: NetworkState,
     (``FixAtoms``).  The rest of the framework stays where it is too, but for
     the non-metal atoms bonded to a surface atom that gets a new partner: they
     move when there is no room for it beside them.  Returns ``(atoms, ids, mismatched_bonds)``, the last the
-    bonds the embedded guess has that the target has not, and back.
+    bonds the embedded guess has that the target has not, and back;
+    :func:`placement_verdict` says which and why.
     """
     from ase import Atoms
     from ase.constraints import FixAtoms
@@ -245,12 +351,7 @@ def build_structure(parent, parent_state: NetworkState, target: NetworkState,
     mobile = [index[i] for i in ids if i not in framework and i not in set(fixed_ids)]
     cell, pbc = parent.get_cell(), parent.get_pbc()
     contacts = [(index[i], index[j]) for i, j in target.contacts]
-    # what else a surface atom with a new partner holds makes room for it
-    crowded = {i for i in framework & set(index)
-               if target.neighbors[i] - parent_state.neighbors[i]}
-    yielding = [index[j] for i in crowded for j in target.neighbors[i]
-                if j in framework and j not in set(fixed_ids)
-                and not is_metal(target.symbols[j])]
+    yielding = [index[j] for j in _yielding(parent_state, target, framework, fixed_ids)]
     pos = _embedded(pos, symbols, bonds, mobile, cell, pbc, contacts, yielding)
     if lift_A > 0.0:
         for piece in target.components():
@@ -331,8 +432,10 @@ def network_structures(network, slab, molecules: dict, *, normal: float = 1.0) -
 
     ``slab`` is the root's structure (its atom ``k`` is id ``k``);
     ``molecules`` -- ``{formula: Atoms}`` of every molecule a move takes from
-    the gas (:func:`molecule_of`).  Returns ``{key: dict(atoms, ids, mismatched, changed)}``:
-    ``mismatched`` the bonds the guess has that the state has not, and back;
+    the gas (:func:`molecule_of`).  Returns ``{key: dict(atoms, ids, mismatched,
+    changed, placement)}``: ``mismatched`` the bonds the guess has that the
+    state has not, and back, ``placement`` which they are and why
+    (:func:`placement_verdict`);
     ``changed`` the ids that came from the gas or whose bonds differ from the
     root's -- the atoms the state is about.
     """
@@ -340,7 +443,11 @@ def network_structures(network, slab, molecules: dict, *, normal: float = 1.0) -
     root = network.states[network.root]
     root_bonds = root.neighbors
     out = {network.root: dict(atoms=slab.copy(), ids=ids_of(root), mismatched=0,
-                              changed=[])}
+                              changed=[], placement=placement_verdict(
+                                  slab, ids_of(root), root, network.framework,
+                                  network.framework,
+                                  allow_metal_surface_bonds=reads_metal_surface_bonds(
+                                      network)))}
     for key in network.states:
         if key == network.root:
             continue
@@ -355,7 +462,12 @@ def network_structures(network, slab, molecules: dict, *, normal: float = 1.0) -
             out[parent]["atoms"], src, after, network.framework,
             molecule=molecule_of(taken, molecules), normal=normal,
             fixed_ids=fixed, allow_metal_surface_bonds=reads_metal_surface_bonds(network))
+        placement = placement_verdict(
+            atoms, ids, after, network.framework,
+            held_ids(src, after, network.framework, fixed),
+            allow_metal_surface_bonds=reads_metal_surface_bonds(network))
         before, now = root_bonds, after.neighbors
         changed = [i for i in ids if i not in before or before[i] != now[i]]
-        out[key] = dict(atoms=atoms, ids=ids, mismatched=mismatch, changed=changed)
+        out[key] = dict(atoms=atoms, ids=ids, mismatched=mismatch, changed=changed,
+                        placement=placement)
     return out

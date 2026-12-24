@@ -4,15 +4,10 @@ or the symmetry operation it is seen through."""
 from __future__ import annotations
 
 from ..evidence.verdicts import Severity, Verdict
-from ..graphs.identity import digest, refined_colorings, refined_colors
+from ..graphs.identity import digest, refined_colorings
 from .states import NetworkState
 
 __all__ = ["canonical_key"]
-
-
-#: atoms times symmetry operations from which it is quicker to refine the colors
-#: of all operations at once; the keys are the same either way
-REFINED_TOGETHER = 3000
 
 
 # ---------------------------------------------------------------------------
@@ -29,12 +24,8 @@ def _wl_keys(state: NetworkState, framework, perms) -> list:
         return [f"{s}@{int(perm[i]) if i < n else i}" if i in framework else s
                 for i, s in symbols.items()]
 
-    if len(perms) * len(symbols) < REFINED_TOGETHER:
-        refined = [sorted(refined_colors(dict(zip(symbols, colors(p))), neighbors,
-                                         state.contact_neighbors).values()) for p in perms]
-    else:
-        refined = refined_colorings([colors(p) for p in perms], neighbors,
-                                    state.contact_neighbors)
+    refined = refined_colorings([colors(p) for p in perms], neighbors,
+                                state.contact_neighbors)
     ledger = repr(state.gas) + (repr(state.species) if state.species else "")
     return [digest(";".join(names) + "#" + ledger) for names in refined]
 

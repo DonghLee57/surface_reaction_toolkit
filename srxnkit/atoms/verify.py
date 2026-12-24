@@ -113,6 +113,9 @@ def classify_stationary_point(objective, x, *, expected_order: int, rigid: str,
         report.add(verdict)
     report.add(transition_guards.stationary_order(imaginary, expected_order,
                                                   label, floor_meV))
+    if expected_order == 1:
+        report.add(transition_guards.no_flat_direction(
+            modes.energies("meV"), expected_zero, label))
     order = int(np.count_nonzero(imaginary > floor_meV))
     top = float(imaginary[0]) if imaginary.size else None
     return dict(

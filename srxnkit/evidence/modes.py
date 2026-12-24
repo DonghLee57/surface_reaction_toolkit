@@ -206,7 +206,7 @@ def displacement_plan(natoms: int, active=None,
     """The plan for a full (``active=None``) or partial Hessian."""
     n = int(natoms)
     if n < 1:
-        raise ValueError(f"natoms = {n}")
+        raise ValueError(f"a Hessian needs an atom to displace, not {n}")
     if not DELTA_RANGE_A[0] <= float(delta_A) <= DELTA_RANGE_A[1]:
         raise ValueError(
             f"displacement {delta_A:g} A is outside {DELTA_RANGE_A} A. Below "
@@ -427,6 +427,8 @@ def modes_from_hessian(hessian, masses_amu, plan: DisplacementPlan,
     if h.shape != (plan.n_modes, plan.n_modes):
         raise ValueError(f"Hessian is {h.shape}, expected "
                          f"{(plan.n_modes, plan.n_modes)}")
+    if not (np.isfinite(h).all() and np.isfinite(m).all()):
+        raise ValueError("the Hessian or a mass is not finite")
     mv = np.repeat(m, 3)
     d = h / np.sqrt(np.outer(mv, mv))
     lam, vec = np.linalg.eigh(0.5 * (d + d.T))

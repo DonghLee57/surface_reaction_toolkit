@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from ..numerics import check_settings
 from .objective import as_counted, max_atom_norm
 from .results import MinimizationResult
 
@@ -86,6 +87,7 @@ def minimize(objective, x0, *, fmax: float = 0.01, max_steps: int = 2000,
     :func:`srxnkit.saddles.following.relax_with_mode_following` when the
     answer must be a minimum.
     """
+    check_settings(positive=dict(max_step=max_step), not_negative=dict(fmax=fmax))
     obj = as_counted(objective, rigid)
     start = obj.calls
     fire = Fire(max_step=max_step)

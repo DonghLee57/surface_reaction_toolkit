@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import hashlib
 from functools import lru_cache
+from operator import itemgetter
 
 import numpy as np
 
@@ -22,22 +23,42 @@ from .bonds import bonded_neighbors
 
 __all__ = ["digest", "graph_name", "refined_colorings", "refined_colors"]
 
+#: atoms times colorings from which it is quicker to refine all colorings at
+#: once than one by one; the names are the same either way
+REFINED_TOGETHER = 3000
+
 
 def digest(text: str) -> str:
     """A 32-character name of ``text``."""
     return hashlib.blake2b(text.encode(), digest_size=16).hexdigest()
 
 
+@lru_cache(maxsize=2**16)
+def _refined(color: str, bonded: tuple, touching: tuple) -> str:
+    """The next color of an atom.  Kept, because the states of a network and
+    the symmetry images of one share nearly all of their neighborhoods."""
+    return digest(color + "|" + ",".join(sorted(bonded))
+                  + ("~" + ",".join(sorted(touching)) if touching else ""))
+
+
 def refined_colors(colors: dict, neighbors: dict, contacts: dict | None = None) -> dict:
     """``colors`` (``{atom: text}``) refined until no class splits further.
     ``contacts`` are neighbors of a second kind, told from the first."""
-    contacts = contacts or {}
+    return _refine(colors, _lookup(colors, neighbors), _lookup(colors, contacts or {}))
+
+
+def _lookup(atoms, neighbors) -> list:
+    """For each of ``atoms`` what gets its neighbors' entries of a dictionary."""
+    return [itemgetter(*near) if len(near) > 1
+            else (lambda of, k=next(iter(near)): (of[k],)) if near else (lambda of: ())
+            for near in (neighbors.get(i, ()) for i in atoms)]
+
+
+def _refine(colors: dict, bonded: list, touching: list) -> dict:
     classes = len(set(colors.values()))
     for _ in range(max(1, len(colors))):
-        colors = {i: digest(colors[i] + "|" + ",".join(sorted(colors[j] for j in neighbors[i]))
-                            + ("~" + ",".join(sorted(colors[j] for j in contacts[i]))
-                               if contacts.get(i) else ""))
-                  for i in colors}
+        colors = {i: _refined(color, near(colors), beside(colors))
+                  for (i, color), near, beside in zip(colors.items(), bonded, touching)}
         now = len(set(colors.values()))
         if now == classes:
             break
@@ -52,6 +73,10 @@ def refined_colorings(colorings, neighbors: dict, contacts: dict | None = None) 
     nearly all of their neighborhoods, and each is named once."""
     contacts = contacts or {}
     atoms = list(neighbors)
+    if len(colorings) * len(atoms) < REFINED_TOGETHER:
+        look = _lookup(atoms, neighbors), _lookup(atoms, contacts)
+        return [sorted(_refine(dict(zip(atoms, colors)), *look).values())
+                for colors in colorings]
     row = {a: k for k, a in enumerate(atoms)}
     names, codes = np.unique(np.array(colorings, dtype=str), return_inverse=True)
     codes = codes.reshape(len(colorings), len(atoms))
