@@ -368,8 +368,9 @@ with it every step through it, which is why eta-5 to eta-1 is a move of its own.
 
 ## C09: CpZr(NMe2)3 on hydroxylated SiO2, amine against cyclopentadiene
 
-The slab and settings of C01, searched with 7net-nano.  The barriers are not
-settled yet; the two failures below are of the search, not of the system.
+The slab and settings of C01, searched with 7net-nano and then with 7net-omni
+(`mpa`).  The amine barrier is not settled with omni: its band is postponed,
+see *To go on* below.  The two failures are of the search, not of the system.
 
 ### Failures
 
@@ -377,6 +378,70 @@ settled yet; the two failures below are of the search, not of the system.
 |---|---|---|---|---|---|---|
 | F56 | band refinement | O-H went 0.98 -> 2.43 A between two images, and the band was called resolved | found: the jump began at an image 0.01 eV below the highest, so it did not count as beside the top | images within 0.05 eV of the highest are the top as well (`TOP_WIDTH_EV`) | `test_a_jump_next_to_an_image_level_with_the_top_is_entered` | fixed; entering that jump by hand led to the saddle another orientation had found |
 | F57 | descent | both sides of a converged saddle ended in one state | found: L-BFGS undid the displacement of 0.1 A and stopped 0.007 A from the saddle; the tighter relaxation then fell to the other side | a side that ends nearer the saddle than half its displacement starts again from twice as far | `test_a_descent_that_returns_to_the_saddle_starts_from_farther` | fixed; from 0.2 A with FIRE the side reached the product |
+
+### Results
+
+Energies over the clean slab and the gas molecule, eV:
+
+| | nano | omni |
+|---|---|---|
+| lowest reactant found, O-H...N | -1.36 | -1.045 |
+| amine saddle | -1.228, 939i cm^-1 | not found; about -1.00 where the search passed |
+| amine still on Zr | -1.96 | -1.588 |
+| amine released | -2.43 | -2.233 |
+| ring slipped, before the CpH saddle | -0.89 | -0.155, fmax 0.10 |
+| CpH saddle | -0.442, 1021i cm^-1 | 0.339, fmax 0.096 |
+| CpH released | -1.35 | -0.970, fmax 0.08 |
+| **barrier, NMe2H** | **0.13** | **open** |
+| **barrier, CpH** | **0.92** | **about 1.38, provisional** |
+
+- Omni structures without a force are converged to 0.05 eV/A.  The CpH saddle
+  is not (target 0.04): over four restarts its energy stayed within 0.339 to
+  0.350 eV and its O-H and C-H at 1.27 and 1.38 A.  Its descents, stopped at
+  0.10 and 0.23 eV/A, go to the reactant side and to CpH.
+- The amine search started from the nano saddle was at -1.004 eV (O-H 1.09,
+  N-H 1.49 A, fmax 0.47), then lost its negative curvature and slid to the
+  product.  This hints at a barrier of some hundredths of an eV or none, and
+  proves neither.
+- No zero-point energy, no DFT, one site.
+
+### To go on
+
+What is missing is the omni band of the amine release, from the lowest
+reactant to the amine still on Zr.  It was stopped on 2026-12-24 before it
+had moved far: the saved band is the start, 8 images, highest force 2.28 eV/A.
+Its energies, -1.045, -0.927, -0.835, -0.925, -1.004, -0.940, -1.259, -1.588,
+are of interpolated images and give *no barrier*.
+
+The files are in `runs/zr_cp_nme2_3_sio2`, which git ignores, so they are only
+on the machine that made them.  There, from the repository root:
+
+```powershell
+$env:PYTHONPATH = "$PWD"; python runs/zr_cp_nme2_3_sio2/omni_band.py 60
+```
+
+- The number is how many steps to take now.  The band is saved after each one
+  to `omni_amine_band.extxyz`; the same command goes on from there, and the
+  run may be stopped at any time.
+- It uses 12 threads (3 processes of 4), so nothing else heavy beside it.
+  The first evaluation took two minutes, loading included: 60 steps are
+  hours, not minutes.
+- It ends with `converged` when the climbing band is under 0.08 eV/A.
+
+Then:
+
+1. If an inner image stays the highest, start `eigenvector_following` from it
+   along the band, converge to 0.04 eV/A, and check one negative mode and both
+   descents.  The barrier is that energy + 1.045 eV.
+2. If the band only goes down, there is no barrier at this level; say so with
+   the band as the evidence.
+3. Fill in the table above.  If the two barriers are to be published, converge
+   the CpH saddle as well (`omni2.py cph`, which starts over from
+   `omni_cph1_ts.extxyz`; `omni2_cph1_ts.extxyz` is nearer).
+
+If the files are gone, the band needs only its two ends: the lowest reactant
+(O-H 1.01, H...N 1.76, Zr-O 3.38, Zr-N 2.14 A) and the amine on Zr (O-H 1.97,
+N-H 1.03, Zr-O 2.15, Zr-N 2.49 A), both relaxed with omni to 0.05 eV/A.
 
 ## C10: surfaces whose sites are known
 
