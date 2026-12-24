@@ -89,7 +89,6 @@ __all__ = [
     "participation",
     "perpendicular_widths",
     "region_above_height",
-    "region_of_elements",
     "region_within_radius",
     "zero_point_energy_eV",
 ]
@@ -655,12 +654,6 @@ def region_above_height(positions, offset_A, axis: int = 2) -> tuple:
         raise ValueError(f"offset {offset_A:g} A must not be negative")
     lo = float(x[:, axis].min())
     return tuple(int(i) for i in np.where(x[:, axis] >= lo + float(offset_A))[0])
-
-
-def region_of_elements(symbols, elements) -> tuple:
-    """Atoms of the named elements."""
-    want = {str(e) for e in elements}
-    return tuple(i for i, s in enumerate(symbols) if str(s) in want)
 
 
 def zero_point_energy_eV(modes) -> float:

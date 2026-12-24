@@ -15,9 +15,10 @@ avoided, and it can call two ligands of a turned molecule exchanged, which
 inverts the metal.
 
 **Images** (:func:`ligand_images`).  The molecule turns as a whole about its
-metal; in the frame that turns with it each ligand turns about the metal, all
+metal, or the middle of its metals when ligands bridge them; in the frame that turns with it each ligand turns about the metal, all
 of its donors together, so that a chelate or a ring keeps every bond to the
-metal.  Two directions on a sphere are joined by a family of rotations, one
+metal.  What changes inside a ligand turns too: a methyl about its bond, a
+whole branch about the link it hangs on.  Two directions on a sphere are joined by a family of rotations, one
 for each axis that lies as far from the one as from the other.  Several are
 tried for each ligand, and the set is taken in which no two ligands meet and
 the way is short, a ligand's way within the molecule more than the molecule's
@@ -41,7 +42,12 @@ from math import factorial
 
 import numpy as np
 
-from ..graphs.bonds import bonded_neighbors, connected_pieces, covalent_radius
+from ..graphs.bonds import (
+    bonded_neighbors,
+    bridge_bonds,
+    connected_pieces,
+    covalent_radius,
+)
 from ..graphs.contacts import contact_distance
 from ..graphs.elements import is_metal
 from ..graphs.relabeling import (
@@ -49,7 +55,13 @@ from ..graphs.relabeling import (
     metal_centers_and_fragments,
     unwrapped_piece,
 )
-from ..numerics import kabsch_rotation, minimum_image, rotation_about
+from ..numerics import (
+    kabsch_rotation,
+    minimum_image,
+    rotation_about,
+    rotation_onto,
+    unit_vector,
+)
 
 __all__ = ["ImageReport", "image_report", "ligand_images", "match_ligands"]
 
@@ -81,6 +93,9 @@ PASSING_TURNS = (0.0, 60.0, -60.0, 90.0)
 WIDE_SWING = 45.0
 OVERLAP_LEFT_A = 0.1
 
+#: distances between a piece and the others worked out in one go
+PAIRS_AT_ONCE = 500_000
+
 #: maps of one ligand onto another tried for the numbering
 MAPS_TRIED = 3
 
@@ -92,12 +107,8 @@ def _pairs(bonds) -> set:
     return {(min(int(i), int(j)), max(int(i), int(j))) for i, j in bonds}
 
 
-def _unit(v):
-    return v / np.linalg.norm(v)
-
-
 def _perpendicular(u):
-    return _unit(np.cross(u, np.eye(3)[int(np.argmin(np.abs(u)))]))
+    return unit_vector(np.cross(u, np.eye(3)[int(np.argmin(np.abs(u)))]))
 
 
 def _rotation(a, b) -> np.ndarray:
@@ -116,10 +127,14 @@ def _turns(axis, angle, times) -> np.ndarray:
 
 
 def _angle_about(axis, a, b) -> float:
-    """The turn about ``axis`` that takes ``a`` nearest ``b``."""
+    """The turn about ``axis`` that takes ``a`` nearest ``b``; none when
+    either lies on it."""
     a = a - np.outer(a @ axis, axis)
     b = b - np.outer(b @ axis, axis)
-    return float(np.arctan2((np.cross(a, b) @ axis).sum(), (a * b).sum()))
+    turned, kept = (np.cross(a, b) @ axis).sum(), (a * b).sum()
+    if np.hypot(turned, kept) < 1e-6 * max((a * a).sum(), (b * b).sum(), 1e-6):
+        return 0.0
+    return float(np.arctan2(turned, kept))
 
 
 def _axes(u, v) -> list:
@@ -129,14 +144,14 @@ def _axes(u, v) -> list:
         normal = np.cross(u, v)
         if np.linalg.norm(normal) < 1e-9:
             return [(np.array([0.0, 0.0, 1.0]), 0.0)]
-        return [(_unit(normal), float(np.arccos(cos)))]
+        return [(unit_vector(normal), float(np.arccos(cos)))]
     if cos < np.cos(np.deg2rad(165.0)):        # any side will do: try all
         first = _perpendicular(u) if np.linalg.norm(np.cross(u, v)) < 1e-6 \
-            else _unit(np.cross(u, v))
-        second = _unit(np.cross(first, u - v))
+            else unit_vector(np.cross(u, v))
+        second = unit_vector(np.cross(first, u - v))
         tilts = np.deg2rad(np.arange(0, 360, 30))
     else:
-        first, second = _unit(np.cross(u, v)), _unit(u + v)
+        first, second = unit_vector(np.cross(u, v)), unit_vector(u + v)
         tilts = np.deg2rad(AXIS_TILTS)
     out = []
     for tilt in tilts:
@@ -148,11 +163,65 @@ def _axes(u, v) -> list:
 @dataclass(frozen=True)
 class _Piece:
     """Atoms that move as one; ``metal`` -- the one holding it at both ends,
-    or ``None``; ``donors`` -- those of its atoms bound to that metal."""
+    or ``None``; ``donors`` -- those of its atoms bound to that metal;
+    ``core`` and ``joints`` -- what turns within it (:func:`_joints`);
+    ``bridged`` -- the metals of a ligand that holds more than one."""
 
     atoms: tuple
     metal: int | None
     donors: tuple
+    core: tuple = ()
+    joints: tuple = ()
+    bridged: tuple = ()
+
+
+def _joints(atoms, bonds, roots) -> tuple[tuple, tuple]:
+    """The parts of a piece that can turn about single links.
+
+    A link is a bond that cuts the piece in two, with all of ``roots`` (by
+    default an atom in the middle) on one side.  Returned are the rows in
+    ``atoms`` of the part with the roots, the first atoms beyond its links
+    included, and ``(before, joint, rows, outer joint)`` of every other part
+    that has more than one atom, from the inside out: the link ``before-joint``,
+    and the atoms carried when the part turns about ``joint``."""
+    row = {i: k for k, i in enumerate(atoms)}
+    near = bonded_neighbors(atoms, bonds)
+
+    def steps(start):
+        out, front = {i: 0 for i in start}, list(start)
+        while front:
+            front = [j for i in front for j in near[i]
+                     if j not in out and not out.update({j: out[i] + 1})]
+        return out
+
+    roots = set(roots) or {min(atoms, key=lambda i: (max(steps([i]).values()), i))}
+    first = min(roots)
+    links = {frozenset(b) for b in bridge_bonds(atoms, bonds)}
+    # a link between two roots does not turn: both sides are held
+    before = {first: None}
+    order = [first]
+    for i in order:
+        for j in sorted(near[i]):
+            if j not in before:
+                before[j] = i
+                order.append(j)
+    holds = set(roots)
+    for i in reversed(order):
+        if i in holds and before[i] is not None:
+            holds.add(before[i])
+    part, carried = {first: None}, {None: [first]}
+    for i in order[1:]:
+        up = before[i]
+        carried[part[up]].append(i)
+        if frozenset((up, i)) in links and i not in holds:
+            part[i] = i
+            carried[i] = []
+        else:
+            part[i] = part[up]
+    core = tuple(row[i] for i in carried.pop(None))
+    return core, tuple((row[before[k]], row[k], tuple(row[i] for i in rows),
+                        None if part[before[k]] is None else row[part[before[k]]])
+                       for k, rows in carried.items() if rows)
 
 
 def _split(symbols, shared, mobile) -> list[_Piece]:
@@ -165,10 +234,21 @@ def _split(symbols, shared, mobile) -> list[_Piece]:
             for m, d in ((i, j), (j, i)):
                 if m in centers and d in inside:
                     held.setdefault(m, []).append(d)
-        # a ligand that bridges two metals follows both: no one to turn about
+        # a ligand that bridges two metals goes with both, as they turn
         metal = next(iter(held)) if len(held) == 1 else None
-        out.append(_Piece(tuple(atoms), metal, tuple(sorted(held.get(metal, ())))))
+        donors = tuple(sorted(held.get(metal, ())))
+        roots = donors or sorted({d for some in held.values() for d in some})
+        out.append(_Piece(tuple(atoms), metal, donors, *_joints(
+            atoms, [b for b in shared if inside.issuperset(b)], roots),
+            bridged=tuple(sorted(held)) if len(held) > 1 else ()))
     return out
+
+
+def _molecules(metals, pieces, shared) -> list[tuple]:
+    """The metals of each molecule: those joined by a bond or a ligand."""
+    links = [b for b in shared if set(b) <= set(metals)]
+    links += [(p.bridged[0], m) for p in pieces for m in p.bridged[1:]]
+    return [tuple(sorted(m)) for m in connected_pieces(metals, links)]
 
 
 class _Image:
@@ -184,6 +264,10 @@ class _Image:
 
     def __call__(self, d):
         return minimum_image(d, self.cell, self.pbc) if self.pbc.any() else d
+
+
+def _length(v) -> np.ndarray:
+    return np.sqrt(np.einsum("...i,...i->...", v, v))
 
 
 class _Contacts:
@@ -205,26 +289,25 @@ class _Contacts:
         """The summed squared shortfall at its worst moment, for each of
         ``ways``, ``(ways, times, atoms, 3)``, against ``y``, ``(times, atoms,
         3)``."""
-        out = []
-        for x in ways:                      # one at a time: a slab has many atoms
-            # atoms out of reach of the whole piece at every time are left out
-            center = x.mean(axis=1, keepdims=True)
-            size = np.linalg.norm(x - center, axis=-1).max()
-            seen = self.image(y - center)
-            reach = size + floor.max(axis=0, initial=0.0)
-            near = np.linalg.norm(seen, axis=-1).min(axis=0) < reach
-            if not near.any():
-                out.append(0.0)
-                continue
+        out = np.zeros(len(ways))
+        # atoms out of reach of the whole piece at every time are left out
+        center = ways.mean(axis=2, keepdims=True)
+        around = ways - center
+        size = _length(around).max(axis=(1, 2))
+        seen = self.image(y[None] - center)
+        reach = size[:, None] + floor.max(axis=0, initial=0.0)
+        near = _length(seen).min(axis=1) < reach
+        some, atoms = np.flatnonzero(near.any(axis=1)), np.flatnonzero(near.any(axis=0))
+        # a few at a time: a slab has many atoms
+        many = max(1, PAIRS_AT_ONCE // max(1, ways.shape[1] * ways.shape[2] * len(atoms)))
+        for few in (some[k:k + many] for k in range(0, len(some), many)):
             # no other image of an atom can touch a piece small in the cell
-            d = (seen[:, None, near] - (x - center)[:, :, None]
-                 if reach[near].max() < self.image.half
-                 else self.image(y[:, None, near] - x[:, :, None]))
-            d = np.linalg.norm(d, axis=-1)
-            out.append((np.maximum(0.0, 1.0 - d / floor[:, near]) ** 2)
-                       .sum(axis=(1, 2)).max())
-        return np.array(out)
-
+            d = (seen[few][:, :, None, atoms] - around[few][:, :, :, None]
+                 if reach[few][:, atoms].max() < self.image.half
+                 else self.image(y[None, :, None, atoms] - ways[few][:, :, :, None]))
+            out[few] = (np.maximum(0.0, 1.0 - _length(d) / floor[:, atoms]) ** 2).sum(
+                axis=(2, 3)).max(axis=1)
+        return out
 
     def crushed(self, ways, floor) -> np.ndarray:
         """The same among the atoms of one piece: a methyl whose hydrogens
@@ -232,6 +315,29 @@ class _Contacts:
         i, j = np.triu_indices(ways.shape[2], 1)
         d = np.linalg.norm(ways[:, :, j] - ways[:, :, i], axis=-1)
         return (np.maximum(0.0, 1.0 - d / floor[i, j]) ** 2).sum(axis=2).max(axis=1)
+
+
+def _reshaped(piece, va, vb, times) -> np.ndarray:
+    """The piece's change of shape from ``va`` to ``vb``, ``(times, atoms, 3)``:
+    each part beyond a link turns about it, carrying the parts beyond its own
+    links, and only what no turn explains moves in straight lines."""
+    x = va[None] + times[:, None, None] * (vb - va)[None]
+    frames = {None: (np.eye(3), np.repeat(np.eye(3)[None], len(times), axis=0))}
+    for before, joint, rows, outer in piece.joints:
+        rows = list(rows)
+        around = [before, *rows]
+        a, b = va[around] - va[joint], vb[around] - vb[joint]
+        r, spread = kabsch_rotation(a, b)
+        end, way = frames[outer]
+        if spread[1] < 1e-3 * spread[0]:             # on a line: no turn about it
+            r = rotation_onto(end @ a[0], b[0]) @ end
+        # its own turn, about an axis that goes with the part it hangs on
+        way = way @ _turns(*_axis_angle(end.T @ r), times)
+        frames[joint] = (r, way)
+        left = (vb[rows] - vb[joint]) @ r - (va[rows] - va[joint])
+        at = va[rows] - va[joint] + times[:, None, None] * left[None]
+        x[:, rows] = x[:, [joint]] + np.einsum("tij,tkj->tki", way, at)
+    return x
 
 
 def _ways(piece, a, b, frame, center, times, passing) -> tuple[np.ndarray, np.ndarray]:
@@ -249,16 +355,21 @@ def _ways(piece, a, b, frame, center, times, passing) -> tuple[np.ndarray, np.nd
         ua, ub = va[rows].mean(axis=0), vb[rows].mean(axis=0)
         if min(np.linalg.norm(ua), np.linalg.norm(ub)) < 0.3:   # donors all round
             axis, angle = _axis_angle(_rotation(va, vb))
-            plans = [(axis, angle, _unit(va[rows[0]]))]
+            plans = [(axis, angle, unit_vector(va[rows[0]]))]
         else:
-            plans = [(*w, _unit(ua)) for w in _axes(_unit(ua), _unit(ub))]
+            plans = [(*w, unit_vector(ua)) for w in _axes(unit_vector(ua), unit_vector(ub))]
+        # by the part at the metal, when it lies off the axis
+        fit = list(piece.core)
+        for some in (va, vb):
+            axis = some[rows].mean(axis=0)
+            axis = axis / max(np.linalg.norm(axis), 1e-9)
+            if np.linalg.norm(np.cross(some[fit], axis), axis=1).max() < 0.3:
+                fit = list(range(len(atoms)))
         out, within = [], []
         for axis, angle, own in plans:
             end = rotation_about(axis, angle)
-            twist = _angle_about(own, va, vb @ end)
-            whole = end @ rotation_about(own, twist)
-            left = vb @ whole - va                       # its change of shape
-            shape = va[None] + times[:, None, None] * left[None]
+            twist = _angle_about(own, va[fit], (vb @ end)[fit])
+            shape = _reshaped(piece, va, vb @ end @ rotation_about(own, twist), times)
             wide = passing and len(atoms) > 1 and abs(angle) > np.deg2rad(WIDE_SWING)
             swing = _turns(axis, angle, times)
             for aside in np.deg2rad(PASSING_TURNS if wide else (0.0,)):
@@ -271,13 +382,12 @@ def _ways(piece, a, b, frame, center, times, passing) -> tuple[np.ndarray, np.nd
     ca, cb = a[atoms].mean(axis=0), b[atoms].mean(axis=0)
     va, vb = a[atoms] - ca, b[atoms] - cb
     axis, angle = _axis_angle(_rotation(va, vb)) if len(atoms) > 1 else (np.eye(3)[2], 0.0)
-    left = vb @ rotation_about(axis, angle) - va
-    shape = va[None] + times[:, None, None] * left[None]
+    shape = _reshaped(piece, va, vb @ rotation_about(axis, angle), times)
     turned = np.einsum("tij,tkj->tki", _turns(axis, angle, times), shape)
     line = ca + times[:, None] * (cb - ca)
     out = [turned + line[:, None]]
     if np.linalg.norm(cb - ca) > 1.0:
-        along = _unit(cb - ca)
+        along = unit_vector(cb - ca)
         first = _perpendicular(along)
         second = np.cross(along, first)
         for bow, side in product(BOWS_A, np.deg2rad(np.arange(0, 360, 60))):
@@ -317,18 +427,23 @@ def _plan(symbols, a, b, shared, mobile, image, times) -> tuple[float, np.ndarra
     """``(price, positions at times)`` of the least-priced motion."""
     pieces = _split(symbols, shared, mobile)
     metals = [i for i in mobile if is_metal(symbols[i])]
+    molecules = _molecules(metals, pieces, shared)
+    home = {m: k for k, some in enumerate(molecules) for m in some}
     contacts = _Contacts(symbols, a, b, image)
     held = [i for i in range(len(symbols)) if i not in set(mobile)]
     straight = a[None] + times[:, None, None] * (b - a)[None]
-    choices = []                   # per metal: the turns its molecule may make
-    for m in metals:
-        mine = [p for p in pieces if p.metal == m]
-        atoms = [i for p in mine for i in p.atoms]
-        donors = [i for p in mine for i in p.donors]
+    # a molecule turns about its metal, or the middle of its metals
+    middle = [(a[list(some)].mean(axis=0), b[list(some)].mean(axis=0)) for some in molecules]
+    choices = []                   # per molecule: the turns it may make
+    for some, (ca, cb) in zip(molecules, middle):
+        mine = [p for p in pieces if p.metal in some or set(p.bridged) & set(some)]
+        own = list(some) if len(some) > 1 else []
+        atoms = own + [i for p in mine for i in p.atoms]
+        donors = own + [i for p in mine for i in p.donors]
         turns = [np.eye(3)]
         for some in (atoms, donors):
             if len(some) > 1:
-                r = _rotation(a[some] - a[m], b[some] - b[m])
+                r = _rotation(a[some] - ca, b[some] - cb)
                 if all(np.abs(r - s).max() > 0.05 for s in turns):
                     turns.append(r)
         choices.append(turns)
@@ -350,18 +465,37 @@ def _plan(symbols, a, b, shared, mobile, image, times) -> tuple[float, np.ndarra
         return contacts.floor(p.atoms, still if q is None else q.atoms)
 
     def priced(frames, passing):
-        frame = {m: _turns(*_axis_angle(r), times) for m, r in zip(metals, frames)}
-        ways, within = zip(*(
-            _ways(p, a, b, frame.get(p.metal), None if p.metal is None
-                  else straight[:, p.metal], times, passing) for p in pieces)) \
-            if pieces else ((), ())
+        frame = [_turns(*_axis_angle(r), times) for r in frames]
+        x = straight.copy()
+
+        def carried(k, piece):
+            """What goes with molecule ``k`` as it turns, and as seen from it."""
+            rows, (ca, cb), f = list(piece.atoms), middle[k], frame[k]
+            seen = _reshaped(piece, a[rows] - ca, (b[rows] - cb) @ f[-1], times)
+            line = ca + times[:, None] * (cb - ca)
+            return np.einsum("tij,tkj->tki", f, seen) + line[:, None], seen
+
+        for k, some in enumerate(molecules):
+            if len(some) > 1:
+                x[:, list(some)] = carried(k, _Piece(some, None, ()))[0]
+
+        def ways_of(p):
+            if p.bridged:
+                way, seen = carried(home[p.bridged[0]], p)
+                return way[None], np.array(
+                    [np.linalg.norm(np.diff(seen, axis=0), axis=-1).sum()])
+            if p.metal is None:
+                return _ways(p, a, b, None, None, times, passing)
+            return _ways(p, a, b, frame[home[p.metal]], x[:, p.metal], times, passing)
+
+        ways, within = zip(*map(ways_of, pieces)) if pieces else ((), ())
         far = [(np.linalg.norm(np.diff(w, axis=1), axis=-1).sum(axis=(1, 2))
                 + STRAIN_PRICE * v) / len(mobile) for w, v in zip(ways, within)]
         alone = []
         for p, w in zip(pieces, ways):
             bump = contacts.crushed(w, floor_of(p, p))
             if still:
-                bump = bump + contacts.overlap(w, straight[:, still], floor_of(p, None))
+                bump = bump + contacts.overlap(w, x[:, still], floor_of(p, None))
             alone.append(OVERLAP_PRICE_A * bump)
         alone = [f + v for f, v in zip(far, alone)]
 
@@ -371,7 +505,6 @@ def _plan(symbols, a, b, shared, mobile, image, times) -> tuple[float, np.ndarra
                 ways[p], ways[q][v], floor_of(pieces[p], pieces[q]))
 
         price, pick = _chosen(alone, against, far)
-        x = straight.copy()
         for p, w, k in zip(pieces, ways, pick):
             x[:, list(p.atoms)] = w[k]
         return price, x, price - sum(f[k] for f, k in zip(far, pick))
@@ -475,14 +608,14 @@ def match_ligands(positions, final, symbols, bonds: Iterable,
             va = a[pa] - a[pa].mean(axis=0)
             vb = b[pb] - b[pb].mean(axis=0)
             swings = [np.eye(3)]
-            own = _unit(va[0]) if np.linalg.norm(va[0]) > 1e-6 else np.eye(3)[2]
+            own = unit_vector(va[0]) if np.linalg.norm(va[0]) > 1e-6 else np.eye(3)[2]
         else:
             va, vb = a[list(p.atoms)] - a[p.metal], b[list(q.atoms)] - b[p.metal]
             ua = (a[list(p.donors)] - a[p.metal]).mean(axis=0) @ turn.T
             ub = (b[list(q.donors)] - b[p.metal]).mean(axis=0)
-            own = _unit(ub) if np.linalg.norm(ub) > 0.3 else np.eye(3)[2]
+            own = unit_vector(ub) if np.linalg.norm(ub) > 0.3 else np.eye(3)[2]
             swings = [np.eye(3)] if min(map(np.linalg.norm, (ua, ub))) < 0.3 else [
-                rotation_about(*_axes(_unit(ua), _unit(ub))[0])]
+                rotation_about(*_axes(unit_vector(ua), unit_vector(ub))[0])]
         found: dict = {}
         at_b = dict(zip(q.atoms, vb))
         for swing, twist in product(swings, np.deg2rad(np.arange(-150, 181, 30))):
@@ -600,15 +733,18 @@ def _numbered_price(order, a, b, symbols, first, last, mobile, image, times) -> 
 class ImageReport:
     """What images do to the atoms, between images as well as at them.
 
+    ``finite`` -- no coordinate is NaN or infinite; the rest is ``nan`` when
+    one is.  ``closest`` -- the nearest any two atoms come, bonded or not, over
+    the sum of their covalent radii, and ``closest_pair``.
+
     ``through_metal`` -- the nearest an atom comes to a metal, over the sum
     of their covalent radii or their distance at an end, if less (1: no nearer
     than a bond), and ``through_pair``;
     ``contact`` -- the nearest any two atoms not bonded come, over the
     distance they should keep, and ``contact_pair``; ``stretch`` and
     ``squeeze`` -- the longest and shortest a kept bond gets, over the
-    lengths it has at the ends, and ``stretch_bond``; ``length`` -- the root
-    mean square path of the mobile atoms, A.  All ``nan`` when a coordinate
-    is not finite."""
+    lengths it has at the ends, and ``stretch_bond``, ``squeeze_bond``;
+    ``length`` -- the root mean square path of the mobile atoms, A."""
 
     through_metal: float
     through_pair: tuple
@@ -617,12 +753,16 @@ class ImageReport:
     stretch: float
     stretch_bond: tuple
     squeeze: float
+    squeeze_bond: tuple
     length: float
+    closest: float
+    closest_pair: tuple
+    finite: bool = True
 
     def sound(self) -> bool:
         """No atom inside a metal, no two atoms through each other, no bond
         torn or crushed."""
-        return (self.through_metal > 0.85 and self.contact > 0.6
+        return (self.finite and self.through_metal > 0.85 and self.contact > 0.6
                 and self.stretch < 1.25 and self.squeeze > 0.75)
 
 
@@ -635,14 +775,15 @@ def image_report(images, symbols, bonds: Iterable, bonds_final: Iterable | None 
     x = np.asarray(images, float)
     if not np.isfinite(x).all():
         nan = float("nan")
-        return ImageReport(nan, (), nan, (), nan, (), nan, nan)
+        return ImageReport(nan, (), nan, (), nan, (), nan, (), nan, nan, (), False)
     _, _, mobile, image = _setting(x[0], x[-1], symbols, held, cell, pbc)
     first = _pairs(bonds)
     last = first if bonds_final is None else _pairs(bonds_final)
     shared, either = first & last, first | last
     moving = set(mobile)
     i, j = np.triu_indices(len(symbols), 1)
-    some = np.array([p in moving or q in moving for p, q in zip(i.tolist(), j.tolist())])
+    some = np.array([p in moving or q in moving for p, q in zip(i.tolist(), j.tolist())],
+                    bool)
     i, j = i[some], j[some]
     d = image(x[:, j] - x[:, i])
     step = image(d[1:] - d[:-1])
@@ -667,11 +808,12 @@ def image_report(images, symbols, bonds: Iterable, bonds_final: Iterable | None 
 
     bond = np.minimum(radius[i] + radius[j], np.minimum(r[0], r[-1]))
     through = least(nearest / bond, metal)
+    closest = least(nearest / (radius[i] + radius[j]), np.ones(len(pairs), bool))
     contact = least(nearest / floor, loose)
     longest = least(-r.max(axis=0) / np.maximum(r[0], r[-1]), kept)
     shortest = least(nearest / np.minimum(r[0], r[-1]), kept)
     path = np.linalg.norm(image(np.diff(x[:, mobile], axis=0)), axis=-1).sum(axis=0)
     return ImageReport(through[0], through[1], contact[0], contact[1],
                        -longest[0] if longest[1] else 1.0, longest[1],
-                       shortest[0] if shortest[1] else 1.0,
-                       float(np.sqrt((path**2).mean())))
+                       shortest[0] if shortest[1] else 1.0, shortest[1],
+                       float(np.sqrt((path**2).mean())) if len(path) else 0.0, *closest)

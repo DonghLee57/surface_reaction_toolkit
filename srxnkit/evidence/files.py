@@ -12,7 +12,7 @@ import re
 import shutil
 from pathlib import Path
 
-__all__ = ["file_stem", "write_json_preserving"]
+__all__ = ["file_stem", "write_json", "write_json_preserving"]
 
 
 def _history_path(path: Path) -> Path:
@@ -37,15 +37,21 @@ def file_stem(name: str) -> str:
 
 def write_json_preserving(path, value, *, indent=2, default=str) -> Path:
     """Atomically write JSON, preserving a different previous revision."""
+    return write_json(path, value, preserve=True, indent=indent, default=default)
+
+
+def write_json(path, value, *, preserve: bool, indent=2, default=str) -> Path:
+    """Atomically write JSON.  A different record already there is kept under
+    ``.history/`` with ``preserve``, and replaced without."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     text = json.dumps(value, indent=indent, default=default)
     if path.exists():
         old = path.read_text(encoding="utf-8")
-        if old != text:
-            shutil.copy2(path, _history_path(path))
-        else:
+        if old == text:
             return path
+        if preserve:
+            shutil.copy2(path, _history_path(path))
     temporary = path.with_name(f".{path.name}.tmp")
     temporary.write_text(text, encoding="utf-8")
     temporary.replace(path)

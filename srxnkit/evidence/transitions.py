@@ -185,16 +185,18 @@ START_STRETCH_FRACTION = 1.5
 START_SHRINK_FRACTION = 0.75
 
 
-def band_start_sound(geometry: dict, start: str, label: str = "band") -> Verdict:
+def band_start_sound(report, start: str, label: str = "band") -> Verdict:
     """The band's first images keep atoms apart and shared bonds whole.
 
-    ``geometry`` holds the images' closest contact (a fraction of the two
-    covalent radii) and largest stretch of a shared bond (a multiple of its
-    longer endpoint length) and shortening (``smallest_shrink``, of its
-    shorter one), with the pair and bonds they belong to and whether
-    any coordinate is NaN; ``start`` names how the images were made.
+    ``report`` measures the images
+    (:class:`~srxnkit.paths.ligand_motion.ImageReport`): the closest two atoms
+    come (``closest``, of their covalent radii), the most a shared bond is
+    stretched (``stretch``, of its longer endpoint length) and shortened
+    (``squeeze``, of its shorter one), the pair and bonds these belong to, and
+    whether every coordinate is ``finite``.  ``start`` names how the images
+    were made.
     """
-    if geometry["nan"]:
+    if not report.finite:
         return Verdict(
             "transition.band_start", Severity.FAIL,
             "the band's first images are finite, keep atoms apart and bonds whole",
@@ -204,22 +206,21 @@ def band_start_sound(geometry: dict, start: str, label: str = "band") -> Verdict
             "turn, a flip, or equivalent ligands exchanged). Relabel the final "
             "state or start from images that take the ligands around the metal "
             "(interpolation='fragments').")
-    contact, stretch = geometry["closest_contact"], geometry["largest_stretch"]
-    overlap = contact is not None and contact < START_CONTACT_FRACTION
-    torn = stretch is not None and stretch > START_STRETCH_FRACTION
-    shrink = geometry.get("smallest_shrink")
-    crushed = shrink is not None and shrink < START_SHRINK_FRACTION
+    contact, stretch, squeeze = report.closest, report.stretch, report.squeeze
+    overlap = contact < START_CONTACT_FRACTION
+    torn = stretch > START_STRETCH_FRACTION
+    crushed = squeeze < START_SHRINK_FRACTION
     severity = Severity.FAIL if overlap else Severity.WARN if torn or crushed else Severity.PASS
     detail = (f"{label}: {start} start, closest contact "
-              f"{'-' if contact is None else f'{contact:.2f}'} of the covalent radii "
-              f"{geometry['contact_pair']}, shared bonds stretched up to "
-              f"{stretch:.2f}x {geometry['stretched_bond'] or ''}")
+              f"{contact:.2f} of the covalent radii "
+              f"{report.closest_pair}, shared bonds stretched up to "
+              f"{stretch:.2f}x {report.stretch_bond or ''}")
     if crushed:
-        detail += f", shortened to {shrink:.2f}x {geometry['shrunk_bond']}"
+        detail += f", shortened to {squeeze:.2f}x {report.squeeze_bond}"
     return Verdict(
         "transition.band_start", severity,
         "the band's first images are finite, keep atoms apart and bonds whole",
-        float(contact) if contact is not None else None,
+        float(contact) if report.closest_pair else None,
         f"contact >= {START_CONTACT_FRACTION:g}, stretch <= {START_STRETCH_FRACTION:g}, "
         f"shortening >= {START_SHRINK_FRACTION:g}",
         detail,

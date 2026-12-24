@@ -19,7 +19,9 @@ Comput. Sci. 1, 479 (2021)).  What is done here, and why:
   enumerated and carries the number it stands for, so degeneracies stay exact.
 * **A pi system on a metal is one bond.**  The five metal-carbon bonds of a
   cyclopentadienyl count as one when they break together, so that it can
-  leave; one of them breaking alone is a step as well (the ring slips).
+  leave; one of them breaking alone is a step as well.  A slip between two
+  ways of holding the metal (eta-5 to eta-1, :func:`~.states.slipped_donors`)
+  is one change too, however many bonds it takes.
 * **One step at a time.**  The changed bonds must hang together, through the
   atoms they share or through the pi system between them.  Two unrelated
   changes are two steps, and are found as such one after the other.
@@ -43,6 +45,7 @@ from math import inf
 
 from ..graphs.bonds import bonded_neighbors, haptic_donors
 from ..graphs.elements import STANDARD_VALENCE
+from .states import doses_taken, gas_species, slipped_donors
 
 __all__ = [
     "LONE_PAIRS",
@@ -81,35 +84,52 @@ class BondEdit:
 
 def _shortfall(i, symbols, neighbors, valence) -> tuple[int, int]:
     """``(must, may)``: electrons atom ``i`` must pair with a neighbor's, and
-    further ones it can.  On a metal they are the metal's to pair."""
+    further ones it can.  On a metal they are the metal's to pair, and its bond
+    there may be a dative one, which takes none of them (an alkene held by one
+    end)."""
     s = symbols[i]
     if s not in valence:
         return 0, 0
     nb = neighbors[i]
     short = max(0, valence[s] - len(nb))
     if any(symbols[j] not in valence for j in nb):
-        return 0, short
+        return 0, max(0, valence[s] - sum(symbols[j] in valence for j in nb))
     if s == "C" and len(nb) == 1 and symbols[next(iter(nb))] in ("N", "O"):
         short -= 2                # the lone pair of CO and of an isocyanide
     return short, 0
 
 
-def _pi_region(seeds, symbols, neighbors, valence) -> set:
+class _Shortfalls(dict):
+    """:func:`_shortfall` of each atom of one graph, worked out when asked for.
+    ``known`` -- those of a graph that differs only at the atoms ``changed``."""
+
+    def __init__(self, symbols, neighbors, valence, known=None, changed=()):
+        super().__init__()
+        self.of = symbols, neighbors, valence
+        self.known, self.changed = known, changed
+
+    def __missing__(self, i):
+        self[i] = (_shortfall(i, *self.of) if self.known is None or i in self.changed
+                   else self.known[i])
+        return self[i]
+
+
+def _pi_region(seeds, neighbors, short) -> set:
     """The atoms short of electrons reached from ``seeds`` through each other."""
     out, stack = set(), list(seeds)
     while stack:
         i = stack.pop()
-        if i in out or not any(_shortfall(i, symbols, neighbors, valence)):
+        if i in out or short[i] == (0, 0):
             continue
         out.add(i)
         stack.extend(neighbors[i])
     return out
 
 
-def _unpaired(region, symbols, neighbors, valence) -> int:
+def _unpaired(region, neighbors, short) -> int:
     must, room = {}, {}
     for i in region:
-        a, b = _shortfall(i, symbols, neighbors, valence)
+        a, b = short[i]
         if a or b:
             must[i], room[i] = a, a + b
     total = sum(must.values())
@@ -136,7 +156,7 @@ def unpaired_electrons(symbols: Mapping, bonds: Iterable,
     """The fewest unpaired electrons the connectivity allows: 0 for a closed
     shell, 1 for a methyl radical.  An atom bonded to a metal has none."""
     neighbors = bonded_neighbors(symbols, bonds)
-    return _unpaired(set(symbols), symbols, neighbors, valence)
+    return _unpaired(set(symbols), neighbors, _Shortfalls(symbols, neighbors, valence))
 
 
 # ---------------------------------------------------------------------------
@@ -227,6 +247,7 @@ def enumerate_bond_edits(symbols: Mapping, bonds: Iterable, *,
     active = set(symbols) if active is None else set(active)
     max_bonds = dict(max_bonds or {})
     before = bonded_neighbors(symbols, bonds)
+    short = _Shortfalls(symbols, before, valence)
     classes = _interchangeable(symbols, before, active, set(held))
     metal = {i for i in active if symbols[i] not in valence}
 
@@ -304,7 +325,7 @@ def enumerate_bond_edits(symbols: Mapping, bonds: Iterable, *,
                                 and room(j, after[j], i in metal))
                         after[i], after[j] = after[i] | {j}, after[j] | {i}
                     if not fits or not _one_closed_step(
-                            broken, formed, symbols, before, after, valence, metal,
+                            broken, formed, before, after, short, metal,
                             extra_unpaired, min_ring):
                         continue
                     images = _images(broken, formed, classes)
@@ -312,27 +333,50 @@ def enumerate_bond_edits(symbols: Mapping, bonds: Iterable, *,
                     if first not in seen:
                         seen.add(first)
                         yield BondEdit(*first, multiplicity=len(images))
+    for broken, formed in _slips(symbols, before, metal, active, breakable,
+                                 lambda i, j: room(i, before[i], j in metal) and near(i, j)):
+        images = _images(broken, formed, classes)
+        first = min(images)
+        if first not in seen:
+            seen.add(first)
+            yield BondEdit(*first, multiplicity=len(images))
 
 
-def _one_closed_step(broken, formed, symbols, before, after, valence, metal,
+def _slips(symbols, neighbors, metal, active, breakable, joinable) -> Iterator[tuple]:
+    """``(broken, formed)`` of every slip of a pi system on a metal."""
+    for m in sorted(metal):
+        for held in sorted({haptic_donors(m, i, symbols, neighbors)
+                            for i in neighbors[m] if symbols[i] == "C"}, key=sorted):
+            for group in slipped_donors(m, min(held), symbols, neighbors):
+                broken = tuple(sorted(_pair(m, i) for i in held - group))
+                formed = tuple(sorted(_pair(m, i) for i in group - held))
+                if (all(i in active for i in group ^ held)
+                        and (breakable is None or all(breakable(*b) for b in broken))
+                        and all(joinable(i, m) for i in group - held)):
+                    yield broken, formed
+
+
+def _one_closed_step(broken, formed, before, after, short, metal,
                      extra_unpaired, min_ring) -> bool:
     """The step leaves the electrons paired, hangs together, and closes no
-    ring too small."""
+    ring too small.  ``short`` -- the :class:`_Shortfalls` of ``before``."""
     touched = {i for b in broken + formed for i in b}
+    symbols, _, valence = short.of
+    short_after = _Shortfalls(symbols, after, valence, short, touched)
     region, size = set(touched), -1
     while len(region) != size:         # closed under both pi systems
         size = len(region)
         region |= _pi_region({k for i in region for k in before[i] | {i}},
-                             symbols, before, valence)
+                             before, short)
         region |= _pi_region({k for i in region for k in after[i] | {i}},
-                             symbols, after, valence)
-    if (_unpaired(region, symbols, after, valence)
-            - _unpaired(region, symbols, before, valence)) > extra_unpaired:
+                             after, short_after)
+    if (_unpaired(region, after, short_after)
+            - _unpaired(region, before, short)) > extra_unpaired:
         return False
     if len(broken) + len(formed) > 1:
-        links = [(i, j) for nb in (before, after) for i in region for j in nb[i]
-                 if j in region and any(_shortfall(i, symbols, nb, valence))
-                 and any(_shortfall(j, symbols, nb, valence))]
+        links = [(i, j) for nb, less in ((before, short), (after, short_after))
+                 for i in region if less[i] != (0, 0) for j in nb[i]
+                 if j in region and less[j] != (0, 0)]
         if not _connected(broken + formed, links):
             return False
     return all(i in metal or j in metal
@@ -351,8 +395,12 @@ class BondChange:
     state and at least one bond forms between it and the surface, so that a
     precursor can exchange a ligand on arrival, without an adduct first.
     ``reach`` -- steps through bonds, contacts and proximity pairs within
-    which atoms of the state may bond, and within which the surface atoms one
-    molecule bonds to must lie.  ``framework_bonds`` -- bonds inside the
+    which atoms of the state may bond (counted between the two atoms, so a
+    ligand and the proton it takes are two farther apart than the metal and
+    the oxygen that carry them), and within which the surface atoms one
+    molecule bonds to must lie.  ``bimolecular`` -- atoms that no path of
+    bonds and contacts joins may bond as well: the molecules of a gas, which
+    meet.  ``framework_bonds`` -- bonds inside the
     surface framework that may break all the same (a strained siloxane
     bridge).  The other fields are those of :func:`enumerate_bond_edits`.
     """
@@ -361,6 +409,7 @@ class BondChange:
     breaks: int = 2
     forms: int = 2
     reach: int = 4
+    bimolecular: bool = False
     max_doses: int = 1
     framework_bonds: frozenset = frozenset()
     valence: Mapping = field(default_factory=lambda: STANDARD_VALENCE, hash=False)
@@ -372,17 +421,16 @@ class BondChange:
 
     def moves(self, state, ctx):
         yield from self._moves(state, ctx, {}, (), None)
-        taken = dict(state.gas)
         for molecule in self.molecules:
-            if -taken.get(molecule.formula, 0) >= self.max_doses:
+            if doses_taken(state, molecule) >= self.max_doses:
                 continue
             ids = {k: state.next_id + n for n, k in enumerate(sorted(molecule.symbols))}
             yield from self._moves(
                 state, ctx, {ids[k]: s for k, s in molecule.symbols.items()},
                 tuple(_pair(ids[i], ids[j]) for i, j in molecule.bonds),
-                molecule.formula)
+                gas_species(molecule.symbols, molecule.bonds))
 
-    def _moves(self, state, ctx, added, added_bonds, formula):
+    def _moves(self, state, ctx, added, added_bonds, taken):
         symbols = {**state.symbols, **added}
         opened = {_pair(i, j) for i, j in self.framework_bonds}
         steps: dict = {}
@@ -392,8 +440,12 @@ class BondChange:
                 steps[i] = ctx.distances(state, i, self.reach)
             return j in steps[i]
 
+        piece = ({i: n for n, atoms in enumerate(state.components()) for i in atoms}
+                 if self.bimolecular else {})
+
         def formable(i, j):
-            return i in added or j in added or within(i, j)
+            return (i in added or j in added or within(i, j)
+                    or piece.get(i) != piece.get(j))
 
         def breakable(i, j):
             return (i in added or j in added or ctx.may_break(i, j)
@@ -420,8 +472,8 @@ class BondChange:
                 add_atoms=added, break_=edit.broken,
                 form=[b for b in added_bonds if b not in edit.broken] + [*edit.formed],
                 untouch=[c for c in state.contacts if set(c) & edit.atoms],
-                gas={formula: -1} if added else None)
-            label = _label(edit, symbols) + (f" [{formula}(g)]" if added else "")
+                gas={taken: -1} if added else None)
+            label = _label(edit, symbols) + (f" [{taken.formula}(g)]" if added else "")
             for _ in range(edit.multiplicity):       # each is a path of its own
                 yield label, new
 

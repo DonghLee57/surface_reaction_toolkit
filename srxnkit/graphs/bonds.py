@@ -38,6 +38,7 @@ __all__ = [
     "bond_graph_mapping",
     "bond_pairs",
     "bonded_neighbors",
+    "bridge_bonds",
     "connected_pieces",
     "covalent_distance",
     "covalent_radius",
@@ -171,6 +172,36 @@ def connected_pieces(members, bonds) -> list:
             piece = reached_atoms(start, neighbors)
             seen |= piece
             out.append(sorted(piece))
+    return out
+
+
+def bridge_bonds(members, bonds) -> set:
+    """The bonds among ``members`` whose removal disconnects them (Tarjan)."""
+    neighbors = bonded_neighbors(members, bonds)
+    order, low, out, clock = {}, {}, set(), 0
+    for root, near in neighbors.items():
+        if root in order:
+            continue
+        order[root] = low[root] = clock
+        clock += 1
+        stack = [(root, -1, iter(near))]
+        while stack:
+            node, parent, it = stack[-1]
+            child = next(it, None)
+            if child is None:
+                stack.pop()
+                if parent >= 0:
+                    low[parent] = min(low[parent], low[node])
+                    if low[node] > order[parent]:
+                        out.add(tuple(sorted((parent, node))))
+            elif child == parent:
+                continue
+            elif child in order:
+                low[node] = min(low[node], order[child])
+            else:
+                order[child] = low[child] = clock
+                clock += 1
+                stack.append((child, node, iter(neighbors[child])))
     return out
 
 

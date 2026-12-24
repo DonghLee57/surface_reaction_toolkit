@@ -165,6 +165,7 @@ def test_artn_leaves_the_minimum_along_a_push(endpoints):
     assert out["verification"]["order"] == 1
 
 
+@pytest.mark.slow
 def test_a_bond_change_push_reaches_the_saddle_of_its_step():
     """The push from the bonds the hop makes and breaks finds *that* hop.
 

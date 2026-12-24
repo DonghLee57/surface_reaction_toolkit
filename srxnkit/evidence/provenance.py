@@ -21,11 +21,17 @@ import hashlib
 import platform
 import subprocess
 import sys
+import time
 from datetime import datetime, timezone
+from functools import lru_cache
 from pathlib import Path
 
 __all__ = ["calculator_record", "check_unread", "environment", "git_describe",
            "package_versions", "record", "runtime_metadata", "sha256"]
+
+
+#: how long what git said about a folder is taken to hold, s
+GIT_KEPT_S = 60.0
 
 
 def sha256(path) -> str | None:
@@ -40,13 +46,21 @@ def sha256(path) -> str | None:
 
 
 def git_describe(cwd=None) -> dict:
-    """Commit and dirty flag, or a clear statement that there is no repo."""
+    """Commit and dirty flag, or a clear statement that there is no repo.
+    Asked of git at most once in :data:`GIT_KEPT_S` for one folder: a network
+    records hundreds of structures, and git takes longer than some of them."""
+    folder = str(Path(cwd or ".").resolve())
+    return dict(_git_state(folder, int(time.monotonic() // GIT_KEPT_S)))
+
+
+@lru_cache(maxsize=16)
+def _git_state(cwd: str, _period: int) -> dict:
     try:
         h = subprocess.run(["git", "rev-parse", "HEAD"], cwd=cwd,
                            capture_output=True, text=True, timeout=20, check=False)
         if h.returncode != 0:
             return dict(commit=None, dirty=None, note="not a git repository")
-        d = subprocess.run(["git", "status", "--porcelain"], cwd=cwd,
+        d = subprocess.run(["git", "--no-optional-locks", "status", "--porcelain"], cwd=cwd,
                            capture_output=True, text=True, timeout=20, check=False)
         return dict(commit=h.stdout.strip(), dirty=bool(d.stdout.strip()))
     except Exception as exc:                       # pragma: no cover - env  # noqa: BLE001 -- provenance records what it cannot read

@@ -8,15 +8,15 @@ from dataclasses import dataclass
 from ..graphs.elements import HYDROGEN_BOND_ELEMENTS, STANDARD_VALENCE, is_metal
 from .states import (
     Molecule,
+    MoveContext,
     NetworkState,
-    _add_molecule,
-    _Context,
-    _doses,
-    _ligands_of,
-    _release,
-    _with_new_bonds,
+    doses_taken,
     hill_formula,
+    release,
+    removable_ligands,
     slipped_donors,
+    with_molecule_added,
+    with_new_bonds,
 )
 
 __all__ = [
@@ -41,16 +41,16 @@ class MolecularAdsorption:
     max_doses: int = 1
     name: str = "molecular_adsorption"
 
-    def moves(self, state: NetworkState, ctx: _Context):
-        if _doses(state, self.molecule.formula) >= self.max_doses:
+    def moves(self, state: NetworkState, ctx: MoveContext):
+        if doses_taken(state, self.molecule) >= self.max_doses:
             return
-        atoms, bonds, ids = _add_molecule(state, self.molecule)
+        atoms, bonds, ids = with_molecule_added(state, self.molecule)
         m = ids[self.molecule.center]
         for a, s in state.atoms:
             if s not in self.parent_elements or not ctx.may_react(a):
                 continue
             new = state.edit(add_atoms=atoms, form=bonds + [(m, a)],
-                             gas={self.molecule.formula: -1})
+                             gas={self.molecule.species: -1})
             if ctx.valence_ok(new, (m, a)):
                 yield f"{self.molecule.formula}(g) + {s}* -> adduct", new
 
@@ -69,13 +69,13 @@ class DissociativeAdsorption:
     max_doses: int = 1
     name: str = "dissociative_adsorption"
 
-    def moves(self, state: NetworkState, ctx: _Context):
-        if _doses(state, self.molecule.formula) >= self.max_doses:
+    def moves(self, state: NetworkState, ctx: MoveContext):
+        if doses_taken(state, self.molecule) >= self.max_doses:
             return
         c = self.molecule.center
         for b, piece in ((b, piece) for start, piece in self.molecule.ligands()
                          for b in sorted(self.molecule.donors(start))):
-            atoms, bonds, ids = _add_molecule(
+            atoms, bonds, ids = with_molecule_added(
                 state, self.molecule, broken=[(c, k) for k in self.molecule.donors(b)])
             m, lb = ids[c], ids[b]
             lig = hill_formula(self.molecule.symbols[k] for k in piece)
@@ -88,7 +88,7 @@ class DissociativeAdsorption:
                         continue
                     new = state.edit(add_atoms=atoms,
                                      form=bonds + [(m, a), (lb, x)],
-                                     gas={self.molecule.formula: -1})
+                                     gas={self.molecule.species: -1})
                     if ctx.valence_ok(new, (m, a, lb, x)):
                         yield (f"{self.molecule.formula}(g) -> M-{s}* + "
                                f"{lig}-{state.symbols[x]}*"), new
@@ -113,13 +113,13 @@ class LigandExchange:
     require_release: bool = True
     name: str = "ligand_exchange"
 
-    def moves(self, state: NetworkState, ctx: _Context):
+    def moves(self, state: NetworkState, ctx: MoveContext):
         fw = ctx.framework
         for m, s in state.atoms:
             if s not in self.centers or not ctx.may_react(m):
                 continue
             near = ctx.distances(state, m, self.reach)
-            for b, piece in _ligands_of(state, m, fw):
+            for b, piece in removable_ligands(state, m, fw):
                 for a, d in sorted(near.items()):
                     if (d == 0 or state.symbols[a] not in self.parent_elements
                             or a in piece or not ctx.may_react(a)):
@@ -129,13 +129,13 @@ class LigandExchange:
                                 or t == m or not ctx.may_react(t)):
                             continue
                         form = [(b, t)] + ([] if a in state.neighbors[m] else [(m, a)])
-                        new = _with_new_bonds(
+                        new = with_new_bonds(
                             state, m, [b], break_=[(a, t)], form=form,
                             untouch=[(t, c) for c in state.contact_neighbors[t]])
                         if not ctx.valence_ok(new, (m, a, b, t)):
                             continue
                         if (self.require_release
-                                and _release(new, fw).gas == state.gas):
+                                and release(new, fw).ledger == state.ledger):
                             continue
                         lig = hill_formula(state.symbols[k] for k in piece)
                         yield (f"{s}-{lig} + {state.symbols[a]}-{self.terminal} -> "
@@ -155,7 +155,7 @@ class HapticityChange:
     elements: tuple = ("C",)
     name: str = "hapticity_change"
 
-    def moves(self, state: NetworkState, ctx: _Context):
+    def moves(self, state: NetworkState, ctx: MoveContext):
         for m, s in state.atoms:
             if (not is_metal(s) or (self.centers and s not in self.centers)
                     or m in ctx.framework or not ctx.may_react(m)):
@@ -176,7 +176,9 @@ class HapticityChange:
 class HydrogenTransfer:
     """``D-T + X -> D + T-X``: the ``element`` atom (a proton, by default)
     moves from a donor (element in ``donors``) to an acceptor (element in
-    ``acceptors``) within ``reach`` bonds of the donor."""
+    ``acceptors``) within ``reach`` bonds of the donor.  An acceptor whose
+    bonds to non-metals already fill its valence takes none: a water on a
+    metal does not become H3O."""
 
     element: str = "H"
     donors: tuple = ("O",)
@@ -187,7 +189,7 @@ class HydrogenTransfer:
     unsaturated_only: bool = False
     name: str = "hydrogen_transfer"
 
-    def moves(self, state: NetworkState, ctx: _Context):
+    def moves(self, state: NetworkState, ctx: MoveContext):
         for t, s in state.atoms:
             if s != self.element or not ctx.may_react(t):
                 continue
@@ -198,9 +200,12 @@ class HydrogenTransfer:
                     if (d == 0 or x == t or state.symbols[x] not in self.acceptors
                             or x in state.neighbors[t] or not ctx.may_react(x)):
                         continue
-                    if self.unsaturated_only and (
-                            len(state.neighbors[x])
-                            >= STANDARD_VALENCE.get(state.symbols[x], 0)):
+                    valence = STANDARD_VALENCE.get(state.symbols[x], 0)
+                    held = state.neighbors[x]
+                    if self.unsaturated_only and len(held) >= valence:
+                        continue
+                    if valence and valence <= sum(
+                            state.symbols[k] in STANDARD_VALENCE for k in held - {t}):
                         continue
                     new = state.edit(break_=[(dn, t)], form=[(x, t)],
                                      untouch=[(t, c) for c in state.contact_neighbors[t]])
@@ -231,10 +236,10 @@ class HydrogenBondAdsorption:
     max_doses: int = 1
     name: str = "hydrogen_bond_adsorption"
 
-    def moves(self, state: NetworkState, ctx: _Context):
-        if _doses(state, self.molecule.formula) >= self.max_doses:
+    def moves(self, state: NetworkState, ctx: MoveContext):
+        if doses_taken(state, self.molecule) >= self.max_doses:
             return
-        atoms, bonds, ids = _add_molecule(state, self.molecule)
+        atoms, bonds, ids = with_molecule_added(state, self.molecule)
         mol = _molecule_view(self.molecule)
         acc = [ids[k] for k, s in self.molecule.symbols.items()
                if s in self.acceptors and len(mol.neighbors[k]) < 4]
@@ -250,7 +255,7 @@ class HydrogenBondAdsorption:
                 yield (f"{self.molecule.formula}(g) + H* -> "
                        f"{atoms[a]}...H (physisorbed)"), \
                     state.edit(add_atoms=atoms, form=bonds, touch=[(a, h)],
-                               gas={self.molecule.formula: -1})
+                               gas={self.molecule.species: -1})
         if not self.donate:
             return
         for o, s in state.atoms:
@@ -262,7 +267,7 @@ class HydrogenBondAdsorption:
                 yield (f"{self.molecule.formula}(g) + {s}* -> "
                        f"H...{s} (physisorbed)"), \
                     state.edit(add_atoms=atoms, form=bonds, touch=[(h, o)],
-                               gas={self.molecule.formula: -1})
+                               gas={self.molecule.species: -1})
 
 
 def _molecule_view(molecule: Molecule) -> NetworkState:
@@ -282,7 +287,7 @@ class ContactExchange:
     groups: tuple = ("C", "Si")
     name: str = "contact_exchange"
 
-    def moves(self, state: NetworkState, ctx: _Context):
+    def moves(self, state: NetworkState, ctx: MoveContext):
         fw = ctx.framework
         sym, nb = state.symbols, state.neighbors
         for a, h in sorted(state.contacts):
@@ -300,14 +305,14 @@ class ContactExchange:
                                  untouch=[(a, h)])
                 if not ctx.valence_ok(new, (a, h, r, d)):
                     continue
-                if _release(new, fw).gas == state.gas:
+                if release(new, fw).ledger == state.ledger:
                     continue
-                left = hill_formula(sym[k] for k in _piece(new, a))
+                left = hill_formula(sym[k] for k in covalent_piece(new, a))
                 yield (f"{sym[r]}-{sym[a]}...H-{sym[d]} -> {sym[r]}-{sym[d]}* "
                        f"+ {left}"), new
 
 
-def _piece(state: NetworkState, i: int) -> set:
+def covalent_piece(state: NetworkState, i: int) -> set:
     for piece in state.components():
         if i in piece:
             return piece

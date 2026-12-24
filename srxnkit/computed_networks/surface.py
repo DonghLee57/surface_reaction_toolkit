@@ -36,6 +36,7 @@ Needs ASE.
 from __future__ import annotations
 
 import math
+from collections import Counter
 
 from ..evidence.verdicts import GuardReport, Severity, Verdict
 from ..geometry.exchange import LIFT_A
@@ -44,12 +45,14 @@ from ..geometry.network_states import (
     fixed_ids,
     gas_change,
     ids_of,
+    molecule_of,
     reads_metal_surface_bonds,
+    species_of,
     state_of,
     taken_molecule,
 )
 from ..graphs.bonds import bond_pairs
-from ..networks import NetworkState
+from ..networks import NetworkState, species_names
 from ..saddles import FollowingSettings
 from .shared import (
     BandEnds,
@@ -85,6 +88,7 @@ DEFAULT_ACTIVATED_FAMILIES = (
     "oxidative_addition",
     "alpha_transfer",
     "hapticity_change",
+    "bond_change",
 )
 
 
@@ -94,29 +98,37 @@ def realize_network(network, slab, molecules: dict, calculator, *,
     """Build and relax every state; levels relative to the clean surface.
 
     ``slab`` is the root's structure (its atom ``k`` is id ``k``) with its
-    ``FixAtoms``; ``molecules`` -- ``{formula: Atoms}`` for every formula in
-    a ledger (the precursor and each by-product).  Returns ``states``
+    ``FixAtoms``; ``molecules`` -- ``{formula: Atoms}`` for every molecule in
+    a ledger (the precursor and each by-product); of two isomers each, under
+    any name, found by its bonds.  Returns ``states``
     (:class:`RealizedState` by key), ``levels_eV``, ``gas_energies_eV`` and a
     :class:`~srxnkit.evidence.verdicts.GuardReport`.
     """
     report = GuardReport(f"{tag} states")
-    formulas = {f for st in network.states.values() for f, _ in st.gas}
-    missing = sorted(formulas - set(molecules))
-    if missing:
-        raise ValueError(f"no structure for the gas molecules {missing}: give "
-                         "each by-product as {formula: Atoms}")
-    gas_e = {}
-    for f in sorted(formulas):
-        _, e, run = relaxed_copy(molecules[f], calculator, settings, f"{tag} {f}(g)")
-        report.absorb(run, f"{f}(g)")
-        gas_e[f] = e
+    gas = _gas_molecules(network, molecules)
+    names, gas_e = species_names(gas), {}
+    for species, atoms in gas.items():
+        name = names[species]
+        _, e, run = relaxed_copy(atoms, calculator, settings, f"{tag} {name}(g)")
+        report.absorb(run, f"{name}(g)")
+        gas_e[name] = e
+    other = [names[k] for k, atoms in gas.items()
+             if not isinstance(k, str) and species_of(atoms) != k]
+    report.add(Verdict(
+        "network.gas_species", Severity.WARN if other else Severity.PASS,
+        "every gas molecule given has the bonds of the one exchanged",
+        float(len(other)), "0 with other bonds",
+        f"other bonds: {other}" if other else "",
+        interpretation="The structure given under this formula is an isomer of "
+                       "the molecule the network exchanges, or its bonds are "
+                       "read differently; levels with it are of that molecule."))
     fixed = fixed_ids(slab)
     root_atoms, e_root, run = relaxed_copy(slab, calculator, settings, f"{tag} clean")
     report.absorb(run, "clean")
     root = network.root
     root_ids = ids_of(network.states[root])
     clean_ok = network.key(state_of(
-        root_atoms, root_ids, (), network.framework,
+        root_atoms, root_ids, {}, network.framework,
         allow_metal_surface_bonds=reads_metal_surface_bonds(network))) == root
     report.add(Verdict(
         "network.clean_surface", Severity.PASS if clean_ok else Severity.WARN,
@@ -147,21 +159,21 @@ def realize_network(network, slab, molecules: dict, calculator, *,
         taken = taken_molecule(src, after)
         atoms, ids, mismatch = build_structure(
             out[parent].atoms, src, after, network.framework,
-            molecule=molecules.get(taken) if taken else None, normal=normal,
+            molecule=molecule_of(taken, molecules), normal=normal,
             fixed_ids=fixed,
             allow_metal_surface_bonds=reads_metal_surface_bonds(network))
         at_rest, e, run = relaxed_copy(atoms, calculator, settings,
                                        f"{tag} {network.names[key]}")
         report.absorb(run, network.names[key])
         got = network.key(state_of(
-            at_rest, ids, after.gas, network.framework,
+            at_rest, ids, after.ledger, network.framework,
             allow_metal_surface_bonds=reads_metal_surface_bonds(network)))
         out[key] = RealizedState(key, at_rest, ids, e, got == key,
                                  None if got == key else got, mismatch)
     levels = {key: math.inf for key in network.states}      # left out: pruned
     for key, r in out.items():
         st = network.states[key]
-        level = r.energy_eV + sum(n * gas_e[f] for f, n in st.gas) - e_root
+        level = r.energy_eV + sum(n * gas_e[names[k]] for k, n in st.ledger.items()) - e_root
         levels[key] = level if r.survived else math.inf
     wrong = [network.names[k] for k, r in out.items() if r.mismatch]
     report.add(Verdict(
@@ -182,6 +194,25 @@ def realize_network(network, slab, molecules: dict, calculator, *,
         f"relaxed away: {away}" if away else "",
         blind_to="whether a surviving graph is the lowest minimum with that graph"))
     return dict(states=out, levels_eV=levels, gas_energies_eV=gas_e, guards=report)
+
+
+def _gas_molecules(network, molecules: dict) -> dict:
+    """``{species: Atoms}`` of every gas species in the network's ledgers."""
+    species = sorted({k for st in network.states.values() for k in st.ledger}, key=str)
+    alike = Counter(getattr(k, "formula", k) for k in species)
+    given = {species_of(atoms) for atoms in molecules.values()}
+    out, missing = {}, []
+    for k in species:
+        formula = getattr(k, "formula", k)
+        atoms = molecule_of(k, molecules)
+        if atoms is None or (alike[formula] > 1 and k not in given):
+            missing.append(formula)
+        out[k] = atoms
+    if missing:
+        raise ValueError(f"no structure for the gas molecules {missing}: give "
+                         "each by-product as {formula: Atoms}, each isomer under "
+                         "a name of its own")
+    return out
 
 
 def _with_molecule(source: NetworkState, molecule, base: int) -> NetworkState:
@@ -224,7 +255,7 @@ def network_bands(network, realized: dict, molecules: dict, calculator, *,
         _, _, before, after = move
         src = network.states[edge.source]
         taken = taken_molecule(src, after)
-        mol = molecules.get(taken) if taken else None
+        mol = molecule_of(taken, molecules)
         if mol is not None:
             initial, _, _ = build_structure(
                 source.atoms, src, _with_molecule(src, mol, src.next_id),
@@ -243,7 +274,7 @@ def network_bands(network, realized: dict, molecules: dict, calculator, *,
                 lift_A=lift_A * (attempt + 1), **building)
             final, e_final, run = relaxed_copy(final, calculator, settings, f"{tag} {name} end")
             reached = network.key(state_of(
-                final, ids, before.gas, network.framework,
+                final, ids, before.ledger, network.framework,
                 allow_metal_surface_bonds=reads_metal_surface_bonds(network)))
             if reached == edge.target:
                 break
@@ -295,7 +326,7 @@ def artn_exploration(network, realized: dict, key: str, calculator, *,
     for saddle in saddles:
         for reached, e in saddle["ends"]:
             got = state_of(
-                reached, r.ids, st.gas, network.framework,
+                reached, r.ids, st.ledger, network.framework,
                 allow_metal_surface_bonds=reads_metal_surface_bonds(network))
             k = network.key(got)
             if k == key or k in found:

@@ -12,8 +12,8 @@ of an open facet such as fcc(110), which has lost one.
 * **hollow** -- the circumcenter of a Delaunay triangle, the point
   equidistant from three outermost atoms.  A square or rectangular net splits
   each cell into two triangles with a common circumcenter, so the four-fold
-  hollow comes out once, and the diagonal "bridge" that lands on it is
-  dropped.
+  hollow comes out once, and its diagonal is no bridge; nor are those of the
+  hexagon around a missing atom.
 
 Each site carries what distinguishes it chemically -- its coordination to the
 outermost layer, and which layer is directly beneath it (on fcc(111), the hcp
@@ -30,6 +30,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from ..graphs.elements import is_metal
+from ..numerics import minimum_image, reduced_lattice
 from ..symmetry import in_plane_lattice
 
 #: nearest neighbors: within this of an element's shortest distance.  Below the
@@ -37,6 +38,8 @@ from ..symmetry import in_plane_lattice
 NEAREST_SHELL = 1.1
 #: nearest neighbors an atom below the outer layer has lost when it is exposed
 LEAST_LOST = 2
+#: an atom farther than this is not looked for beneath a hollow, A
+BENEATH_A = 8.0
 
 __all__ = ["AdsorptionSite", "find_adsorption_sites", "site_orbits"]
 
@@ -68,7 +71,10 @@ class AdsorptionSite:
         return s + (f"-{self.qualifier}" if self.qualifier else "")
 
 
-def _layers(z, tol):
+def slab_layers(z, tol: float = 0.5) -> np.ndarray:
+    """The layer of each atom from its height ``z``, 0 the outermost: a new
+    layer starts more than ``tol`` below the top of the last."""
+    z = np.asarray(z, float)
     order = np.argsort(-z)
     layer = np.empty(len(z), int)
     current, top = 0, z[order[0]]
@@ -86,17 +92,24 @@ def _fold(xy, a, a_inv):
     return (a @ f.T).T
 
 
-def _dedupe(points, a, a_inv, tol):
-    out = []
-    for p in points:
-        if not any(np.linalg.norm(_min2(p - q, a, a_inv)) < tol for q in out):
-            out.append(p)
-    return out
+def _dedupe(points, a, tol):
+    points = np.asarray(points, float).reshape(-1, 2)
+    return list(points[_first_of_each(points, a, tol)])
 
 
-def _min2(d, a, a_inv):
-    f = a_inv @ d
-    return a @ (f - np.round(f))
+def _first_of_each(xy, a, tol) -> list:
+    """The rows of ``xy`` not within ``tol`` of an earlier one that is kept."""
+    kept: list = []
+    free = np.ones(len(xy), bool)
+    for i in range(len(xy)):
+        if free[i]:
+            kept.append(i)
+            free[i:] &= np.linalg.norm(_min2(xy[i:] - xy[i], a), axis=1) >= tol
+    return kept
+
+
+def _min2(d, a):
+    return minimum_image(d, a.T, (True, True))
 
 
 def _exposed_below(x, cell, numbers, layer) -> list:
@@ -121,18 +134,55 @@ def _exposed_below(x, cell, numbers, layer) -> list:
     return out
 
 
+def _triangles(tri, a) -> np.ndarray:
+    """The triangles of a replicated net ``tri`` that are triangles of the net
+    without an edge: no atom of it lies inside their circumcircle.  Along the
+    hull of the replica there are others, slivers that come and go with
+    round-off.  Every triangle of the central cell is in a 5x5 replica, so
+    nothing real is lost."""
+    corner = tri.points[tri.simplices]
+    b, c = corner[:, 1] - corner[:, 0], corner[:, 2] - corner[:, 0]
+    d = 2.0 * (b[:, 0] * c[:, 1] - b[:, 1] * c[:, 0])
+    flat = np.abs(d) < 1e-9
+    b2, c2 = (b**2).sum(axis=1), (c**2).sum(axis=1)
+    off = np.column_stack([c[:, 1] * b2 - b[:, 1] * c2, b[:, 0] * c2 - c[:, 0] * b2])
+    off /= np.where(flat, 1.0, d)[:, None]
+    # one image of each atom is enough: the shortest displacement is taken
+    atoms = tri.points[_first_of_each(tri.points, a, 1e-6)]
+    nearest = np.linalg.norm(_min2(atoms[None] - (corner[:, 0] + off)[:, None], a),
+                             axis=-1).min(axis=1)
+    empty = nearest > np.linalg.norm(off, axis=1) - 1e-6
+    return tri.simplices[~flat & empty]
+
+
+def _edges(faces, tol) -> list:
+    """The edges between two of the triangles ``(corners, center)``, but for
+    those between two with one center: diagonals of a larger polygon."""
+    beside: dict = {}
+    for corners, center in faces:
+        i, j, k = sorted(corners.tolist())
+        for edge in ((i, j), (j, k), (i, k)):
+            beside.setdefault(edge, []).append(center)
+    return [edge for edge, c in beside.items()
+            if len(c) == 2 and np.linalg.norm(c[0] - c[1]) > tol]
+
+
 def _steps_below(p, normal, x, cell, tol) -> tuple:
-    """``(layers down, atom)`` of the first atom under ``p`` along ``normal``."""
-    shifts = np.array([[i, j, 0] for i in range(-2, 3) for j in range(-2, 3)]) @ cell
+    """``(layers down, atom)`` of the first atom under ``p`` along ``normal``,
+    no farther than :data:`BENEATH_A`."""
+    height = abs(np.linalg.det(cell[:2, :2])) / np.linalg.norm(cell[:2], axis=1)
+    m, n = 1 + np.ceil(BENEATH_A / height[::-1]).astype(int)
+    shifts = np.array([[i, j, 0] for i in range(-m, m + 1) for j in range(-n, n + 1)]) @ cell
     d = (x[:, None] + shifts[None] - p).reshape(-1, 3)
     depth = -d @ normal
     beside = np.linalg.norm(d + depth[:, None] * normal, axis=1)
-    under = np.flatnonzero((depth > tol) & (beside < tol))
+    near = np.linalg.norm(d, axis=1) < BENEATH_A
+    under = np.flatnonzero((depth > tol) & (beside < tol) & near)
     if not len(under):
         return None, None
     first = under[np.argmin(depth[under])]
     # the layers of the terrace: the depths at which there are atoms at all
-    levels = np.unique(np.round(depth[(depth > tol) & (np.linalg.norm(d, axis=1) < 8.0)
+    levels = np.unique(np.round(depth[(depth > tol) & near
                                       & (depth <= depth[first] + tol)] / tol).astype(int))
     count = 1 + int(np.sum(np.diff(levels) > 5))
     return count, int(first // len(shifts))
@@ -150,9 +200,13 @@ def find_adsorption_sites(positions, cell, numbers, layer_tol_A: float = 0.5,
 
     x = np.asarray(positions, float)
     numbers = np.asarray(numbers, int)
+    # five cells each way are enough of the plane when the cell is compact and
+    # the atoms are in it
+    cell = reduced_lattice(cell, (True, True, False))
     a = in_plane_lattice(cell)
     a_inv = np.linalg.inv(a)
-    layer = _layers(x[:, 2], layer_tol_A)
+    x = np.column_stack([_fold(x[:, :2], a, a_inv), x[:, 2]])
+    layer = slab_layers(x[:, 2], layer_tol_A)
     lower = _exposed_below(x, np.asarray(cell, float), numbers, layer)
     if lower:
         return _stepped_sites(x, np.asarray(cell, float), numbers,
@@ -164,17 +218,8 @@ def find_adsorption_sites(positions, cell, numbers, layer_tol_A: float = 0.5,
     # the outermost layer, replicated so every cell triangle is interior
     shifts = [a @ np.array([i, j]) for i in range(-2, 3) for j in range(-2, 3)]
     pts = np.array([x[k, :2] + s for s in shifts for k in top])
-    tri = Delaunay(pts)
-    # Triangles touching the hull of the replicated net are slivers along its
-    # edge -- which ones exist depends on round-off (a slab read back from a
-    # file at 1e-9 A gave two spurious sites).  Every triangle of the central
-    # cell is interior to a 5x5 replication, even for a one-atom surface cell,
-    # so nothing real is lost.
-    rim = set(np.unique(tri.convex_hull).tolist())
-    hollows, bridges = [], []
-    for simplex in tri.simplices:
-        if rim.intersection(simplex.tolist()):
-            continue
+    hollows, faces = [], []
+    for simplex in _triangles(Delaunay(pts), a):
         p = pts[simplex]
         # circumcenter of the triangle
         b, c = p[1] - p[0], p[2] - p[0]
@@ -184,13 +229,13 @@ def find_adsorption_sites(positions, cell, numbers, layer_tol_A: float = 0.5,
         ux = (c[1] * (b @ b) - b[1] * (c @ c)) / d
         uy = (b[0] * (c @ c) - c[0] * (b @ b)) / d
         hollows.append(p[0] + np.array([ux, uy]))
-        for i, j in ((0, 1), (1, 2), (0, 2)):
-            bridges.append(0.5 * (p[i] + p[j]))
-    hollows = _dedupe(_fold(hollows, a, a_inv), a, a_inv, site_tol_A)
-    bridges = [q for q in _dedupe(_fold(bridges, a, a_inv), a, a_inv, site_tol_A)
-               if all(np.linalg.norm(_min2(q - h, a, a_inv)) > site_tol_A
-                      for h in hollows)]
-    tops = _dedupe(_fold(x[top, :2], a, a_inv), a, a_inv, site_tol_A)
+        faces.append((simplex, hollows[-1]))
+    bridges = [0.5 * (pts[i] + pts[j]) for i, j in _edges(faces, site_tol_A)]
+    hollows = _dedupe(_fold(hollows, a, a_inv), a, site_tol_A)
+    bridges = [q for q in _dedupe(_fold(bridges, a, a_inv), a, site_tol_A)
+               if np.all(np.linalg.norm(_min2(q - np.array(hollows), a), axis=1)
+                         > site_tol_A)]
+    tops = _dedupe(_fold(x[top, :2], a, a_inv), a, site_tol_A)
 
     sites = []
     for kind, group in (("top", tops), ("bridge", bridges), ("hollow", hollows)):
@@ -201,9 +246,9 @@ def find_adsorption_sites(positions, cell, numbers, layer_tol_A: float = 0.5,
             coord = int(np.sum(d < d.min() + site_tol_A)) if kind != "top" else 1
             # the first atom directly beneath, outermost layer excluded for
             # bridges and hollows (it is the site itself for a top)
-            below = [k for k in range(len(x))
-                     if np.linalg.norm(_min2(x[k, :2] - q, a, a_inv)) < site_tol_A
-                     and (kind == "top" or layer[k] > 0)]
+            beside = np.linalg.norm(_min2(x[:, :2] - q, a), axis=1)
+            below = [k for k in np.flatnonzero(beside < site_tol_A)
+                     if kind == "top" or layer[k] > 0]
             k = min(below, key=lambda i: layer[i]) if below else None
             sites.append(AdsorptionSite(
                 np.array([q[0], q[1], z_top]), kind, coord,
@@ -227,12 +272,8 @@ def _stepped_sites(x, cell, numbers, exposed, tol, operations) -> list:
     a_inv = np.linalg.inv(a)
     shifts = np.array([[i, j, 0] for i in range(-2, 3) for j in range(-2, 3)]) @ cell
     pts = np.array([x[k] + s for s in shifts for k in exposed])
-    tri = Delaunay(pts[:, :2])
-    rim = set(np.unique(tri.convex_hull).tolist())
-    hollows, bridges = [], []
-    for simplex in tri.simplices:
-        if rim.intersection(simplex.tolist()):
-            continue
+    hollows, faces = [], []
+    for simplex in _triangles(Delaunay(pts[:, :2]), a):
         p = pts[simplex]
         b, c = p[1] - p[0], p[2] - p[0]
         n = np.cross(b, c)
@@ -241,18 +282,17 @@ def _stepped_sites(x, cell, numbers, exposed, tol, operations) -> list:
         # circumcenter in the plane of the three atoms
         center = p[0] + np.cross(n, (c @ c) * b - (b @ b) * c) / (2.0 * n @ n)
         hollows.append((center, n * np.sign(n[2]) / np.linalg.norm(n)))
-        bridges += [(0.5 * (p[i] + p[j]), None) for i, j in ((0, 1), (1, 2), (0, 2))]
+        faces.append((simplex, center))
+    bridges = [(0.5 * (pts[i] + pts[j]), None) for i, j in _edges(faces, tol)]
 
     def once(points, taken=()):
-        kept = []
+        inside = []
         for q, n in points:
-            f = a_inv @ q[:2]
-            cell_of = np.floor(f + 1e-6)
-            q = q - np.array([*cell_of, 0.0]) @ cell
-            if not any(np.linalg.norm(_min2(q[:2] - o[:2], a, a_inv)) < tol
-                       for o, _ in [*kept, *taken]):
-                kept.append((q, n))
-        return kept
+            cell_of = np.floor(a_inv @ q[:2] + 1e-6)
+            inside.append((q - np.array([*cell_of, 0.0]) @ cell, n))
+        every = [*taken, *inside]
+        kept = _first_of_each(np.array([q[:2] for q, _ in every]).reshape(-1, 2), a, tol)
+        return [every[k] for k in kept if k >= len(taken)]
 
     hollows = once(hollows)
     bridges = once(bridges, hollows)
@@ -305,7 +345,6 @@ def site_orbits(sites, cell, operations, tol_A: float = 0.1) -> list:
     representative per orbit.  The operations are applied about the slab's
     own origin, so sites must be in the frame the operations were found in."""
     a = in_plane_lattice(cell)
-    a_inv = np.linalg.inv(a)
     n = len(sites)
     parent = list(range(n))
 
@@ -319,8 +358,8 @@ def site_orbits(sites, cell, operations, tol_A: float = 0.1) -> list:
     for op in operations:
         r, t = np.asarray(op.rotation)[:2, :2], np.asarray(op.translation)[:2]
         img = xy @ r.T + t
-        for i in range(n):
-            d = [np.linalg.norm(_min2(img[i] - xy[j], a, a_inv)) for j in range(n)]
+        away = np.linalg.norm(_min2(img[:, None] - xy[None], a), axis=-1)
+        for i, d in enumerate(away):
             j = int(np.argmin(d))
             if d[j] < tol_A and sites[i].kind == sites[j].kind:
                 ri, rj = find(i), find(j)

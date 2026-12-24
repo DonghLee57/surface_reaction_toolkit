@@ -92,6 +92,7 @@ def _formulas(state):
     return molecules_of(state)
 
 
+@pytest.mark.slow
 def test_pruned_network_gets_bands_between_complexes():
     """Depth 2: the adduct Cl4Ti<-OH2 loses HCl (a band, the products pushed
     apart until they hold); from the separated reactants the reactant
@@ -191,6 +192,7 @@ def test_gas_artn_reports_missing_channel_and_good_turing_saturation(monkeypatch
     assert verdicts_ok["network.artn_saturation"].severity == Severity.PASS
 
 
+@pytest.mark.slow
 def test_gas_artn_approach_complex_and_explore_integration(monkeypatch):
     """_approach_complex brings separated molecules to the requested gap, and
     explore_gas_network wires gas_artn_exploration through artn_states."""
@@ -269,6 +271,7 @@ def test_gas_artn_audits_each_molecule_alone_with_a_real_search():
     assert "network.artn_saturation" in verdicts
 
 
+@pytest.mark.slow
 def test_band_complexes_are_the_ends_of_one_move():
     """The adduct Cl4Ti<-OH2 losing HCl: both complexes hold the graphs of
     their states, on the atoms the move touches, and the band between them

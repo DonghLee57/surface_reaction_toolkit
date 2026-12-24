@@ -57,16 +57,18 @@ from ..saddles import ARTnSettings
 from ..saddles.artn import artn_search, random_direction
 from ..saddles.push_design import PushDesign, soft_directions
 from ..saddles.results import SaddleResult
+from .artifacts import (
+    SADDLE_SETTINGS,
+    artifact_record,
+    local_push,
+    over_active_atoms,
+    search_setup,
+    verified_order,
+    write_artifact,
+)
 from .objective import largest_displacement, permuted_onto
 from .search import (
-    _SETTINGS,
     MAX_BANDS,
-    _artifact,
-    _direction_vector,
-    _local_push,
-    _setup,
-    _verification,
-    _write,
     aligned_endpoints,
     first_order_saddle,
     prepared_final,
@@ -195,30 +197,6 @@ def _band_images(workdir, tag: str, cycle: int, frames) -> str:
     return path.name
 
 
-def _save(artifact: dict, workdir, tag: str, frames: dict, *, first: bool) -> dict:
-    """The artifact and its structures under ``workdir``. The first write of a
-    call keeps a different previous revision (another run's); later ones are
-    this run's checkpoints and overwrite."""
-    if workdir is None:
-        return artifact
-    if first:
-        return _write(artifact, workdir, tag, frames)
-    from ase.io import write as ase_write
-    root = Path(workdir)
-    files = {}
-    for name, structure in frames.items():
-        path = root / f"{file_stem(f'{tag}_{name}')}.extxyz"
-        ase_write(path, structure, format="extxyz")
-        files[name] = path.name
-    artifact["structures"] = files
-    out = root / f"{tag}_{artifact['kind']}.json"
-    artifact["path"] = str(out)
-    temporary = out.with_name(f".{out.name}.tmp")
-    temporary.write_text(json.dumps(artifact, indent=2, default=str), encoding="utf-8")
-    temporary.replace(out)
-    return artifact
-
-
 def _admit(graph: ConnectionGraph, objective, kind: str, saddle, record: dict) -> dict:
     """``saddle`` (converged, negative curvature) into ``graph``: descended both
     ways, the minima reached added. Returns what happened, for the record."""
@@ -263,7 +241,7 @@ def _explore(graph: ConnectionGraph, objective, kind: str, counted, origins, sea
             if planner is not None:
                 direction, how = planner.propose()
             elif push_atoms is not None:
-                direction = _direction_vector(objective, _local_push(objective, push_atoms, k))
+                direction = over_active_atoms(objective, local_push(objective, push_atoms, k))
             else:
                 direction = random_direction(x0.size, k)
             calls = counted.calls
@@ -385,8 +363,8 @@ def connected_path(initial, final, calculator=None, *, active=None, rigid: str =
         raise ValueError("max_cycles must be >= 0, max_candidates and max_bands >= 1")
     if resume and workdir is None:
         raise ValueError("resume needs the workdir of the run to continue")
-    refine_settings = refine_settings or _SETTINGS[refine]()
-    objective, kind, counted = _setup(initial, calculator, active, rigid)
+    refine_settings = refine_settings or SADDLE_SETTINGS[refine]()
+    objective, kind, counted = search_setup(initial, calculator, active, rigid)
     final, _, relabel_record = prepared_final(initial, final, objective.active, kind, relabel)
     _, x_initial, x_final = aligned_endpoints(objective, kind, initial, final)
     if identity not in IDENTITIES:
@@ -558,7 +536,7 @@ def _checkpoint(objective, kind, graph, cycles, args, start, end, workdir, tag, 
                                      escaped_modes=moved.escaped_modes)
                 elif verify:
                     sub = GuardReport(f"{tag} saddle {s}")
-                    found = _verification(objective, graph.saddles[s].x, expected_order=1,
+                    found = verified_order(objective, graph.saddles[s].x, expected_order=1,
                                           rigid=kind, delta_A=delta_A, floor_meV=floor_meV,
                                           label=f"{tag} saddle {s}", report=sub)
                 if verify:
@@ -613,7 +591,7 @@ def _checkpoint(objective, kind, graph, cycles, args, start, end, workdir, tag, 
     if final and path is None:
         stopped = ("max_cycles" if graph.next_pair(start, end) is not None
                    else "no pair left to try")
-    artifact = _artifact(
+    artifact = artifact_record(
         KIND, tag, objective, kind, args, report,
         complete=bool(final), stopped=stopped, endpoints=dict(initial=start, final=end),
         chain=chain if final else (path.to_dict() if path else None),
@@ -634,7 +612,7 @@ def _checkpoint(objective, kind, graph, cycles, args, start, end, workdir, tag, 
                           for x, e in zip(xs, path.energies_eV)]
     if not frames["saddles"]:
         frames.pop("saddles")
-    artifact = _save(artifact, workdir, tag, frames, first=not written)
+    artifact = write_artifact(artifact, workdir, tag, frames, preserve=not written)
     written.append(True)
     artifact["atoms"] = frames.get("path")
     artifact["graph"] = graph

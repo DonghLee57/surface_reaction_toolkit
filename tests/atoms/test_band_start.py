@@ -13,7 +13,7 @@ pytest.importorskip("scipy")
 from ase import Atoms
 from scipy.spatial.transform import Rotation
 
-from srxnkit.atoms.band_start import fragment_images, start_geometry
+from srxnkit.atoms.band_start import fragment_images, start_report, with_stored_ends
 from srxnkit.atoms.endpoints import match_endpoint, molecule_atoms
 from srxnkit.atoms.search import band_start_images, idpp_images
 from srxnkit.evidence.transitions import band_start_sound
@@ -91,20 +91,20 @@ def test_idpp_fails_where_the_bond_graph_images_do_not(case):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", RuntimeWarning)
         idpp = idpp_images(a, b, 7)
-    g = start_geometry(idpp)
-    assert g["nan"] or g["closest_contact"] < 0.5 or g["largest_stretch"] > 1.5
+    g = start_report(idpp)
+    assert not g.finite or g.closest < 0.5 or g.stretch > 1.5
     assert band_start_sound(g, "idpp").severity >= Severity.WARN
     rigid = fragment_images(a, b, 7, range(len(a)))
-    g = start_geometry(rigid)
-    assert not g["nan"] and g["closest_contact"] > 0.8 and g["largest_stretch"] < 1.05
+    g = start_report(rigid)
+    assert g.finite and g.closest > 0.8 and g.stretch < 1.05
     assert np.allclose(rigid[0].positions, a.positions)
     assert np.allclose(rigid[-1].positions, b.positions)
 
 
 def test_a_straight_line_through_the_metal_fails_the_start_check():
     a = _tma()
-    g = start_geometry(_straight(a, _turned(a, "z", 170.0)))
-    assert g["closest_contact"] < 0.5
+    g = start_report(_straight(a, _turned(a, "z", 170.0)))
+    assert g.closest < 0.5
     assert band_start_sound(g, "linear").severity is Severity.FAIL
 
 
@@ -113,16 +113,16 @@ def test_a_methyl_turned_inside_out_is_a_warning():
     atoms overlap, but the methyl is flattened on the way."""
     a = Atoms("CH4", positions=[[0, 0, 0], [0.63, 0.63, 0.63], [-0.63, -0.63, 0.63],
                                 [-0.63, 0.63, -0.63], [0.63, -0.63, -0.63]])
-    g = start_geometry(_straight(a, a[[0, 2, 1, 3, 4]], 7))
-    assert g["largest_stretch"] < 1.05 and g["smallest_shrink"] < 0.75
+    g = start_report(_straight(a, a[[0, 2, 1, 3, 4]], 7))
+    assert g.stretch < 1.05 and g.squeeze < 0.75
     assert band_start_sound(g, "linear").severity >= Severity.WARN
 
 
 def test_atoms_that_pass_through_each_other_between_images_are_seen():
     """Both images are clear of each other; the way between them is not."""
     images = [Atoms("Ar2", positions=[[0, 0, 0], [x, 0, 0]]) for x in (9, 3, -3, -9)]
-    g = start_geometry(images)
-    assert g["closest_contact"] < 1e-6
+    g = start_report(images)
+    assert g.closest < 1e-6
     assert band_start_sound(g, "given").severity is Severity.FAIL
 
 
@@ -137,8 +137,8 @@ def test_a_torn_ligand_is_a_warning():
     a = _tma()
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", RuntimeWarning)
-        g = start_geometry(idpp_images(a, _turned(a, "z", 179.0), 9))
-    assert g["largest_stretch"] > 1.5
+        g = start_report(idpp_images(a, _turned(a, "z", 179.0), 9))
+    assert g.stretch > 1.5
     assert band_start_sound(g, "idpp").severity >= Severity.WARN
 
 
@@ -165,10 +165,11 @@ def test_a_ligand_that_loses_an_atom_splits_into_pieces():
     b = _turned(a, "z", 90.0)
     b.positions[2] += [0.0, 0.0, 2.5]            # one H pulled off its carbon
     images = fragment_images(a, b, 5, range(len(a)))
-    g = start_geometry(images)
-    assert not g["nan"] and g["closest_contact"] > 0.5
+    g = start_report(images)
+    assert g.finite and g.closest > 0.5
 
 
+@pytest.mark.slow
 def test_an_adsorbate_bound_at_both_ends_is_told_from_the_substrate():
     """Bound to the surface through Al-O in both endpoints, the precursor is
     part of the substrate's bonded piece; it hangs off the periodic network
@@ -245,17 +246,16 @@ def _hydrogens_swapped(atoms):
     return atoms[order]
 
 
-def _smallest_shrink(initial, final):
-    return start_geometry(fragment_images(initial, final, 5, range(len(initial))))[
-        "smallest_shrink"]
+def _squeeze(initial, final):
+    return start_report(fragment_images(initial, final, 5, range(len(initial)))).squeeze
 
 
 def test_an_endpoint_is_numbered_without_turning_a_methyl_inside_out():
     a = _tma()
     b = _hydrogens_swapped(_turned(a, "x", 100.0))
-    assert _smallest_shrink(a, b) < 0.75
+    assert _squeeze(a, b) < 0.75
     got, record = match_endpoint(a, b, range(len(a)), keep_numbering=True)
-    assert _smallest_shrink(a, got) > 0.95
+    assert _squeeze(a, got) > 0.95
     assert record["path_price"]["taken"] <= record["path_price"]["least_motion"]
 
 
@@ -269,8 +269,8 @@ def test_exchanged_ligands_stay_exchanged_and_their_hydrogens_are_matched():
     assert "same state" in record["declined"]
     carbons = [lig[0] for lig in LIGANDS]
     assert np.allclose(got.positions[carbons], a.positions[[5, 1, 9]])
-    assert _smallest_shrink(a, b) < 0.75
-    assert _smallest_shrink(a, got) > 0.9
+    assert _squeeze(a, b) < 0.75
+    assert _squeeze(a, got) > 0.9
 
 
 def test_a_methyl_turned_with_its_numbers_keeps_its_turn():
@@ -285,3 +285,46 @@ def test_many_equal_molecules_are_matched_without_listing_every_assignment():
     b = a[list(range(11, -1, -1))]
     got, _ = match_endpoint(a, b, range(12))
     assert np.allclose(got.positions, a.positions)
+
+
+def _hop_band(n_images):
+    """An adatom on Al(100) from hollow to hollow, EMT, one calculator for all;
+    the images and a list that grows by one with every calculation."""
+    from ase.build import add_adsorbate, fcc100
+    from ase.calculators.emt import EMT
+    from ase.constraints import FixAtoms
+    calls = []
+
+    class Counted(EMT):
+        def calculate(self, *args, **kwargs):
+            calls.append(1)
+            super().calculate(*args, **kwargs)
+
+    slab = fcc100("Al", (2, 2, 2), vacuum=5.0)
+    add_adsorbate(slab, "Al", 1.9, "hollow")
+    slab.set_constraint(FixAtoms(mask=[a.tag > 0 for a in slab]))
+    shared, images = Counted(), []
+    for t in np.linspace(0.0, 1.0, n_images + 2):
+        image = slab.copy()
+        image.positions[-1, 0] += t * slab.cell[0, 0] / 2
+        image.positions[-1, 2] += 0.4 * np.sin(np.pi * t)
+        image.calc = shared
+        images.append(image)
+    return images, calls
+
+
+def test_stored_ends_cost_no_force_calls_in_an_ase_band():
+    from ase.mep import NEB
+    cost, forces = {}, {}
+    for stored in (False, True):
+        images, calls = _hop_band(5)
+        if stored:
+            images = with_stored_ends(images)
+        band = NEB(images, allow_shared_calculator=True, method="improvedtangent")
+        band.get_forces()
+        band.set_positions(band.get_positions() + 0.01)          # one step
+        before = len(calls)
+        forces[stored] = band.get_forces()
+        cost[stored] = len(calls) - before
+    assert (cost[False], cost[True]) == (7, 5)
+    assert np.allclose(forces[False], forces[True])

@@ -28,6 +28,7 @@ imported lazily and is needed only to call these.
 from __future__ import annotations
 
 from . import (
+    artifacts,
     band_start,
     connect,
     endpoints,
@@ -48,6 +49,7 @@ __all__ = [
     "GAS_VACUUM_A",
     "SADDLE_METHODS",
     "AtomsObjective",
+    "artifacts",
     "band_start",
     "barrier_between",
     "classify_stationary_point",

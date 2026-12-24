@@ -5,15 +5,15 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from ..graphs.elements import STANDARD_VALENCE, is_metal
-from .families import _piece
+from .families import covalent_piece
 from .graph import ReactionNetwork, enumerate_network
 from .states import (
+    MoveContext,
     NetworkState,
-    _Context,
-    _with_new_bonds,
     closed_shell,
     hill_formula,
     radical_shell,
+    with_new_bonds,
 )
 
 __all__ = [
@@ -50,7 +50,7 @@ def _component_of(state: NetworkState) -> dict:
 
 
 def _center_ok(atom_id: int, symbol: str, centers: tuple,
-               adsorbate_only: bool, ctx: _Context) -> bool:
+               adsorbate_only: bool, ctx: MoveContext) -> bool:
     if not _metal_ok(symbol, centers) or not ctx.may_react(atom_id):
         return False
     return not (adsorbate_only and atom_id in ctx.framework)
@@ -79,7 +79,7 @@ class Association:
     adsorbate_only: bool = False
     name: str = "association"
 
-    def moves(self, state: NetworkState, ctx: _Context):
+    def moves(self, state: NetworkState, ctx: MoveContext):
         comp, sym, nb = _component_of(state), state.symbols, state.neighbors
         lo, hi = self.chelate_range
         for m, s in state.atoms:
@@ -119,7 +119,7 @@ class Dissociation:
     adsorbate_only: bool = False
     name: str = "dissociation"
 
-    def moves(self, state: NetworkState, ctx: _Context):
+    def moves(self, state: NetworkState, ctx: MoveContext):
         sym, nb = state.symbols, state.neighbors
         for m, s in state.atoms:
             if not _center_ok(m, s, self.centers, self.adsorbate_only, ctx):
@@ -132,7 +132,7 @@ class Dissociation:
                 if x != min(held):
                     continue
                 new = state.edit(break_=[(m, k) for k in held])
-                piece = _piece(new, x)
+                piece = covalent_piece(new, x)
                 if m in piece:
                     if (self.dechelate and sx in STANDARD_VALENCE
                             and (len(held) > 1 or len(nb[x]) > STANDARD_VALENCE[sx])
@@ -171,7 +171,7 @@ class BondMetathesis:
     adsorbate_only: bool = False
     name: str = "bond_metathesis"
 
-    def moves(self, state: NetworkState, ctx: _Context):
+    def moves(self, state: NetworkState, ctx: MoveContext):
         comp, sym, nb = _component_of(state), state.symbols, state.neighbors
         for m, s in state.atoms:
             if not _center_ok(m, s, self.centers, self.adsorbate_only, ctx):
@@ -196,7 +196,7 @@ class BondMetathesis:
                         if (b in (c, d) or b in nb[c] or not ctx.may_react(b)
                                 or not ctx.may_break(m, b)):
                             continue
-                        new = _with_new_bonds(
+                        new = with_new_bonds(
                             state, m, [b], break_=[(c, d)],
                             form=[(c, b)] + ([] if bonded else [(m, d)]),
                             untouch=_untouch_of(state, c))
@@ -221,7 +221,7 @@ class Addition12:
     adsorbate_only: bool = False
     name: str = "addition_12"
 
-    def moves(self, state: NetworkState, ctx: _Context):
+    def moves(self, state: NetworkState, ctx: MoveContext):
         comp, sym, nb = _component_of(state), state.symbols, state.neighbors
         for m, s in state.atoms:
             if not _center_ok(m, s, self.centers, self.adsorbate_only, ctx):
@@ -276,7 +276,7 @@ class Elimination12:
     leaving: tuple = ("N", "O", "S", "F", "Cl", "Br", "I")
     name: str = "elimination_12"
 
-    def moves(self, state: NetworkState, ctx: _Context):
+    def moves(self, state: NetworkState, ctx: MoveContext):
         sym, nb = state.symbols, state.neighbors
         for a, sa in state.atoms:
             if is_metal(sa) or not ctx.may_react(a):
@@ -293,7 +293,7 @@ class Elimination12:
                         if (sym[z] not in self.migrating or z in (a, x) or z in nb[x]
                                 or not ctx.may_react(z) or not ctx.may_break(b, z)):
                             continue
-                        new = _with_new_bonds(state, x, [a], break_=[(b, z)],
+                        new = with_new_bonds(state, x, [a], break_=[(b, z)],
                                               form=[(x, z)],
                                               untouch=_untouch_of(state, z))
                         if ctx.valence_ok(new, (x, a, b, z)):
@@ -320,7 +320,7 @@ class SixCenterElimination:
     acceptors: tuple = ("N", "O", "S")
     name: str = "six_center_elimination"
 
-    def moves(self, state: NetworkState, ctx: _Context):
+    def moves(self, state: NetworkState, ctx: MoveContext):
         sym, nb = state.symbols, state.neighbors
         for a, sa in state.atoms:
             if is_metal(sa) or not ctx.may_react(a):
@@ -344,7 +344,7 @@ class SixCenterElimination:
                                 if (y in (x, a, b, z) or sym[y] not in self.acceptors
                                         or z in nb[y] or not ctx.may_react(y)):
                                     continue
-                                new = _with_new_bonds(state, x, [a], break_=[(b, z)],
+                                new = with_new_bonds(state, x, [a], break_=[(b, z)],
                                                       form=[(y, z)],
                                                       untouch=_untouch_of(state, z))
                                 if ctx.valence_ok(new, (x, a, b, z, y, w)):
@@ -369,7 +369,7 @@ class ReductiveElimination:
     adsorbate_only: bool = False
     name: str = "reductive_elimination"
 
-    def moves(self, state: NetworkState, ctx: _Context):
+    def moves(self, state: NetworkState, ctx: MoveContext):
         sym, nb = state.symbols, state.neighbors
         for m, s in state.atoms:
             if not _center_ok(m, s, self.centers, self.adsorbate_only, ctx):
@@ -387,7 +387,7 @@ class ReductiveElimination:
                     if (not self.allow_three_membered
                             and ((nb[b] & nb[c]) - {m})):
                         continue
-                    new = _with_new_bonds(state, m, [b, c], form=[(b, c)])
+                    new = with_new_bonds(state, m, [b, c], form=[(b, c)])
                     if ctx.valence_ok(new, (m, b, c)):
                         yield (f"{sym[b]}-{s}-{sym[c]} -> {s} + "
                                f"{sym[b]}-{sym[c]}"), new
@@ -410,7 +410,7 @@ class OxidativeAddition:
     adsorbate_only: bool = False
     name: str = "oxidative_addition"
 
-    def moves(self, state: NetworkState, ctx: _Context):
+    def moves(self, state: NetworkState, ctx: MoveContext):
         comp, sym, nb = _component_of(state), state.symbols, state.neighbors
         for m, s in state.atoms:
             if not _center_ok(m, s, self.centers, self.adsorbate_only, ctx):
@@ -449,7 +449,7 @@ class AlphaTransfer:
     adsorbate_only: bool = False
     name: str = "alpha_transfer"
 
-    def moves(self, state: NetworkState, ctx: _Context):
+    def moves(self, state: NetworkState, ctx: MoveContext):
         sym, nb = state.symbols, state.neighbors
         for m, s in state.atoms:
             if not _center_ok(m, s, self.centers, self.adsorbate_only, ctx):
@@ -483,7 +483,7 @@ class Homolysis:
     adsorbate_only: bool = False
     name: str = "homolysis"
 
-    def moves(self, state: NetworkState, ctx: _Context):
+    def moves(self, state: NetworkState, ctx: MoveContext):
         sym, nb = state.symbols, state.neighbors
         for a, b in sorted(state.bonds):
             if not (ctx.may_react(a) and ctx.may_react(b) and ctx.may_break(a, b)):
@@ -506,11 +506,11 @@ class Homolysis:
                     and sym[b] not in self.centers:
                 continue
             new = state.edit(break_=cut)
-            if b in _piece(new, a):
+            if b in covalent_piece(new, a):
                 continue          # ring opening would leave a diradical
             yield (f"{sym[a]}-{sym[b]} -> "
-                   f"{hill_formula(sym[k] for k in _piece(new, a))}. + "
-                   f"{hill_formula(sym[k] for k in _piece(new, b))}."), new
+                   f"{hill_formula(sym[k] for k in covalent_piece(new, a))}. + "
+                   f"{hill_formula(sym[k] for k in covalent_piece(new, b))}."), new
 
 
 def gas_valid(state: NetworkState) -> bool:

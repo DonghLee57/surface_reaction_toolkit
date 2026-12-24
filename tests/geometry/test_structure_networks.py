@@ -14,7 +14,12 @@ from ase import Atoms
 from ase.build import fcc111
 
 from srxnkit.evidence.verdicts import Severity
-from srxnkit.geometry import half_reaction_network
+from srxnkit.geometry import (
+    coadsorbed_network,
+    gas_phase_network,
+    half_reaction_network,
+)
+from srxnkit.geometry.structure_networks import BOND_CHANGE
 
 
 def hydroxylated(bottom=True):
@@ -113,6 +118,7 @@ def test_an_organic_molecule_physisorbs_then_cleaves():
     assert gas == {"CH4O"}
 
 
+@pytest.mark.slow
 def test_reach_in_space_through_proximity():
     """reach 1 from Ti: only its own O.  With reach_A the neighboring
     hydroxyls (2.77 A apart on Pt(111)) are one step away, so a second HCl
@@ -147,6 +153,7 @@ def test_gas_phase_network_from_structures():
         ("C2H6O", "C2H6O"), ("C2H4", "C2H6O", "H2O")}
 
 
+@pytest.mark.slow
 def test_coadsorbed_network_precursor_and_inhibitor_on_slab():
     """TiCl4 + dimethyl ether on hydroxylated Pt(111): co-adsorption,
     Langmuir-Hinshelwood ether cleavage (CH3Cl) across proximity + H-bond
@@ -188,3 +195,22 @@ def test_coadsorbed_network_on_surface_decomposition():
     assert net.verdicts[0].severity == Severity.PASS
     released = {f for st in net.states.values() for f, n in st.gas if n > 0}
     assert "C2H4" in released and "H2O" in released
+
+
+@pytest.mark.slow
+def test_the_builders_take_bond_changes_in_place_of_templates():
+    slab, precursor = hydroxylated(bottom=False), titanium_tetrachloride()
+    templates = half_reaction_network(slab, precursor, max_depth=1)
+    free = half_reaction_network(slab, precursor, max_depth=1, families=BOND_CHANGE)
+    assert set(templates.states) <= set(free.states)
+    assert {edge.family for edge in free.edges} == {"bond_change"}
+    limited = coadsorbed_network(slab, [precursor], max_depth=1, families=BOND_CHANGE,
+                                 max_doses={"Cl4Ti": 0})
+    assert all(state.gas_dict.get("Cl4Ti", 0) == 0 for state in limited.states.values())
+
+    water = Atoms("OHH", positions=[[0, 0, 0], [0.96, 0, 0], [-0.24, 0.93, 0]])
+    def joined(**changed):
+        net = gas_phase_network(precursor, water, max_depth=1, families=BOND_CHANGE,
+                                **changed)
+        return [s for s in net.states.values() if len(s.components()) == 1]
+    assert joined() and not joined(bimolecular=False)

@@ -8,10 +8,10 @@ import pytest
 
 from srxnkit.saddles import (
     PushDesign,
-    pushed_hessian,
     soft_directions,
     stiffness_quotient,
 )
+from srxnkit.saddles.curvature import finite_difference_hessian
 
 # Six saddles around a circle in the plane: pushing at angle a ends on the
 # saddle whose 60-degree sector holds a. One sector is low (0.2 eV), the rest
@@ -115,7 +115,7 @@ def test_the_stiffness_quotient_is_the_push_curvature_over_the_softest():
     def objective(x):
         return 0.5 * float(stiffness @ (x * x)), -stiffness * x
 
-    block, calls = pushed_hessian(objective, np.zeros(4), [0, 1, 2])
+    block, calls = finite_difference_hessian(objective, np.zeros(4), coordinates=[0, 1, 2])
     assert calls == 6 and np.allclose(block, np.diag([5.0, 1.0, 3.0]))
     assert stiffness_quotient(block, [0, 1, 2], [0, 1, 0, 0]) == pytest.approx(1.0)
     assert stiffness_quotient(block, [0, 1, 2], [1, 0, 0, 7]) == pytest.approx(5.0)

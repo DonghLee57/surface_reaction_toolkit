@@ -58,6 +58,7 @@ from ..networks import (
     Addition12,
     AlphaTransfer,
     Association,
+    BondChange,
     BondMetathesis,
     ContactExchange,
     Dissociation,
@@ -83,6 +84,7 @@ from ..surfaces.functional_groups import find_groups
 from .exchange import molecule_center
 
 __all__ = [
+    "BOND_CHANGE",
     "ORGANIC_ELEMENTS",
     "coadsorbed_families",
     "coadsorbed_network",
@@ -98,9 +100,27 @@ __all__ = [
     "surface_ligands",
 ]
 
+#: ``families=`` this in a builder below: every step valence allows
+#: (:class:`~srxnkit.networks.BondChange`) in place of the templates
+BOND_CHANGE = "bond_change"
+
 #: a molecule of only these elements has no metal center to bind by: its
 #: chemistry on a hydroxylated surface is a hydrogen bond, then exchange
 ORGANIC_ELEMENTS = frozenset({"H", "C", "N", "O", "F", "S", "Cl", "Br", "I"})
+
+
+def _bond_changes(molecules=(), *, reach: int, max_doses=1, bimolecular=False,
+                  allow_radicals=False) -> list:
+    """The one family that stands for all templates of the same ``reach``.  A
+    template counts from the metal to the atom it binds; a bond change
+    between the two atoms that bond, a ligand and a proton one farther each.
+    A ``max_doses`` by formula gives each molecule a family of its own."""
+    common = dict(reach=reach + 2, bimolecular=bimolecular,
+                  extra_unpaired=2 if allow_radicals else 0)
+    if not isinstance(max_doses, dict):
+        return [BondChange(molecules=tuple(molecules), max_doses=max_doses, **common)]
+    return [BondChange(molecules=(m,), max_doses=int(max_doses.get(m.formula, 1)), **common)
+            for m in molecules]
 
 
 def is_organic(molecule) -> bool:
@@ -202,7 +222,7 @@ def half_reaction_network(slab, precursor, *, group: str = "O-H",
                           max_depth: int = 2, reach: int = 3, max_doses: int = 1,
                           symmetry: bool = True, beam=None, score=None,
                           max_states: int = 5000, scale: float = BOND_SCALE,
-                          reach_A: float | None = None):
+                          reach_A: float | None = None, bimolecular: bool = False):
     """The network of ``precursor`` (an ASE ``Atoms``) reacting with the
     ``group`` groups on the ``side`` of ``slab``, to ``max_depth`` steps.
 
@@ -212,7 +232,9 @@ def half_reaction_network(slab, precursor, *, group: str = "O-H",
     one step apart for ``reach`` (:func:`proximity_pairs`); ``None`` counts
     bonds only.
 
-    ``families`` replaces :func:`default_families`; ``center`` the
+    ``families`` replaces :func:`default_families` (:data:`BOND_CHANGE`: no
+    templates, and with ``bimolecular`` also between atoms that no path
+    joins); ``center`` the
     precursor's center index (:func:`.exchange.molecule_center` otherwise);
     ``symmetry=False`` skips the layer operations (every placement its own
     state).  Returns the
@@ -226,7 +248,10 @@ def half_reaction_network(slab, precursor, *, group: str = "O-H",
     reactive = parent_atoms | terminals | cations
     k = int(molecule_center(precursor, center))
     molecule = Molecule.from_graph(graph_data(precursor, scale=scale), k)
-    if families is None and is_organic(precursor):
+    if families == BOND_CHANGE:
+        families = _bond_changes([molecule], reach=reach, max_doses=max_doses,
+                                 bimolecular=bimolecular)
+    elif families is None and is_organic(precursor):
         families = organic_families(molecule, parent=parent_el, terminal=terminal_el,
                                     reach=reach, max_doses=max_doses)
     elif families is None:
@@ -289,12 +314,14 @@ def coreactant_network(slab, coreactant, *, center: str = "Al", side: str = "top
                        families=None, max_depth: int = 2, reach: int = 2,
                        max_doses: int = 1, symmetry: bool = True, beam=None,
                        score=None, max_states: int = 5000,
-                       scale: float = BOND_SCALE, reach_A: float | None = None):
+                       scale: float = BOND_SCALE, reach_A: float | None = None,
+                       bimolecular: bool = False):
     """The network of ``coreactant`` (ASE ``Atoms``, H2O) on a slab whose
     ``center`` atoms carry ligands (:func:`surface_ligands`): framework = the
     slab without the ligands, reactive = the ligand-bearing centers and their
     ligands.  ``reach_A`` -- ligand-bearing centers within that distance are
-    one step apart for ``reach``."""
+    one step apart for ``reach``.  ``families`` and ``bimolecular`` as in
+    :func:`half_reaction_network`."""
     ligands = surface_ligands(slab, center, side=side, scale=scale)
     if not ligands:
         raise ValueError(f"no ligands on the {center} atoms of the {side} side")
@@ -306,7 +333,10 @@ def coreactant_network(slab, coreactant, *, center: str = "Al", side: str = "top
     perms = layer_permutations(slab) if symmetry else None
     k = int(molecule_center(coreactant))
     molecule = Molecule.from_graph(graph_data(coreactant, scale=scale), k)
-    if families is None:
+    if families == BOND_CHANGE:
+        families = _bond_changes([molecule], reach=reach, max_doses=max_doses,
+                                 bimolecular=bimolecular)
+    elif families is None:
         families = coreactant_families(molecule, center=center, reach=reach,
                                        max_doses=max_doses)
     near = [] if reach_A is None else proximity_pairs(slab, ligands, reach_A)
@@ -387,7 +417,7 @@ def coadsorbed_network(slab, molecules, *, group: str = "O-H",
                        include_coadsorbate_reactions: bool = True,
                        allow_radicals: bool = False,
                        allow_metal_surface_bonds: bool = False,
-                       verify_keys: bool = False):
+                       verify_keys: bool = False, bimolecular: bool = False):
     """Reaction network of multiple gas ``molecules`` (sequence of ASE
     ``Atoms``: e.g. precursor + inhibitor or precursor + co-reactant)
     co-adsorbing on ``slab``'s ``group`` sites, decomposing on the surface,
@@ -399,7 +429,9 @@ def coadsorbed_network(slab, molecules, *, group: str = "O-H",
     reachable for Langmuir-Hinshelwood steps.  ``allow_metal_surface_bonds``
     -- a bare metal substrate: an adsorbate metal touching a slab metal is
     bonded to it when a structure is read back
-    (:func:`.network_states.state_of`).
+    (:func:`.network_states.state_of`).  ``families`` and ``bimolecular`` as
+    in :func:`half_reaction_network`; :data:`BOND_CHANGE` makes no hydrogen
+    bonds, which change no bond.
     """
     mols_in = list(molecules)
     if not mols_in:
@@ -414,7 +446,10 @@ def coadsorbed_network(slab, molecules, *, group: str = "O-H",
         c_arg = None if centers is None else centers[idx]
         k = int(molecule_center(m, c_arg))
         mols.append(Molecule.from_graph(graph_data(m, scale=scale), k))
-    if families is None:
+    if families == BOND_CHANGE:
+        families = _bond_changes(mols, reach=reach, max_doses=max_doses,
+                                 bimolecular=bimolecular, allow_radicals=allow_radicals)
+    elif families is None:
         acceptors = tuple(sorted({root.symbols[j] for j in cations})) or (parent_el,)
         families = coadsorbed_families(
             mols, parent=parent_el, terminal=terminal_el, acceptors=acceptors,
@@ -471,21 +506,28 @@ def gas_phase_network(*molecules, families=None, max_depth: int = 2,
                       max_states: int = 5000, scale: float = BOND_SCALE,
                       verify_keys: bool = False,
                       allow_radicals: bool = False,
-                      self_bimolecular: bool = False):
+                      self_bimolecular: bool = False, bimolecular: bool | None = None):
     """The gas-phase network of ``molecules`` (ASE ``Atoms``), alone or
     together: bond graphs from the structures, :func:`gas_families` unless
     ``families`` is given, ``max_depth`` steps.  With ``self_bimolecular=True``
     and a single reactant, two copies are placed side by side so dimerization
     and ligand scrambling are included.  With ``allow_radicals=True``,
-    monoradical homolysis channels are enabled.  States' products are
+    monoradical homolysis channels are enabled.  ``bimolecular`` -- separate
+    molecules react with each other; ``None``: when there are several.
+    ``families`` may be :data:`BOND_CHANGE`.  States' products are
     :func:`~srxnkit.networks.molecules_of`."""
     if not molecules:
         raise ValueError("give at least one molecule")
     if self_bimolecular and len(molecules) == 1:
         molecules = (molecules[0], molecules[0])
     mols = [Molecule.from_graph(graph_data(m, scale=scale), 0) for m in molecules]
-    if families is None:
-        families = gas_families(reach=reach, bimolecular=len(mols) > 1,
+    if bimolecular is None:
+        bimolecular = len(mols) > 1
+    if families == BOND_CHANGE:
+        families = _bond_changes(reach=reach, bimolecular=bimolecular,
+                                 allow_radicals=allow_radicals)
+    elif families is None:
+        families = gas_families(reach=reach, bimolecular=bimolecular,
                                 allow_radicals=allow_radicals)
     return enumerate_gas_network(mols, families, max_depth=max_depth, beam=beam,
                                  score=score, max_states=max_states,

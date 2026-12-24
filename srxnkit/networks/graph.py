@@ -9,8 +9,8 @@ from dataclasses import dataclass, field
 from functools import cached_property
 
 from ..evidence.verdicts import Severity, Verdict
-from .keys import _check_permutations, _collision_verdict, _resolve, canonical_key
-from .states import DEFAULT_MAX_DEGREE, NetworkState, _Context
+from .keys import canonical_key, check_permutations, collision_verdict, resolved_key
+from .states import DEFAULT_MAX_DEGREE, MoveContext, NetworkState, named_ledger
 
 __all__ = [
     "NetworkEdge",
@@ -53,6 +53,8 @@ class ReactionNetwork:
     templates: list = field(default_factory=list, repr=False)
     context: object = field(default=None, repr=False)
     permutations: list = field(default_factory=list, repr=False)
+    #: keys worked out so far, by state: the same moves are asked for again
+    known_keys: dict = field(default_factory=dict, repr=False, compare=False)
 
     @cached_property
     def names(self) -> dict:
@@ -68,7 +70,7 @@ class ReactionNetwork:
 
     def describe(self, key: str) -> str:
         st = self.states[key]
-        gas = " ".join(f"{'+' if n > 0 else ''}{n} {f}(g)" for f, n in st.gas)
+        gas = " ".join(f"{'+' if n > 0 else ''}{n} {f}(g)" for f, n in named_ledger(st.ledger).items())
         return f"{self.names[key]}: {st.adsorbate_formula(self.framework)}* {gas}".rstrip()
 
     def find(self, predicate) -> list:
@@ -141,7 +143,9 @@ class ReactionNetwork:
         return steps
 
     def key(self, state: NetworkState) -> str:
-        return canonical_key(state, self.framework, self.permutations)
+        if state not in self.known_keys:
+            self.known_keys[state] = canonical_key(state, self.framework, self.permutations)
+        return self.known_keys[state]
 
     def moves(self, source: str, target: str | None = None) -> list:
         """The moves out of the representative of ``source`` (onto ``target``
@@ -234,8 +238,8 @@ def enumerate_network(root: NetworkState, templates, *, framework,
         near.setdefault(j, set()).add(i)
     perms = [list(map(int, p)) for p in (permutations or [])]
     if perms:
-        _check_permutations(root, framework, perms)
-    ctx = _Context(framework=framework,
+        check_permutations(root, framework, perms)
+    ctx = MoveContext(framework=framework,
                    root_ids=frozenset(i for i, _ in root.atoms),
                    reactive=None if reactive is None else frozenset(reactive),
                    max_degree=DEFAULT_MAX_DEGREE if max_degree is None else max_degree,
@@ -244,8 +248,12 @@ def enumerate_network(root: NetworkState, templates, *, framework,
                    closed_shell_release=closed_shell_release,
                    allow_metal_surface_bonds=allow_metal_surface_bonds)
 
+    known: dict = {}
+
     def key_of(st):
-        return canonical_key(st, framework, perms)
+        if st not in known:
+            known[st] = canonical_key(st, framework, perms)
+        return known[st]
 
     k0 = key_of(root)
     states, depth, edges = {k0: root}, {k0: 0}, []
@@ -256,7 +264,13 @@ def enumerate_network(root: NetworkState, templates, *, framework,
         for src in frontier:
             st = states[src]
             for tmpl in templates:
+                last = ck = None
                 for label, before in tmpl.moves(st, ctx):
+                    if before is last:           # one more path to the same state
+                        if ck not in (None, src):
+                            counts[(src, ck, tmpl.name)] += 1
+                        continue
+                    last, ck = before, None
                     child = ctx.released(before)
                     if child is None:
                         continue
@@ -264,7 +278,7 @@ def enumerate_network(root: NetworkState, templates, *, framework,
                         continue
                     ck = key_of(child)
                     if verify_keys:
-                        ck, new_collision = _resolve(child, ck, states, found,
+                        ck, new_collision = resolved_key(child, ck, states, found,
                                                      framework, perms)
                         collisions += new_collision
                     if ck == src:
@@ -308,11 +322,11 @@ def enumerate_network(root: NetworkState, templates, *, framework,
         if not frontier:
             break
     if verify_keys:
-        verdicts.append(_collision_verdict(collisions, len(states)))
+        verdicts.append(collision_verdict(collisions, len(states)))
     verdicts.insert(0, atom_balance(states, root))
     return ReactionNetwork(k0, states, depth, edges, framework, verdicts, truncated,
                            parents=parents, templates=list(templates), context=ctx,
-                           permutations=perms)
+                           permutations=perms, known_keys=known)
 
 
 def prune(network: ReactionNetwork, energies: dict, *, max_step_eV: float,
@@ -365,6 +379,7 @@ def prune(network: ReactionNetwork, energies: dict, *, max_step_eV: float,
                              parents={k: v for k, v in network.parents.items()
                                       if k in states},
                              templates=network.templates, context=network.context,
-                             permutations=network.permutations)
+                             permutations=network.permutations,
+                             known_keys=network.known_keys)
     pruned.__dict__["names"] = {k: network.names[k] for k in states}   # keep names
     return pruned

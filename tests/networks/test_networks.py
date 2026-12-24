@@ -8,6 +8,7 @@ precursors are trimethylaluminum (by-product CH4) and TiCl4 (HCl).
 
 from collections import Counter
 
+import numpy as np
 import pytest
 
 from srxnkit.evidence.verdicts import Severity
@@ -794,3 +795,18 @@ def test_adsorbate_only_keeps_slab_metals_from_being_centers():
 
     assert grown(False) > 1
     assert grown(True) == 1
+
+
+def test_colorings_refined_together_are_those_refined_one_by_one():
+    """Random graphs with contacts, unconnected atoms and a hub."""
+    from srxnkit.graphs.identity import refined_colorings, refined_colors
+    rng = np.random.default_rng(3)
+    for n in (1, 2, 9, 14):
+        pairs = [(i, j) for i in range(n) for j in range(i) if rng.random() < 2.0 / n]
+        near = {i: {a + b - i for a, b in pairs if i in (a, b)} for i in range(n)}
+        touch = {0: {n - 1}, n - 1: {0}} if n > 2 else {}
+        colorings = [[str(s) for s in rng.choice(["C", "H", "O@1", "O@12"], n)]
+                     for _ in range(6)]
+        assert refined_colorings(colorings, near, touch) == [
+            sorted(refined_colors(dict(enumerate(c)), near, touch).values())
+            for c in colorings]

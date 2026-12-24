@@ -8,6 +8,7 @@ from collections import Counter, deque
 from dataclasses import dataclass, field
 from functools import cached_property
 from itertools import combinations, product
+from typing import NamedTuple
 
 from ..graphs.bonds import (
     bonded_neighbors,
@@ -16,19 +17,25 @@ from ..graphs.bonds import (
     reached_atoms,
 )
 from ..graphs.elements import HYDROGEN_BOND_ELEMENTS, STANDARD_VALENCE, is_metal
+from ..graphs.identity import graph_name
 
 __all__ = [
     "DEFAULT_MAX_DEGREE",
+    "GasSpecies",
     "Molecule",
     "NetworkState",
     "bond_orders",
     "closed_shell",
     "dative_donor",
+    "gas_species",
     "hill_formula",
     "molecules_of",
+    "multiple_bonds",
+    "named_ledger",
     "radical_shell",
     "release",
     "slipped_donors",
+    "species_names",
 ]
 
 
@@ -61,8 +68,48 @@ def _composition(formula: str) -> Counter:
     return out
 
 
-def _gas_tuple(gas: dict) -> tuple:
-    return tuple(sorted((str(f), int(n)) for f, n in gas.items() if int(n) != 0))
+class GasSpecies(NamedTuple):
+    """A molecule of the gas: its formula, and the name of its bond graph
+    (:func:`~srxnkit.graphs.identity.graph_name`), which tells isomers apart."""
+
+    formula: str
+    graph: str
+
+
+def gas_species(symbols: dict, bonds) -> GasSpecies:
+    """The species of the molecule with these atoms and bonds."""
+    return GasSpecies(hill_formula(symbols.values()), graph_name(symbols, bonds))
+
+
+def _by_formula(ledger: dict) -> tuple:
+    """``ledger`` as ``(gas, species)``: the counts by formula, and those of
+    the entries whose graph is known."""
+    gas, species = Counter(), {}
+    for what, n in ledger.items():
+        if isinstance(what, GasSpecies):
+            gas[what.formula] += int(n)
+            species[what] = int(n)
+        else:
+            gas[str(what)] += int(n)
+    return tuple(tuple(sorted((k, n) for k, n in counts.items() if n))
+                 for counts in (gas, species))
+
+
+def species_names(species) -> dict:
+    """A name for each of ``species``: the formula, with the first letters of
+    its graph's name where two of them share it."""
+    species = set(species)
+    shared = Counter(k.formula for k in species if isinstance(k, GasSpecies))
+    return {k: (k if not isinstance(k, GasSpecies) else k.formula if shared[k.formula] < 2
+                else f"{k.formula}[{k.graph[:4]}]") for k in species}
+
+
+def named_ledger(ledger: dict) -> dict:
+    """``ledger`` by name (:func:`species_names`)."""
+    names, out = species_names(ledger), Counter()
+    for k, n in ledger.items():
+        out[names[k]] += n
+    return {k: n for k, n in sorted(out.items()) if n}
 
 
 # ---------------------------------------------------------------------------
@@ -87,7 +134,11 @@ class NetworkState:
     ``atoms`` -- ``((id, symbol), ...)`` sorted by id; ids are labels, not
     positions in an array, so removing atoms renumbers nothing.  ``bonds`` --
     ``{(i, j)}`` with ``i < j``.  ``gas`` -- ``((formula, n), ...)``: ``n > 0``
-    molecules released to the gas, ``n < 0`` taken from it.  ``contacts`` --
+    molecules released to the gas, ``n < 0`` taken from it.  ``species`` --
+    the same by :class:`GasSpecies`, where the graph is known: a molecule that
+    came and left as its isomer nets to nothing by formula and to two entries
+    here.  Both enter the canonical key; :attr:`ledger` has all of it, to give
+    to another state.  ``contacts`` --
     hydrogen bonds ``{(i, j)}``, ``i < j``: not covalent (no valence), but
     they hold a piece on the surface and enter the canonical key.
     """
@@ -96,6 +147,7 @@ class NetworkState:
     bonds: frozenset
     gas: tuple = ()
     contacts: frozenset = frozenset()
+    species: tuple = ()
 
     @staticmethod
     def _pairs(pairs, ids, what):
@@ -112,12 +164,15 @@ class NetworkState:
     def from_graph(cls, symbols: dict, bonds, gas: dict | None = None,
                    contacts=()):
         """From ``{id: symbol}`` and bonded pairs, as
-        ``srxnkit.graphs.bonds.graph_data`` gives them."""
+        ``srxnkit.graphs.bonds.graph_data`` gives them.  ``gas`` counts
+        molecules by :class:`GasSpecies`, or by formula when only that is
+        known."""
         atoms = tuple(sorted((int(k), str(v)) for k, v in symbols.items()))
         ids = {k for k, _ in atoms}
         bonds = cls._pairs(bonds, ids, "bond")
         contacts = cls._pairs(contacts, ids, "contact") - bonds
-        return cls(atoms, bonds, _gas_tuple(gas or {}), contacts)
+        by_formula, species = _by_formula(gas or {})
+        return cls(atoms, bonds, by_formula, contacts, species)
 
     @cached_property
     def symbols(self) -> dict:
@@ -134,6 +189,17 @@ class NetworkState:
     @property
     def gas_dict(self) -> dict:
         return dict(self.gas)
+
+    @property
+    def ledger(self) -> dict:
+        """``{species: n}`` of the exchange with the gas; a formula stands for
+        what is known by it only."""
+        out = dict(self.species)
+        rest = Counter(self.gas_dict)
+        for one, n in self.species:
+            rest[one.formula] -= n
+        out.update((f, n) for f, n in rest.items() if n)
+        return out
 
     @property
     def next_id(self) -> int:
@@ -205,7 +271,7 @@ class NetworkState:
         for i, j in touch:
             contacts.add((min(i, j), max(i, j)))
         contacts = {c for c in contacts if c[0] not in gone and c[1] not in gone}
-        ledger = Counter(self.gas_dict)
+        ledger = Counter(self.ledger)
         for f, n in (gas or {}).items():
             ledger[f] += n
         return NetworkState.from_graph(symbols, bonds, dict(ledger), contacts)
@@ -234,6 +300,10 @@ class Molecule:
     def formula(self) -> str:
         return hill_formula(self.symbols.values())
 
+    @cached_property
+    def species(self) -> GasSpecies:
+        return gas_species(self.symbols, self.bonds)
+
     def ligands(self) -> list:
         """``(binding atom, atoms)`` of each piece left when the center goes."""
         return ligands_around(self.center, self.neighbors)
@@ -253,7 +323,7 @@ class Molecule:
 
 
 @dataclass
-class _Context:
+class MoveContext:
     framework: frozenset
     root_ids: frozenset
     reactive: frozenset | None
@@ -303,7 +373,7 @@ class _Context:
             return state
         if self.closed_shell_release and not _releases_closed_shell(state, self.framework):
             return None
-        return _release(state, self.framework)
+        return release(state, self.framework)
 
     def may_break(self, i: int, j: int) -> bool:
         """Framework-framework bonds belong to the slab and are not broken by
@@ -347,26 +417,27 @@ def _covalent_pieces(state: NetworkState, piece) -> list:
     return _pieces(sorted(piece), state.neighbors)
 
 
-def _release(state: NetworkState, framework) -> NetworkState:
-    """Move every piece that no longer reaches the framework to the gas,
-    dropping stale hydrogen-bond contacts first and counting each released
-    covalent molecule separately."""
+def _piece_species(state: NetworkState, piece) -> GasSpecies:
+    return gas_species({i: state.symbols[i] for i in piece},
+                       {(i, j) for i in piece for j in state.neighbors[i] if i < j})
+
+
+def release(state: NetworkState, framework) -> NetworkState:
+    """``state`` with every piece that reaches no ``framework`` atom moved to
+    the gas ledger, what the network does after every move: stale
+    hydrogen-bond contacts are dropped first, and each released covalent
+    molecule is counted separately."""
+    framework = frozenset(framework)
     state = _prune_stale_contacts(state)
     gone, gas = set(), Counter()
     for piece in state.components():
         if not piece & framework:
             gone |= piece
             for mol in _covalent_pieces(state, piece):
-                gas[hill_formula(state.symbols[i] for i in mol)] += 1
+                gas[_piece_species(state, mol)] += 1
     if not gone:
         return state
     return state.edit(remove=gone, gas=dict(gas))
-
-
-def release(state: NetworkState, framework) -> NetworkState:
-    """The state with every piece that reaches no ``framework`` atom moved
-    to the gas ledger -- what the network does after every move."""
-    return _release(state, frozenset(framework))
 
 
 def _valence_deficits(state: NetworkState, piece, valence=None):
@@ -385,6 +456,8 @@ def _valence_deficits(state: NetworkState, piece, valence=None):
         d = valence[sym[i]] - len(nb[i])
         if d < 0:
             return None
+        if sym[i] == "C" and len(nb[i]) == 1 and sym[next(iter(nb[i]))] in ("N", "O"):
+            d -= 2                # the lone pair of CO and of an isocyanide
         if d:
             deficit[i] = d
     nbr = {i: [j for j in nb[i] if j in piece] for i in deficit}
@@ -501,6 +574,36 @@ def bond_orders(state: NetworkState, valence=None) -> dict:
     return orders
 
 
+def multiple_bonds(symbols: dict, neighbors: dict, among=None) -> dict:
+    """``{(i, j): order}`` of the bonds of non-metals that are double (2) or
+    triple (3) in some Lewis structure: both bonds of a carbon dioxide, all six
+    of a benzene, but not the middle one of a butadiene.  A structure that has
+    no closed-shell one, a radical, counts every bond between two atoms
+    short of electrons.  ``among`` -- the atoms to look at; the rest is taken
+    as saturated."""
+    atoms = symbols if among is None else among
+    short = {i: STANDARD_VALENCE[symbols[i]] - len(neighbors[i]) for i in atoms
+             if symbols[i] in STANDARD_VALENCE}
+    short = {i: n for i, n in short.items() if n > 0}
+    on_metal = {i for i in short if any(is_metal(symbols[j]) for j in neighbors[i])}
+    # the carbon of CO and of an isocyanide keeps a lone pair and takes one
+    lone = {i for i in short if symbols[i] == "C" and len(neighbors[i]) == 1
+            and symbols[next(iter(neighbors[i]))] in ("N", "O") and short[i] == 3
+            and short.get(next(iter(neighbors[i]))) == 1}
+    out = {(i, j): 3 if {i, j} & lone else 1 + min(short[i], short[j], 2)
+           for i in short for j in neighbors[i] if i < j and j in short}
+    need = {i: n - 2 if i in lone else n for i, n in short.items() if i not in on_metal}
+    near = {i: [j for j in neighbors[i] if j in short] for i in need}
+    if _pi_match(dict(need), near, on_metal, {}) is None:
+        return out
+    for pair in list(out):
+        rest = {i: n - (i in pair) for i, n in need.items()}
+        if min(rest.values(), default=0) < 0 or _pi_match(
+                rest, near, on_metal, {}) is None:
+            del out[pair]
+    return out
+
+
 def dative_donor(state: NetworkState, pair) -> int:
     """The donor atom of a dative bond (the one that is not a metal)."""
     i, j = pair
@@ -523,11 +626,15 @@ def _releases_closed_shell(state: NetworkState, framework) -> bool:
     )
 
 
-def _doses(state: NetworkState, formula: str) -> int:
-    return max(0, -state.gas_dict.get(formula, 0))
+def doses_taken(state: NetworkState, molecule) -> int:
+    """How many of ``molecule`` the state holds, in whatever shape: one that
+    left as its isomer is still taken."""
+    ledger = state.ledger
+    return max(0, -ledger.get(gas_species(molecule.symbols, molecule.bonds), 0)
+               - ledger.get(molecule.formula, 0))
 
 
-def _ligands_of(state: NetworkState, center: int, framework) -> list:
+def removable_ligands(state: NetworkState, center: int, framework) -> list:
     """``(binding atom, atoms)`` of the ligands of an adsorbed center that
     contain no framework atom and hold it by one bond or by one pi system
     (chelating ligands are skipped); a pi system once for each of its atoms."""
@@ -537,7 +644,7 @@ def _ligands_of(state: NetworkState, center: int, framework) -> list:
             for b in sorted(state.donors(center, start))]
 
 
-def _with_new_bonds(state: NetworkState, center: int, leaving, *, break_=(),
+def with_new_bonds(state: NetworkState, center: int, leaving, *, break_=(),
                     **changes) -> NetworkState:
     """``state.edit`` with the bonds of ``center`` to the atoms ``leaving``
     broken, each of which forms a new bond in ``form``.
@@ -618,7 +725,7 @@ def slipped_donors(center: int, atom: int, symbols: dict, neighbors: dict, *,
     return sorted(found, key=lambda g: (len(g), sorted(g)))
 
 
-def _add_molecule(state: NetworkState, molecule: Molecule, broken=()):
+def with_molecule_added(state: NetworkState, molecule: Molecule, broken=()):
     """The molecule's atoms with fresh ids; returns (edit kwargs, id map)."""
     base = state.next_id
     ids = {k: base + n for n, k in enumerate(sorted(molecule.symbols))}

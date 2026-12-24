@@ -7,8 +7,8 @@ the known part is kept and only the changed part is guessed:
 * a bond both graphs have keeps the length it has in the reference positions,
   and so does the angle between two such bonds on a center whose neighbors do
   not change;
-* a new bond gets the sum of covalent radii, shorter when the step makes it a
-  multiple one, and the angles on a changed center are those of its number of
+* a new bond, and one whose order the step changes, gets the sum of covalent
+  radii, those of a double or triple bond where it is one, and the angles on a changed center are those of its number of
   neighbors (a lower bound where that number does not fix them: an oxide's
   oxygen, a metal);
 * atoms two bonds apart or closer aside, no pair comes nearer than
@@ -38,7 +38,13 @@ from ..graphs.bonds import (
     covalent_radius,
 )
 from ..graphs.contacts import CONTACT_SCALE, contact_distance, contact_radius
-from ..graphs.elements import STANDARD_VALENCE, is_metal
+from ..graphs.elements import (
+    DOUBLE_BOND_RADIUS_A,
+    STANDARD_VALENCE,
+    TRIPLE_BOND_RADIUS_A,
+    is_metal,
+)
+from ..networks import multiple_bonds
 from ..numerics import minimum_image
 
 __all__ = ["APART_SCALE", "Embedding", "embed_graph"]
@@ -47,8 +53,6 @@ __all__ = ["APART_SCALE", "Embedding", "embed_graph"]
 #: :data:`~srxnkit.graphs.bonds.BOND_SCALE` (1.2), where a bond is read
 APART_SCALE = 1.3
 
-#: a double bond over the single one
-_MULTIPLE = 0.87
 #: H2, A: twice the covalent radius of H is too short by a sixth
 _H2_A = 0.74
 _POLAR = frozenset({"N", "O", "F"})
@@ -95,6 +99,16 @@ def _angle(symbols, center, nb, short) -> tuple[float, bool]:
     if s in ("N", "O") and sum(covalent_radius(symbols[j]) > 1.0 for j in nb) > 1:
         return (125.0 if n == 2 else 110.0), False
     return 104.0, False
+
+
+def _multiple_length(symbols, i, j, short, order) -> float:
+    """The length of the bond ``i-j``, A.  An atom has its radius of a triple
+    bond in one, and also between two double bonds, as the carbon of CO2."""
+    here = order.get((i, j), 1)
+    if here == 1:
+        return covalent_radius(symbols[i]) + covalent_radius(symbols[j])
+    return sum((TRIPLE_BOND_RADIUS_A if short[k] > 1 or here == 3
+                else DOUBLE_BOND_RADIUS_A)[symbols[k]] for k in (i, j))
 
 
 def embed_graph(positions, symbols, bonds: Iterable, mobile: Iterable, *,
@@ -158,14 +172,19 @@ def embed_graph(positions, symbols, bonds: Iterable, mobile: Iterable, *,
     short = [max(0, STANDARD_VALENCE.get(s, 0) - len(nb[i])) for i, s in enumerate(symbols)]
     was_short = [max(0, STANDARD_VALENCE.get(s, 0) - len(old[i])) for i, s in enumerate(symbols)]
 
+    look = set(mobile.tolist()) | {k for i in mobile.tolist() for k in nb[i] | old[i]}
+    look = [i for i in sorted(look) if short[i] or was_short[i]]
+    names = dict(enumerate(symbols))
+    order, was = multiple_bonds(names, nb, look), multiple_bonds(names, old, look)
+
     # springs: pair, distance, stiffness, and whether only a lower bound
     springs: dict = {}
     for i, j in bonds:
         if not (is_mobile[i] or is_mobile[j]):
             continue
-        multiple = min(short[i], short[j]) > min(was_short[i], was_short[j])
-        length = (covalent[i] + covalent[j]) * (_MULTIPLE if multiple else 1.0)
-        if (i, j) in known and not multiple:
+        length = _multiple_length(symbols, i, j, short, order)
+        changed = order.get((i, j), 1) != was.get((i, j), 1)
+        if (i, j) in known and not changed:
             length = distance(i, j)
         elif symbols[i] == symbols[j] == "H":
             length = _H2_A
@@ -270,6 +289,7 @@ def embed_graph(positions, symbols, bonds: Iterable, mobile: Iterable, *,
         moved = np.r_[fixed_image, shift]
         d0, k = np.r_[target, low], np.r_[stiff, np.full(len(low), repulsion)]
         one_sided = np.r_[lower, np.ones(len(low), bool)]
+        ends = np.r_[b, a]
 
         def energy(v):
             y = x.copy()
@@ -279,9 +299,7 @@ def embed_graph(positions, symbols, bonds: Iterable, mobile: Iterable, *,
             off = r - d0
             off[one_sided & (off > 0)] = 0.0
             g = (2 * k * off / r)[:, None] * d
-            grad = np.zeros_like(y)
-            np.add.at(grad, b, g)
-            np.add.at(grad, a, -g)
+            grad = np.array([np.bincount(ends, np.r_[c, -c], n) for c in g.T]).T
             return float(k @ off**2), grad[mobile].ravel()
 
         out = minimize(energy, x[mobile].ravel(), jac=True, method="L-BFGS-B",

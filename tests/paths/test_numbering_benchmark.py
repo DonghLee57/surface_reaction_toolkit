@@ -37,7 +37,12 @@ def cases():
         sys.path.remove(str(EXAMPLE))
 
 
-@pytest.mark.parametrize("k", range(1, 8))      # the first is the easiest: four equal amides
+#: quick enough for every run; the first case is the easiest, four equal amides
+QUICK = (3,)
+
+
+@pytest.mark.parametrize("k", [
+    pytest.param(k, marks=() if k in QUICK else pytest.mark.slow) for k in range(1, 8)])
 def test_ligands_go_around_and_no_farther_than_they_must(cases, k):
     case = cases[k]
     symbols = case.initial.get_chemical_symbols()

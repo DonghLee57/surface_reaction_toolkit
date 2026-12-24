@@ -45,16 +45,16 @@ from collections import Counter
 
 import numpy as np
 
-from ..graphs.bonds import BOND_SCALE, bond_pairs, radii_of
+from ..graphs.bonds import BOND_SCALE, bond_pairs, graph_data, radii_of
 from ..graphs.elements import HYDROGEN_BOND_A, HYDROGEN_BOND_ELEMENTS, is_metal
-from ..networks import NetworkState, release
+from ..networks import GasSpecies, NetworkState, gas_species, named_ledger, release
 from ..numerics import minimum_image
 from .embedding import embed_graph
 
 __all__ = ["EMBEDDING_RESTARTS", "HYDROGEN_BOND_A", "HYDROGEN_BOND_MAX_A",
            "build_structure", "fixed_ids", "gas_change", "ids_of",
-           "network_structures", "reads_metal_surface_bonds", "state_of",
-           "taken_molecule"]
+           "molecule_of", "network_structures", "reads_metal_surface_bonds",
+           "species_of", "state_of", "taken_molecule"]
 
 #: the longest H...acceptor distance read back as a contact, A
 HYDROGEN_BOND_MAX_A = 2.5
@@ -76,7 +76,8 @@ def state_of(atoms, ids, gas=(), framework=None, *, scale: float = BOND_SCALE,
     are dropped unless ``allow_metal_surface_bonds=True`` (for bare metal
     substrates where an adsorbate metal binds directly to slab metal atoms),
     and (``released``) pieces off the surface go to the gas ledger as the
-    network would put them."""
+    network would put them.  ``gas`` is the exchange so far, a state's
+    ``ledger``."""
     symbols = atoms.get_chemical_symbols()
     pairs = bond_pairs(atoms.get_positions(), symbols, atoms.get_cell(),
                        atoms.get_pbc(), scale=scale)
@@ -135,10 +136,12 @@ def state_of_graph_without_metal_contacts(
                              and not (i in framework and j in framework)))
 
 
-def _embedded(positions, symbols, bonds, mobile, cell, pbc, contacts) -> np.ndarray:
+def _embedded(positions, symbols, bonds, mobile, cell, pbc, contacts,
+              yielding=()) -> np.ndarray:
     """Positions with the graph ``bonds`` (:func:`embed_graph`); ``contacts``
     -- ``(acceptor, H)`` index pairs held at :data:`HYDROGEN_BOND_A`, the H's
-    donor on the far side of the H."""
+    donor on the far side of the H; ``yielding`` -- substrate atoms that move
+    as well when the bonds cannot be had with them where they are."""
     r = radii_of(symbols)
     donors: dict = {}
     for i, j in bonds:
@@ -151,8 +154,16 @@ def _embedded(positions, symbols, bonds, mobile, cell, pbc, contacts) -> np.ndar
         held[a, h] = HYDROGEN_BOND_A
         for dn in donors.get(h, ()):
             held[a, dn] = HYDROGEN_BOND_A + r[h] + r[dn]
-    return embed_graph(positions, symbols, bonds, mobile, cell=cell, pbc=pbc,
-                       contacts=held, restarts=EMBEDDING_RESTARTS).positions
+    def embedded(moving):
+        return embed_graph(positions, symbols, bonds, moving, cell=cell, pbc=pbc,
+                           contacts=held, restarts=EMBEDDING_RESTARTS)
+
+    got = embedded(mobile)
+    if yielding and (got.missing or got.extra):
+        freed = embedded(sorted({*mobile, *yielding}))
+        if len(freed.missing + freed.extra) < len(got.missing + got.extra):
+            got = freed
+    return got.positions
 
 
 def _free_direction(x, a, neighbors, normal, cell, pbc) -> np.ndarray:
@@ -184,7 +195,9 @@ def build_structure(parent, parent_state: NetworkState, target: NetworkState,
     lifts them that far along the normal (``+1`` top, ``-1`` bottom;
     :data:`~srxnkit.geometry.exchange.LIFT_A` is the usual choice); otherwise ``target`` must already be
     released.  ``fixed_ids`` are frozen
-    (``FixAtoms``).  Returns ``(atoms, ids, mismatched_bonds)``, the last the
+    (``FixAtoms``).  The rest of the framework stays where it is too, but for
+    the non-metal atoms bonded to a surface atom that gets a new partner: they
+    move when there is no room for it beside them.  Returns ``(atoms, ids, mismatched_bonds)``, the last the
     bonds the embedded guess has that the target has not, and back.
     """
     from ase import Atoms
@@ -232,19 +245,25 @@ def build_structure(parent, parent_state: NetworkState, target: NetworkState,
     mobile = [index[i] for i in ids if i not in framework and i not in set(fixed_ids)]
     cell, pbc = parent.get_cell(), parent.get_pbc()
     contacts = [(index[i], index[j]) for i, j in target.contacts]
-    pos = _embedded(pos, symbols, bonds, mobile, cell, pbc, contacts)
+    # what else a surface atom with a new partner holds makes room for it
+    crowded = {i for i in framework & set(index)
+               if target.neighbors[i] - parent_state.neighbors[i]}
+    yielding = [index[j] for i in crowded for j in target.neighbors[i]
+                if j in framework and j not in set(fixed_ids)
+                and not is_metal(target.symbols[j])]
+    pos = _embedded(pos, symbols, bonds, mobile, cell, pbc, contacts, yielding)
     if lift_A > 0.0:
         for piece in target.components():
             if piece & framework:
                 continue
             rows = [index[i] for i in piece]
             pos[rows] += np.array([0.0, 0.0, normal * lift_A])
-        pos = _embedded(pos, symbols, bonds, mobile, cell, pbc, contacts)
+        pos = _embedded(pos, symbols, bonds, mobile, cell, pbc, contacts, yielding)
     atoms = Atoms(symbols, positions=pos, cell=cell, pbc=pbc)
     frozen = [index[i] for i in fixed_ids if i in index]
     if frozen:
         atoms.set_constraint(FixAtoms(indices=frozen))
-    got = state_of(atoms, ids, target.gas, framework, released=False,
+    got = state_of(atoms, ids, target.ledger, framework, released=False,
                    allow_metal_surface_bonds=allow_metal_surface_bonds)
     want = state_of_graph_without_metal_contacts(
         target, framework, allow_metal_surface_bonds=allow_metal_surface_bonds)
@@ -263,15 +282,38 @@ def fixed_ids(atoms) -> set:
 
 
 def gas_change(before: NetworkState, after: NetworkState) -> dict:
-    """``{formula: change}`` of the gas ledger from ``before`` to ``after``."""
-    d = Counter(after.gas_dict)
-    d.subtract(before.gas_dict)
-    return {f: n for f, n in d.items() if n}
+    """``{name: change}`` of the gas from ``before`` to ``after``: a name is a
+    formula, or tells isomers of it apart (:func:`~srxnkit.networks.named_ledger`)."""
+    return named_ledger(_change(before, after))
 
 
-def taken_molecule(source: NetworkState, target: NetworkState) -> str | None:
-    """The formula of the molecule a move took from the gas, if any."""
-    taken = [f for f, n in gas_change(source, target).items() if n < 0]
+def _change(before: NetworkState, after: NetworkState) -> dict:
+    d = Counter(after.ledger)
+    d.subtract(before.ledger)
+    return {k: n for k, n in d.items() if n}
+
+
+def molecule_of(species, molecules: dict):
+    """The structure of a gas ``species`` among ``molecules``
+    (``{name: Atoms}``): the one with its bond graph, whatever its name, or
+    else the one named by its formula; ``None`` without either."""
+    if isinstance(species, GasSpecies):
+        for atoms in molecules.values():
+            if species_of(atoms) == species:
+                return atoms
+        return molecules.get(species.formula)
+    return molecules.get(species)
+
+
+def species_of(atoms) -> GasSpecies:
+    """The gas species of a molecule's structure."""
+    graph = graph_data(atoms)
+    return gas_species(graph["symbols"], graph["bonds"])
+
+
+def taken_molecule(source: NetworkState, target: NetworkState):
+    """The gas species a move took, if any."""
+    taken = [k for k, n in _change(source, target).items() if n < 0]
     if len(taken) > 1:
         raise ValueError(f"a move took several molecules: {taken}")
     return taken[0] if taken else None
@@ -289,7 +331,7 @@ def network_structures(network, slab, molecules: dict, *, normal: float = 1.0) -
 
     ``slab`` is the root's structure (its atom ``k`` is id ``k``);
     ``molecules`` -- ``{formula: Atoms}`` of every molecule a move takes from
-    the gas.  Returns ``{key: dict(atoms, ids, mismatched, changed)}``:
+    the gas (:func:`molecule_of`).  Returns ``{key: dict(atoms, ids, mismatched, changed)}``:
     ``mismatched`` the bonds the guess has that the state has not, and back;
     ``changed`` the ids that came from the gas or whose bonds differ from the
     root's -- the atoms the state is about.
@@ -311,7 +353,7 @@ def network_structures(network, slab, molecules: dict, *, normal: float = 1.0) -
         taken = taken_molecule(src, after)
         atoms, ids, mismatch = build_structure(
             out[parent]["atoms"], src, after, network.framework,
-            molecule=molecules.get(taken) if taken else None, normal=normal,
+            molecule=molecule_of(taken, molecules), normal=normal,
             fixed_ids=fixed, allow_metal_surface_bonds=reads_metal_surface_bonds(network))
         before, now = root_bonds, after.neighbors
         changed = [i for i in ids if i not in before or before[i] != now[i]]
