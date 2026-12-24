@@ -1,54 +1,158 @@
 # srxnkit
 
-Reaction analysis on a potential energy surface, driven by bond graphs.
+Reaction analysis on a potential energy surface, driven by bond graphs: which
+states and elementary steps a reaction has, where the atoms are in each, what
+barrier lies between them, and whether that barrier can be believed.
 
-* **Networks to structures**: reaction families on bond graphs generate
-  the states of a reaction, in the gas phase, on a surface or at an oxide's
-  reactive groups. Each state's graph is turned into a structure.
-* **Bands that start well**: the endpoints are renumbered without breaking
-  a bond, and the first images come from the graph. A ligand turns rigidly
-  about the metal that holds it instead of being dragged through it, so
-  that NEB and the strings converge from a sound start.
-* **Paths and saddles with evidence**: NEB with a climbing image, the
-  freezing and growing strings, dimer, ARTn, eigenvector following, and
-  connected paths through intermediates. Each result is judged by an
-  independent vibrational analysis and by a descent to the minima it joins.
-* **Surface states**: sites, symmetry-reduced placements, dissociated
-  candidates, slab sizes that are measured, and relaxed end states that are
-  read back.
+## What it does
 
-Thermochemistry is out of scope: partition functions, free energies,
-rates, coverage and microkinetics belong to the packages that build on
-srxnkit.
+A state of a reaction is a graph, its atoms joined by bonds, and an elementary
+step breaks and forms a few of them. On the energy surface $E(x)$ a state is
+a minimum, and a step is a first-order saddle: a point without forces whose
+Hessian has exactly one negative eigenvalue, and from which the two downhill
+paths end in the two minima. srxnkit goes from the one description to the
+other:
 
-## Status
+* **Networks**: reaction families, or valence alone, generate the states
+  and steps from a slab and its molecules, or in the gas. States that the
+  symmetry of the surface makes equal are one state.
+* **Structures**: each graph is turned into a structure with exactly its bonds.
+* **Bands that start well**: the ends are renumbered without breaking a bond,
+  and the ligands turn about the metal that holds them instead of being
+  dragged through it.
+* **Paths and saddles**: nudged elastic bands with a climbing image, growing
+  and freezing strings, dimer, ARTn, eigenvector following, and paths connected
+  through intermediates.
+* **Surfaces**: adsorption sites, dangling bonds and reactive groups, the
+  distinct placements of a molecule, and slab sizes that are measured.
 
-Scaffold: the layers are in place and empty, and are filled from the
-bottom up.
+Any ASE calculator can be used. Thermochemistry is out of scope: partition
+functions, free energies, rates and microkinetics belong to the packages that
+build on srxnkit.
+
+## Install
+
+Python 3.10 or later:
+
+    python -m pip install -e .              # numpy, scipy, ase, spglib, networkx
+    python -m pip install -e ".[dev]"       # also the tests and ruff
+
+The `plot` extra adds pictures of structures, and `draw` structural formulas.
+
+## Quick start
+
+The barrier of a copper adatom hopping on Cu(100), with ASE's EMT potential:
+
+```python
+from ase.build import add_adsorbate, fcc100
+from ase.calculators.emt import EMT
+from ase.constraints import FixAtoms
+from srxnkit.atoms import minimum_energy_path, relax_to_minimum
+
+slab = fcc100("Cu", size=(3, 3, 3), vacuum=6.0)
+slab.set_constraint(FixAtoms(mask=[atom.tag == 3 for atom in slab]))
+spacing = slab.cell[0, 0] / 3
+
+
+def adatom_at(x, y):
+    atoms = slab.copy()
+    add_adsorbate(atoms, "Cu", 1.8, position=(x, y))
+    return relax_to_minimum(atoms, EMT())["atoms"]
+
+
+path = minimum_energy_path(adatom_at(0.5 * spacing, 0.5 * spacing),
+                           adatom_at(1.5 * spacing, 0.5 * spacing), EMT())
+print(path["initial_barrier_eV"], path["trusted"])       # 0.420 True
+```
+
+The distinct sites of a surface, and the steps of a molecule with water:
+
+```python
+from ase import Atoms
+from ase.build import fcc111, molecule
+from srxnkit.geometry import gas_phase_network
+from srxnkit.surfaces import slab_sites
+
+distinct, every = slab_sites(fcc111("Cu", (3, 3, 4), vacuum=8.0))
+print([(site.kind, site.multiplicity) for site in distinct])
+# [('top', 9), ('bridge', 27), ('hollow', 9), ('hollow', 9)]
+
+t = 2.17 / 3**0.5
+ticl4 = Atoms("TiCl4", positions=[[0, 0, 0], [t, t, t], [-t, -t, t], [-t, t, -t], [t, -t, -t]])
+network = gas_phase_network(ticl4, molecule("H2O"), max_depth=1)
+for edge in network.edges:
+    print(edge.family, edge.label, edge.paths)
+```
+
+The [user guide](docs/USER_GUIDE.md) goes on from here. `examples/` holds
+three larger studies.
 
 ## Layers
 
-Each subpackage imports only the layers before it (`tests/test_layers.py`):
+Each subpackage imports only the ones before it, which a test enforces. The
+arrows show the order; use any layer without the ones after it.
 
-| layer | holds |
+```mermaid
+flowchart TB
+    subgraph plain["plain data"]
+        numerics --> evidence --> symmetry --> graphs --> networks
+        networks --> saddles --> paths
+    end
+    subgraph structures["ASE structures and calculators"]
+        atoms --> surfaces --> geometry --> computed_networks
+    end
+    paths --> atoms
+```
+
+| Layer | Holds |
 |---|---|
-| `numerics` | minimum images, units |
-| `evidence` | verdicts, the judgments of paths and saddles, vibrational modes from a Hessian, provenance |
-| `symmetry` | space, layer and molecular point groups |
-| `graphs` | bond graphs, element tables, contact distances, bond-preserving relabeling |
-| `networks` | reaction families, states, canonical keys, enumeration |
-| `saddles` | dimer, ARTn, eigenvector following, curvature, FIRE |
-| `paths` | first images with ligands going around their metal, NEB with a climbing image, strings, connected paths |
-| `atoms` | ASE structures as objectives, endpoints, graph band starts, searches and their verification |
-| `surfaces` | sites, reactive groups, placements, dissociated candidates, slab size, end states |
-| `geometry` | structures for network states and ligand exchanges |
-| `computed_networks` | networks relaxed, pruned, banded; drawings |
+| `numerics` | shortest periodic images, rotations, units |
+| `evidence` | verdicts, judgments of paths and saddles, vibrational modes, provenance |
+| `symmetry` | space, layer and molecular point groups, orbits |
+| `graphs` | bond graphs, element tables, contact distances, relabeling |
+| `networks` | states, reaction families, steps from valence alone, enumeration |
+| `saddles` | dimer, ARTn, eigenvector following, minimization |
+| `paths` | first images, elastic bands, strings, numbering of ligands |
+| `atoms` | minima, saddles and paths of ASE structures, with their checks |
+| `surfaces` | sites, dangling bonds, reactive groups, placements, slab size |
+| `geometry` | networks from structures, structures from graphs |
+| `computed_networks` | networks relaxed, pruned and given barriers; drawings |
+
+## Evidence
+
+A converged search is a point with small forces, no more. Each saddle is
+therefore checked apart from the search that found it: its modes are computed
+and the imaginary ones counted, and it is descended to both sides to see which
+minima it joins. Every check leaves a verdict that says what was measured, what
+was expected and what the check cannot see. A result built on another inherits
+its verdicts, and `trusted` is false as soon as one has failed. Nothing is
+hidden: a failed calculation is still returned, with the reason.
+
+## Benchmarks
+
+Expected answers come from symmetry, counting, an exhaustive search or an
+independently converged reference, never from the output of the code
+([docs/BENCHMARKS.md](docs/BENCHMARKS.md)):
+
+| Question | Systems | Result |
+|---|---|---|
+| distinct sites of a surface | 28 surfaces: fcc, bcc and hcp, stepped, kinked, a vacancy, Si, III-V, oxides | all; the same in a 2x2 cell, renumbered, turned, rounded to 1e-4 Å |
+| adatom barriers, EMT | hop and exchange on fcc(100), (110), (211) | within 3 meV, atoms within 0.05 Å |
+| states and steps of a network | 7 gas reactions, two with pi-bound ligands | one to one with an exhaustive search |
+| first images of a molecule that turned | 2 complexes | 9 force calls to converge; IDPP 555 and 632 |
+
+[docs/CASE_LOG.md](docs/CASE_LOG.md) records the failures found and how each
+was fixed.
 
 ## Development
 
-    python -m pip install -e ".[dev]"     # once; or PYTHONPATH="$PWD"
-    python -m pytest -q -n auto
+    python -m pytest -q -n auto                    # everything
+    python -m pytest -q -n auto -m "not slow"      # the quick run
     python -m ruff check srxnkit tests
+
+Without installing, set `PYTHONPATH` to the root of the repository.
+[docs/MODULE_MAP.md](docs/MODULE_MAP.md) says which function answers which
+question. See [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
 
 ## License
 
