@@ -84,24 +84,29 @@ saddle within 0.05 A.  These are properties of EMT and of this small cell, not
 of the metals.
 
 **Adatoms on stepped surfaces, EMT** (`tests/atoms/test_stepped_adatom_benchmark.py`).
-Hops as above, at the symmetric structure.  In the exchange on (110) the two
-atoms side by side are a minimum, not the saddle; the saddle before it is that
-of ASE's own climbing band, run to 0.003 eV/A.  Barriers in eV:
+Hops as above, at the symmetric structure, unless that is a minimum: the two
+atoms side by side in the exchange on (110), and the adatom half way along the
+step of Ag and Pt(211).  The saddle before it is then that of ASE's own
+climbing band, run to 0.003 eV/A.  Barriers in eV:
 
 | Process | Metal | Reference | `minimum_energy_path` |
 |---|---|---|---|
 | fcc(211), hop along the foot of the step | Al | 0.114 | 0.115 |
 | | Cu | 0.2305 | 0.2309 |
+| | Ag, to the rest half way (0.2306) | 0.2318 | 0.2319 |
+| | Pt, to the rest half way (0.4446) | 0.4494 | 0.4493 |
 | fcc(110), hop along the rows | Cu | 0.8326 | 0.8327 |
 | | Pt | 0.9665 | 0.9665 |
 | fcc(110), exchange, to the pair | Cu | 0.4038 | 0.4039 |
 | | Ag | 0.7453 | 0.7454 |
+| | Al, refined to 0.001 eV/A | 0.1812 | 0.1812 |
 
-The same limits, 3 meV and 0.05 A.  Tried and left out: the exchange of Al on
-(110) agrees in energy (0.181, 0.182) but the two saddles are 0.16 A apart; at
-the step, Ag and Pt have a lower saddle beside the symmetric structure
-(positions 0.24 and 0.26 A away, 1 and 5 meV), so that structure is no
-reference.
+The same limits, 3 meV and 0.05 A.  The Hessians of the last three saddles have
+one negative eigenvalue, and steepest descents from them end at the minimum and
+at the rest.  At the step the search between the outer minima gives one of two
+mirror images and reports the rest between them.  On Al(110) the mode next to
+the unstable one is very soft, 0.02 eV/A^2: at the usual convergence the energy
+is right to 1 meV and the saddle 0.16 A off.
 
 **Gas networks** (`tests/networks/test_network_benchmark.py`).  Sigma-bond
 metathesis with water, against a search written for the test that shares no
@@ -167,6 +172,17 @@ lattice, atoms moved by lattice vectors, atoms renumbered, everything turned
 and shifted.  Asked of the shortest image, superposition, the sites and
 symmetry of a slab, a molecule made whole across the boundary, a network
 and its state keys, and the first images of a band.
+
+## Hessians, saddles and chains
+
+| Question | Systems | Test |
+|---|---|---|
+| does a Hessian reduced by symmetry equal the full one | Morse clusters of T_d, O_h and D_3h symmetry; Cu on Cu(111) and (100), EMT | `tests/atoms/test_reduced_hessians.py`: 1e-4 meV |
+| the rotational symmetry number | 13 point groups, linear ones among them | `tests/symmetry/test_molecules.py` |
+| is it a first-order saddle | potentials of one atom, with the order read off the formula | `tests/atoms/test_saddle_order.py` |
+| the lowest chain of saddles | random networks, against every chain | `tests/paths/test_connection.py` |
+| a path over two and three intermediates | a tilted cosine: wells and saddles where sin(pi x) = -tilt / (pi h) | `tests/atoms/test_connected_path.py`: 1 meV |
+| bonds and keys in any cell | six complexes, three cells | `tests/graphs/test_complexes_in_cells.py` |
 
 ## Tier 3: planned
 

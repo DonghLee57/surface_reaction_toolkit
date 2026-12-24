@@ -136,9 +136,15 @@ independently converged reference, never from the output of the code
 
 | Question | Systems | Result |
 |---|---|---|
+| **Tier 1: symmetry and counting** | | |
 | distinct sites of a surface | 28 surfaces: fcc, bcc and hcp, stepped, kinked, a vacancy, Si, III-V, oxides | all; the same in a 2x2 cell, renumbered, turned, rounded to 1e-4 Å |
+| rotational symmetry number | 13 point groups, turned, renumbered, each atom 0.001 Å off | all |
+| **Tier 2: an analytic potential, or an exhaustive search** | | |
 | adatom barriers, EMT | hop and exchange on fcc(100), (110), (211) | within 3 meV, atoms within 0.05 Å |
 | states and steps of a network | 7 gas reactions, two with pi-bound ligands | one to one with an exhaustive search |
+| Hessian from fewer displacements by symmetry | clusters (T<sub>d</sub>, O<sub>h</sub>, D<sub>3h</sub>), adatoms on fcc(111), (100) | modes within 1e-4 meV of the full one |
+| what is no transition state | saddles of order 2 and 3, a ridge, a plane; three search methods | none accepted |
+| lowest chain of saddles | 20 random networks | the best of every chain written out, the same from either end |
 | first images of a molecule that turned | 2 complexes | 9 force calls to converge; IDPP 555 and 632 |
 
 [docs/CASE_LOG.md](docs/CASE_LOG.md) records the failures found and how each

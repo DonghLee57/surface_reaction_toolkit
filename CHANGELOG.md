@@ -170,8 +170,21 @@
   ligands, ligands that bridge two metals, first images compared with IDPP, and
   invariance under other descriptions of the same system.
 
+- `numerics.on_one_line`, `check_positions`, `check_cell`, `check_settings`;
+  `geometry.placement_verdict`, why a state could not be given its bonds, in the
+  detail of `network.embedding`; `evidence.transitions.no_flat_direction`.
+- `tests/test_api_contract.py`: every public name is documented, importing the
+  package loads no heavy library, and malformed input is refused.
+- User guide: troubleshooting.
+
 ### Changed
 
+- A saddle with a direction of no curvature is not trusted, nor is a chain of
+  saddles when any check of one of them failed.
+- `ConnectionGraph.path` compares chains saddle by saddle from the highest down;
+  equal highest saddles were told apart by the number of steps.
+- Coordinates, cells and settings that are not finite, empty or on the wrong
+  side of zero raise a `ValueError` that names them.
 - A slip of a pi system counts as one bond change, not as its several bonds.
 - `nudged_elastic_band(ends=)` takes the ends' energies and forces when they are
   known, and the searches of `atoms` no longer compute them again.
@@ -181,6 +194,9 @@
 
 ### Fixed
 
+- Linear molecules a relaxation left 0.001 Å off a line: they were nonlinear, and
+  the vibrational analysis lost one of their bends.
+- A coordinate that is not a number ended the process inside spglib.
 - `minimum_image` and the site finder depended on the choice of cell vectors
   when these were strongly skewed.
 - Dangling bonds of oxides, and bridge sites around a vacancy.

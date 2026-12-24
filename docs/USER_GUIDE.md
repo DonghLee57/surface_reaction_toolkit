@@ -344,7 +344,8 @@ function answers which question.
 
 ### numerics
 `minimum_image`, `reduced_lattice`, `rotation_about`, `rotation_onto`,
-`kabsch_rotation`, `kabsch_align`, `unit_vector`, `trapezoid`; `units` holds the
+`kabsch_rotation`, `kabsch_align`, `unit_vector`, `on_one_line`, `trapezoid`;
+`check_positions`, `check_cell`, `check_settings` refuse bad input; `units` holds the
 CODATA 2018 constants and conversions.
 
 ### evidence
@@ -409,6 +410,7 @@ generate looked for by ARTn.  `drawings` draws the states.
 | `transition.search_converged` | step limit; two ends that are not neighbors | look at the band; `connected_path` |
 | `transition.stationary_order`, 0 | the climb slid back into a minimum | start nearer the top, more images |
 | `transition.stationary_order`, 2 or more | a symmetric start holds the path on a mirror plane | displace the start, or follow the second mode |
+| `transition.no_flat_direction` | nothing holds the structure along some direction | freeze it, or say with `rigid` what may move |
 | `transition.connects_endpoints` | the saddle belongs to another step | compare the minima it descends to |
 | `transition.band_intermediate_minima` | more than one step in the band | `connected_path` |
 | `network.relaxed_graph` | a state is not a minimum of this potential | expected for some states; the network is pruned there |
@@ -418,7 +420,60 @@ The log says the same while a calculation runs.  At a saddle it also shows the
 failure of `vib.imaginary_modes`, a check meant for minima; the report of the
 result holds `transition.stationary_order` in its place.
 
-## 7. Limits
+## 7. Troubleshooting
+
+Look at what failed first; `detail` has the numbers, `interpretation` the usual
+cause, `blind_to` what the check could not have seen:
+
+<!-- not run: result is whatever a calculation returned -->
+```python
+if not result["trusted"]:
+    for v in result["guards"]["verdicts"]:
+        if v["severity"] in ("FAIL", "LAW"):
+            print(v["id"], v["detail"], v["interpretation"], v["blind_to"], sep="\n  ")
+```
+
+**The band jumps over the bond that breaks.**  `minimum_energy_path` runs finer
+bands between the two images beside the top by itself
+(`paths.saddle_from_band.resolve_band`), at most `max_bands` (5) in all.  Raise it
+when `transition.band_resolves_bonds` warns.  On your own band, `resolve_band`
+takes a function that runs one, and the bonds that change as `pairs`.
+
+**The search for the saddle stalls.**  It is started again from where it
+stopped, with a new Hessian (`paths.saddle_from_band.restarted_search`).  With
+your own search, give each run a few tens of steps and let `max_restarts` repeat
+it: a search that has lost the mode does not find it by going on.
+
+**The barrier is right, the structure is off.**  A soft mode: with 0.02
+eV/Å² a residual force of 0.003 eV/Å is still 0.15 Å.  Ask for less:
+`refine_settings=DimerSettings(fmax=1e-3)`.
+
+**`transition.no_flat_direction` fails.**  Nothing holds the structure along some
+direction: an atom the potential does not see, or a molecule that floats
+beside a surface.  Freeze it, or give `rigid` when the whole may move.
+
+**Bonds of a state cannot be made** (`network.embedding`).  Its detail comes from
+`geometry.placement_verdict`: the bonds that are missing, the atoms that were
+held, and those for which there is no place among them.  More restarts do not
+help there.  Leave the outermost non-metal atoms of the surface free: a
+hydroxyl whose O is frozen straight above a metal atom keeps that atom from
+taking a ligand; one that may lean makes room.  Freeze the layers beneath, and
+the same ones in every state that is compared.
+
+**Two metals of a complex are bonded, and should not be.**  Bonds are read from
+distances, 1.25 times the sum of the radii; two Zr across two chlorides, 3.9 Å,
+are within it.  `radii={"Zr": 1.5}` in `graphs.bonds.bond_pairs` sets them apart.
+
+**The cell is skewed.**  Any cell will do, left-handed ones too: distances use
+the shortest vectors of the same lattice (`numerics.reduced_lattice`).  A slab
+needs `a1` and `a2` in the xy plane and `a3` along z, and is refused otherwise.
+Your own code should call `numerics.minimum_image` and not round fractional
+coordinates.
+
+**`ValueError`: ... not finite.**  A coordinate is not a number, mostly from a
+relaxation that blew up.  The message names the atoms; look at the step before.
+
+## 8. Limits
 
 - No thermochemistry: partition functions, free energies, rates and
   microkinetics are left to other packages.
