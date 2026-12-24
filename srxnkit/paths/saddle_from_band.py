@@ -1,5 +1,5 @@
 """From a band between two minima to the saddle that joins them, with the
-three ways this goes wrong looked for and answered.
+four ways this goes wrong looked for and answered.
 
 * **The band jumps over the saddle.**  A light atom changes partners within a
   small part of a long path, and falls between two images: the bond is whole
@@ -12,6 +12,9 @@ three ways this goes wrong looked for and answered.
 * **The descent stops on a shelf**, a flat stretch that is no minimum, and
   what it stopped at looks like an intermediate.  :func:`descend_to_ends`
   relaxes further, to smaller forces, before it says so.
+* **The descent goes back to the saddle.**  A quasi-Newton minimizer takes the
+  curvature for positive, and its first step can undo the displacement.
+  :func:`descend_to_ends` then starts that side again from twice as far.
 
 :func:`saddle_from_band` does the three in order.
 
@@ -51,6 +54,9 @@ ORDER_DECAY_A = 0.3
 MAX_ORDER_CHANGE = 0.8
 #: the least a top rises above the lowest image on each side of it, eV
 LEAST_RISE_EV = 0.01
+#: images next to the highest and within this of it are the top as well, eV:
+#: which of them is highest changes while a band settles
+TOP_WIDTH_EV = 0.05
 
 
 def bond_orders(images: Sequence, pairs: Iterable, *, cell=None,
@@ -114,6 +120,20 @@ class ResolvedBand:
                 and e[k] - max(e[:k].min(), e[k + 1:].min()) >= LEAST_RISE_EV]
         return max(tops, key=lambda k: e[k]) if tops else None
 
+    @property
+    def top(self) -> range:
+        """The images about ``peak`` within :data:`TOP_WIDTH_EV` of it."""
+        k = self.peak
+        if k is None:
+            return range(0)
+        low = self.energies >= self.energies[k] - TOP_WIDTH_EV
+        first = last = k
+        while first > 0 and low[first - 1]:
+            first -= 1
+        while last < len(low) - 1 and low[last + 1]:
+            last += 1
+        return range(first, last + 1)
+
     def tangent(self, k: int) -> np.ndarray:
         """The unit direction of the band at image ``k``."""
         t = np.asarray(self.images[k + 1], float) - np.asarray(self.images[k - 1], float)
@@ -130,7 +150,8 @@ def resolve_band(run_band: Callable, start, end, pairs: Iterable, *, first=None,
     in one periodic image.  Where a bond jumps, the next band runs between
     the images on either side; those are held, as they lie on the relaxed
     path already.  When the band has a top, only the jumps beside it are
-    entered.  If the new band has no top, the saddle is beside the higher of
+    entered; images level with the highest count as the top
+    (:attr:`ResolvedBand.top`).  If the new band has no top, the saddle is beside the higher of
     the two images, and the band runs between that image's neighbors instead.
     ``max_bands`` counts every band run.  ``first`` -- the first band, when it
     has been run.
@@ -156,7 +177,7 @@ def resolve_band(run_band: Callable, start, end, pairs: Iterable, *, first=None,
                            max_change)
         # the saddle is at the top: an atom that settles into its site far
         # down the path jumps as well, and is no business of the saddle's
-        beside = [i for i in jumps if band.peak in (i, i + 1)]
+        beside = [i for i in jumps if i in band.top or i + 1 in band.top]
         if band.peak is not None:
             jumps, elsewhere = beside, tuple(sorted(set(jumps) - set(beside)))
         else:
@@ -245,7 +266,7 @@ class Descent:
 def descend_to_ends(relax: Callable, x_saddle, mode, state_of: Callable,
                     initial: Hashable, final: Hashable, *,
                     displacement_A: float = 0.1,
-                    fmax: Sequence = (0.05, 0.02, 0.01)) -> dict:
+                    fmax: Sequence = (0.05, 0.02, 0.01), max_restarts: int = 3) -> dict:
     """The minima on the two sides of a saddle, ``{"plus": Descent, "minus":
     Descent}``.
 
@@ -253,16 +274,25 @@ def descend_to_ends(relax: Callable, x_saddle, mode, state_of: Callable,
     its bonds, say, as a frozenset -- and ``initial`` and ``final`` are the
     names of the two ends.  A side that is at neither after the first force
     is relaxed to the next one, and only what is left at the last is taken
-    for another minimum.
+    for another minimum.  A side that ends nearer the saddle than it was
+    started is started again from twice the displacement, ``max_restarts``
+    times at most.
     """
     x0 = np.asarray(x_saddle, float)
     m = np.asarray(mode, float).reshape(-1, 3)
     step = (displacement_A * m / np.linalg.norm(m, axis=1).max()).reshape(x0.shape)
     sides = {}
     for name, sign in (("plus", 1.0), ("minus", -1.0)):
-        x, passed = x0 + sign * step, []
+        for restart in range(max_restarts + 1):
+            away = 2**restart
+            x, energy = relax(x0 + sign * away * step, fmax[0])
+            moved = np.linalg.norm((np.asarray(x, float) - x0).reshape(-1, 3), axis=1).max()
+            if moved > 0.5 * away * displacement_A:
+                break
+        passed = []
         for limit in fmax:
-            x, energy = relax(x, limit)
+            if limit != fmax[0]:
+                x, energy = relax(x, limit)
             state = state_of(x)
             reached = ("initial" if state == initial else
                        "final" if state == final else None)

@@ -167,3 +167,33 @@ def test_a_shelf_is_not_taken_for_an_intermediate():
     other = descend_to_ends(relax, np.zeros((1, 3)), np.ones(3),
                             lambda x: int(round(x[0, 0])), -1, 5)
     assert other["plus"].reached is None and other["plus"].fmax == 0.01
+
+
+def test_a_descent_that_returns_to_the_saddle_starts_from_farther():
+    started = []
+
+    def relax(x, fmax):                    # undoes a displacement below 0.3 A
+        started.append(float(x[0, 0]))
+        return (np.zeros((1, 3)) if abs(x[0, 0]) < 0.3 else np.sign(x) * 2.0), 0.0
+
+    sides = descend_to_ends(relax, np.zeros((1, 3)), np.array([1.0, 0, 0]),
+                            lambda x: int(round(x[0, 0])), -2, 2)
+    assert (sides["plus"].reached, sides["minus"].reached) == ("final", "initial")
+    assert started == pytest.approx([0.1, 0.2, 0.4, -0.1, -0.2, -0.4])
+
+
+def test_a_jump_next_to_an_image_level_with_the_top_is_entered():
+    """Energies of a band whose proton jumps between its fifth and sixth image,
+    0.01 eV below the highest, the fourth."""
+    lengths = (0.99, 0.99, 0.98, 0.98, 0.98, 2.43, 2.64, 2.73, 2.79)
+    energies = np.array([-1.16, -1.08, -0.68, -0.55, -0.56, -0.69, -1.02, -1.22, -1.30])
+    images = [np.array([[0.0, 0, 0], [r, 0, 0]]) for r in lengths]
+    assert list(ResolvedBand([(images, energies)], [], True).top) == [3, 4]
+    asked = []
+
+    def run(a, b):
+        asked.append((a[1, 0], b[1, 0]))
+        return [a + t * (b - a) for t in np.linspace(0, 1, 9)], -((np.linspace(-1, 1, 9)) ** 2)
+
+    band = resolve_band(run, images[0], images[-1], [(0, 1)], first=(images, energies))
+    assert asked[0] == (0.98, 2.43) and band.resolved
