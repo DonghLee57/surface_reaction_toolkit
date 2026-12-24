@@ -7,17 +7,17 @@ of code (19.8 k with docstrings and comments).  Look here before writing a helpe
 
 | Layer | Code lines | Answers |
 |---|---|---|
-| `numerics` | 184 | shortest periodic image, rotations, units |
-| `evidence` | 1200 | verdicts, vibrational modes, provenance, JSON records |
-| `symmetry` | 541 | operations as data, orbits, molecules, site lattices |
-| `graphs` | 590 | bonds, walks over them, element tables, contacts, relabeling |
-| `networks` | 1999 | states as graphs, reaction families, template-free steps |
-| `saddles` | 1288 | dimer, ARTn, eigenvector following, push directions |
-| `paths` | 1405 | bands, strings, ligand images, numbering by path |
-| `atoms` | 1707 | all of the above on ASE structures, with artifacts |
-| `surfaces` | 2294 | sites, dangling bonds, placement, candidates |
-| `geometry` | 1105 | networks from structures, structures from graphs |
-| `computed_networks` | 1060 | a network relaxed, pruned, banded, drawn |
+| `numerics` | 255 | shortest periodic image, rotations, units |
+| `evidence` | 1224 | verdicts, vibrational modes, provenance, JSON records |
+| `symmetry` | 548 | operations as data, orbits, molecules, site lattices |
+| `graphs` | 604 | bonds, walks over them, element tables, contacts, relabeling |
+| `networks` | 2017 | states as graphs, reaction families, template-free steps |
+| `saddles` | 1313 | dimer, ARTn, eigenvector following, push directions |
+| `paths` | 1421 | bands, strings, ligand images, numbering by path |
+| `atoms` | 1714 | all of the above on ASE structures, with artifacts |
+| `surfaces` | 2315 | sites, dangling bonds, placement, candidates |
+| `geometry` | 1198 | networks from structures, structures from graphs |
+| `computed_networks` | 1070 | a network relaxed, pruned, banded, drawn |
 
 ## One function for each question
 
@@ -26,6 +26,8 @@ of code (19.8 k with docstrings and comments).  Look here before writing a helpe
 | shortest periodic displacement | `numerics.minimum_image`; `numerics.reduced_lattice` for the shortest vectors of a lattice | rounding fractional coordinates |
 | every image within a cutoff | `geometry.embedding._neighbors_within` (private so far) | the shortest image, in a cell under twice the cutoff |
 | rotate, superimpose | `numerics.rotation_about`, `rotation_onto`, `kabsch_rotation`, `kabsch_align` | |
+| is it one line of atoms | `numerics.on_one_line` | the rank of the coordinates |
+| input that is no structure | `numerics.check_positions`, `check_cell`, `check_settings`, at the function a caller hands it to | a check of its own in each module |
 | who is bonded | `graphs.bonds.bond_pairs`; `molecule_bonds` for ASE atoms; `graph_data` for a network state | |
 | the layers of a slab | `surfaces.adsorption_sites.slab_layers` | |
 | a numerical Hessian, whole or over some coordinates | `saddles.curvature.finite_difference_hessian` | |
@@ -54,6 +56,8 @@ of code (19.8 k with docstrings and comments).  Look here before writing a helpe
 | all of a network computed | `computed_networks.explore_network`, `explore_gas_network` | |
 | the state a structure is in; a state's structure | `geometry.state_of`, `build_structure` | |
 | positions for a graph | `geometry.embed_graph` | |
+| why a state could not be placed | `geometry.placement_verdict` | more restarts |
+| is a saddle a point | `evidence.transitions.stationary_order` and `no_flat_direction`, both in `atoms.verify.classify_stationary_point` | the number of imaginary modes alone |
 | both ends of one step | in a network, `computed_networks.band_complexes`; from bonds alone, `geometry.reaction_pairs` | |
 | minimum, saddle, band | `atoms.relax_to_minimum`, `find_saddle`, `minimum_energy_path` | |
 | a band whose bonds jump between two images | `atoms.minimum_energy_path` and `barrier_between` run the finer ones themselves; on plain data `paths.saddle_from_band.resolve_band` | more images over the whole path |

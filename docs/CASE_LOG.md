@@ -530,3 +530,57 @@ The example took 137 s and takes about 35 s.
 | F76 | slab size | the distance to the periodic image too long in a strongly skewed cell | found by reading: only the cell vectors, their sum and difference were compared | `numerics.reduced_lattice` | `test_the_image_distance_of_a_skewed_cell` | fixed |
 | F78 | dangling bonds | 5.6 s in place of 0.06 s for 24 atoms of TiO2(110) on long skewed cell vectors | found: copies of the cell were counted from its heights, which are small when its vectors are long | the reduced cell is copied | `test_long_cell_vectors_do_not_enlarge_the_neighbor_search` | fixed |
 | F79 | provenance | an empty `index.lock` left in the repository, so that nothing could be committed | probable, not reproduced: `git status` takes the index lock to store what it found, and was stopped | asked with `--no-optional-locks`, it only reads | `test_describing_a_repository_does_not_write_to_it` | fixed |
+
+## C15: symmetry, saddles, chains, crowded complexes and bad input, at random
+
+Potentials whose answer is read off a formula, EMT, and graphs; no
+machine-learned potential.  What was asked of each layer is in the tests named
+below; `docs/BENCHMARKS.md` has the systems with a known answer.
+
+### Failures
+
+| No. | Where | Symptom | Cause | Change | Kept by | Status |
+|---|---|---|---|---|---|---|
+| F80 | symmetry number | CO2, HCN and C2H2 with each atom moved by 0.001 A were nonlinear molecules in 10, 8 and 30 of 40 tries, with one rotation too many in a partition function | found: the rank of the coordinates was taken at a fixed 0.001 A, whatever the tolerance given | on one line within the tolerance (`numerics.on_one_line`) | `test_turned_renumbered_and_relaxed_molecules_keep_their_symmetry_number` | fixed |
+| F81 | vibrations, searches | a CO2 bent by 1e-6 A or more lost one of its two bends (64.8 meV) | found: the turn about its axis, which moves the atoms by next to nothing, counted as a sixth rigid motion; scaled to unit length it is a bend, and was projected out | five rigid motions for what lies on one line within 0.02 A | `test_a_nearly_linear_molecule_keeps_both_its_bends` | fixed |
+| F82 | saddle order | a point on a flat ridge passed as a first-order saddle, with a warning only | found: imaginary modes were counted, modes without curvature were not | `transition.no_flat_direction`, a failure when a mode beyond the rigid motions is below 0.1 meV | `test_a_flat_ridge_is_not_a_transition_state` | fixed |
+| F83 | `ConnectionGraph.path` | the chain from A to B could differ from the one from B to A, and cross a higher saddle than it needed behind the highest one | found: past its highest saddle a chain was judged by its number of steps only | the saddles are compared from the highest down | `test_the_chain_is_the_best_of_all_and_the_same_from_either_end`, against every chain written out | fixed |
+| F84 | `connected_path` | trusted, although the check of one of its saddles had failed | found: only the number of imaginary modes was carried over from each saddle | every failure is | `test_a_chain_over_a_flat_ridge_is_not_trusted` | fixed |
+| F85 | slabs and crystals | a coordinate that is not a number ended the Python process | found: spglib reads outside its memory; there is no exception to catch | coordinates, cell, numbers and tolerance are checked before the call | `test_a_slab_that_is_none_does_not_reach_the_symmetry_library` | fixed |
+| F86 | every layer | coordinates that are not numbers gave "no bond", NaN or a linear algebra error; negative tolerances, forces and steps were taken; two atoms at one point were a linear molecule | found: nothing looked | `numerics.check_positions`, `check_cell`, `check_settings` at the functions a caller hands them to; a `ValueError` that names the atom or the setting | `tests/test_api_contract.py` | fixed |
+| F87 | bands | a band between two equal ends moved to coordinates that are not numbers | found: a tangent of length zero was divided by its length | refused | the same, "a band between equal ends" | fixed |
+| F88 | bonds | the metals of (C5H5)Zr(mu-Cl)2Zr(C5H5), 3.9 A apart, are bonded | found: 3.9 A is within the bond distance of two Zr by their tabulated radii.  A rule against it (two metals that share a non-metal) serves the dangling bonds of oxides, F68, but here would also cut the bonds of a metal surface under an adsorbate | none; pass `radii={"Zr": 1.5}` | `test_two_metals_across_a_bridge_are_within_reach_of_the_distance_rule` | open |
+
+What held: reduced Hessians against full ones (Td, Oh, D3h clusters on no
+Cartesian axis; adatoms on fcc(111) and (100)) to 1e-4 meV with orthonormal modes
+to 1e-10; the symmetry number of 13 point groups; saddles of order two
+and three, left or rejected by all three methods; paths over two and three
+intermediates; six- and five-coordinate, chelated and bridged complexes in
+left-handed and skewed cells, renumbered, with atoms on the cell boundary and up
+to three cells away.
+
+### Differences that were not failures
+
+- **Ag and Pt on fcc(211)** (the reference first compared with was held by
+  symmetry): that structure is a shallow minimum, all of its curvatures positive.
+  The saddles are two mirror images beside it, 1 and 5 meV higher, and the search
+  was right to say that its first one did not join the ends.
+- **Al exchange on fcc(110)**: 0.16 A from the reference and 0.1 meV in energy.
+  The second-softest mode has 0.022 eV/A^2, so a force of 0.003 eV/A is 0.14 A.
+  With `DimerSettings(fmax=1e-3)` it is 0.014 A.
+- **F43**: 60 restarts in place of 8 leave the same four states without their
+  bonds.  `geometry.placement_verdict` now says which bonds, which atoms were
+  held, and whether any place exists.
+
+### Time
+
+One thread, medians of five runs, the two versions side by side; results equal
+bit for bit.
+
+| Where | Cost found | Change | Before, s | After, s |
+|---|---|---|---|---|
+| `enumerate_network`, families and `BondChange` | pi regions walked from every atom; colors hashed again; every edited state checked and its neighbors counted anew | the short atoms of a state once; colors kept by neighborhood; an edit carries over what it leaves alone | 42.4 | 20.2 |
+| `examples/half_reaction_network` | the shortest image, one pair at a time, for the figures | one call | 30.0 | 13.4 |
+| `embed_graph`, 8 states on a slab | the energy of the springs, 19000 times | by component, one sum | 2.1 | 1.6 |
+| `match_ligands`, two complexes | rotations one by one | an array of angles at once | 4.5 | 3.9 |
+| `find_adsorption_sites`, four 2x2 slabs | spread evenly | none | 0.16 | 0.15 |
