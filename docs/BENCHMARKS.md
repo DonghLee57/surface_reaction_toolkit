@@ -53,13 +53,47 @@ An atom placed on each metal site is no closer to any slab atom than a bond.
 Not covered yet: TiO2(110) and other oxides with a transition metal,
 hydroxylated oxides with more than one kind of O-H, Si(111)-7x7, kinked steps.
 
-## Tier 2: planned
+## Tier 2: answers from a potential or an exhaustive search
 
-| What | System |
-|---|---|
-| saddles and paths | Mueller-Brown (in use), a proton between two atoms (in use), adatom hop and exchange on Cu(100) and Al(100) with EMT |
-| reaction networks | AlH3 + H2O against an exhaustive search (in use), TMA, TiCl4 and CpZrCl3 with H2O |
-| atom numbering | acetylacetonates, amidinates, cyclopentadienyls (`examples/ligand_images`) |
+**Adatoms on fcc(100), EMT** (`tests/atoms/test_adatom_benchmark.py`).  At
+these saddles the structure has a mirror plane, and a plain minimizer started
+on it cannot leave it: it ends at the saddle, without any saddle search.
+Barriers in eV, on a 3x3 cell of three layers with the lowest held:
+
+| Metal | Hop | Exchange |
+|---|---|---|
+| Al | 0.231 | 0.635 |
+| Cu | 0.420 | 1.022 |
+| Ag | 0.381 | 0.790 |
+| Pt | 0.681 | 0.986 |
+
+`minimum_energy_path` has to give each within 3 meV and every atom of the
+saddle within 0.05 A.  These are properties of EMT and of this small cell, not
+of the metals.
+
+**Gas networks** (`tests/networks/test_network_benchmark.py`).  Sigma-bond
+metathesis with water, against a search written for the test that shares no
+code with the library; states and directed steps have to be the same, one to one:
+
+| Start | Steps deep | States | Steps |
+|---|---|---|---|
+| TiCl4 + H2O | 4 | 3 | 3 |
+| TiCl4 + 2 H2O | 4 | 6 | 10 |
+| 2 TiCl4 + H2O | 3 | 4 | 5 |
+| Al(CH3)3 + H2O | 4 | 6 | 10 |
+| Al(CH3)3 + 2 H2O | 3 | 8 | 16 |
+
+Elementary steps from valence alone have their own exhaustive search
+(`tests/networks/test_bond_changes.py`).
+
+**Atom numbering** (`tests/paths/test_numbering_benchmark.py`).  Seven pairs of
+structures of five complexes with amides, imides, a cyclopentadienyl,
+amidinates and acetylacetonates, renumbered at random: only the bonds of the
+step change, no atom goes through a metal or another ligand, and a molecule
+that only turned moves no farther than the turn.
+
+Not covered yet: adatoms on stepped surfaces, networks with a pi-bound ligand
+against a second search, ligands that bridge two metals.
 
 ## Tier 3: planned
 
