@@ -44,7 +44,8 @@ class SaddleResult:
     ``reason`` says why the search stopped when it did not converge.
     ``escaped_modes`` counts the soft negative modes beside the reaction mode
     the search was pushed off (:func:`~srxnkit.saddles.following.\
-leave_extra_negative_modes`).
+leave_extra_negative_modes`).  ``hessian_refreshes`` counts the times a
+    Hessian that no longer described the surface was computed anew.
     """
 
     method: str
@@ -60,6 +61,7 @@ leave_extra_negative_modes`).
     history: list = field(default_factory=list)
     start_energy_eV: float | None = None
     escaped_modes: int = 0
+    hessian_refreshes: int = 0
 
     @property
     def fmax(self) -> float:

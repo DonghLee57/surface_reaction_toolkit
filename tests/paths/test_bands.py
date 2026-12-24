@@ -130,3 +130,14 @@ def test_the_spline_maximum_of_a_coarse_band_is_nearer_the_saddle_than_its_top_i
     assert result.converged and np.allclose(result.x, SADDLE, atol=1e-4)
     with pytest.raises(ValueError):
         spline_maximum(plain, 0)
+
+
+def test_a_band_step_costs_one_force_call_per_movable_image(band):
+    first, last = band.images[0], band.images[-1]
+    settings = NEBSettings(n_images=5, fmax=0.0, max_steps=6)
+    plain = nudged_elastic_band(muller_brown, first, last, settings)
+    assert plain.force_calls == 5 * (6 + 1) + 2          # the ends once
+    known = nudged_elastic_band(muller_brown, first, last, settings, ends=(
+        (band.energies_eV[0], band.forces[0]), (band.energies_eV[-1], band.forces[-1])))
+    assert known.force_calls == 5 * (6 + 1)
+    assert np.array_equal(known.energies_eV, plain.energies_eV)

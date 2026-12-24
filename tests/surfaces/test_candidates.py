@@ -197,6 +197,7 @@ def test_a_planar_binding_atom_lies_flat_with_its_lone_pair_at_the_site():
     assert np.allclose(z, z[0], atol=1e-6)
 
 
+@pytest.mark.slow
 def test_structures_are_drawn_a_panel_each(tmp_path):
     pytest.importorskip("matplotlib")
     from srxnkit.surfaces import (

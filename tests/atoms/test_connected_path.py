@@ -156,6 +156,7 @@ def _adatom_slab(shift=0.0):
     return slab
 
 
+@pytest.mark.slow
 def test_two_hops_are_joined_from_one_band_with_two_maxima(tmp_path):
     spacing = fcc100("Al", size=(2, 2, 3)).get_cell()[0, 0] / 2.0
     initial = relax_to_minimum(_adatom_slab(), EMT(), verify=False)["atoms"]
@@ -192,6 +193,7 @@ def test_one_elementary_band_is_not_handed_over(adatom_minima):
     assert step["barrier_eV"] == step["path"]["initial_barrier_eV"]
 
 
+@pytest.mark.slow
 def test_a_band_across_an_intermediate_is_joined_step_by_step(adatom_minima):
     first, _, third = adatom_minima
     settings = NEBSettings(n_images=9)

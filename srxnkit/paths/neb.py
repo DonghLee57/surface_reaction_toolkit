@@ -129,7 +129,7 @@ def band_forces(images, energies, forces, spring: float,
 
 def nudged_elastic_band(objective, x_initial, x_final,
                         settings: NEBSettings = NEBSettings(), *,
-                        images=None, rigid: str = "none") -> NEBResult:
+                        images=None, ends=None, rigid: str = "none") -> NEBResult:
     """Relax a band from ``x_initial`` to ``x_final``.
 
     This is the band relaxation alone, on flat coordinate arrays: it starts
@@ -142,7 +142,11 @@ def nudged_elastic_band(objective, x_initial, x_final,
     the saddle verified.
 
     ``images`` (endpoints included) replaces the straight-line start, for an
-    interpolation built elsewhere or a band being continued.  Converged means
+    interpolation built elsewhere or a band being continued.  ``ends`` --
+    ``((energy, forces), (energy, forces))`` of the two endpoints when they are
+    known, a band between two images of another: they never move, so each step
+    costs one force call per movable image and the start two more without them.
+    Converged means
     every movable image is below ``fmax`` -- with the climbing image switched
     on, when ``settings.climb`` asks for one.
     """
@@ -154,7 +158,9 @@ def nudged_elastic_band(objective, x_initial, x_final,
     if images is not None and len(path) != settings.n_images + 2:
         raise ValueError(f"{len(path)} images given; expected "
                          f"{settings.n_images + 2} with the endpoints")
-    evaluated = [obj(p) for p in path]
+    first, last = (obj(path[0]), obj(path[-1])) if ends is None else (
+        (float(e), np.asarray(f, float).ravel()) for e, f in ends)
+    evaluated = [first, *(obj(p) for p in path[1:-1]), last]
     energies = np.array([e for e, _ in evaluated])
     forces = [f for _, f in evaluated]
     n_inner = len(path) - 2

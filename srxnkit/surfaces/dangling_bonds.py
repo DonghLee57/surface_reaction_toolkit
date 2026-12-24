@@ -37,7 +37,7 @@ result.
 
 **Bonds** are the same rule as :mod:`srxnkit.graphs.bonds`, :mod:`.functional_groups`
 and adsorption placement: covalent radii times ``scale``, nearest periodic
-image.  **Valences** are an input.  :data:`srxnkit.graphs.elements.TYPICAL_VALENCE` holds the usual
+image; two metal atoms that both hold a non-metal are not bonded to each other.  **Valences** are an input.  :data:`srxnkit.graphs.elements.TYPICAL_VALENCE` holds the usual
 covalent valence of main-group elements, and the elements of a tetrahedral
 crystal (GaAs, InAs, GaN, ZnO) want four, as its interior shows; anything else -- a transition metal,
 or a main-group element in an unusual state -- must be given, and an element
@@ -66,8 +66,8 @@ from ..graphs.bonds import (
     covalent_radius,
     radii_of,
 )
-from ..graphs.elements import TYPICAL_VALENCE
-from ..numerics import kabsch_rotation, minimum_image, rotation_about
+from ..graphs.elements import TYPICAL_VALENCE, is_metal
+from ..numerics import kabsch_rotation, minimum_image, reduced_lattice, rotation_about
 from ..symmetry import orbits
 
 __all__ = [
@@ -235,6 +235,7 @@ def _neighbors(positions, symbols, cell, pbc, scale, radii):
     cell an atom is bonded to several images of the same neighbor."""
     n = len(symbols)
     longest = 2.0 * scale * max(radii_of(symbols, radii), default=0.0)
+    cell = reduced_lattice(cell, pbc)    # long vectors would ask for many copies
     repeats = [1, 1, 1]
     for k in range(3):
         if pbc[k]:
@@ -253,7 +254,12 @@ def _neighbors(positions, symbols, cell, pbc, scale, radii):
             found[i].append((j % n, d))
         if j < n:
             found[j].append((i % n, -d))
-    return found
+    # the metal atoms of an oxide are near each other, by their radii, but
+    # bonded through the oxygen
+    held = {i for i in range(n) if is_metal(symbols[i])
+            and any(not is_metal(symbols[j]) and symbols[j] != "H" for j, _ in found[i])}
+    return {i: [(j, d) for j, d in some if i not in held or j not in held]
+            for i, some in found.items()}
 
 
 def _bonds_wanted(symbols, found, valences) -> dict:

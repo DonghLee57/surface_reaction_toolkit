@@ -24,12 +24,17 @@ Counts per smallest surface cell, one number per symmetry orbit:
 | fcc(110) | 1 | 1, 1 | 1 |
 | fcc(211) | 1, 1, 1 | 1, 1, 1, 1, 2, 2 | 1, 1, 1, 1, 1 |
 | fcc(311) | 1, 1 | 1, 1, 1, 2 | 1, 1, 1 |
+| fcc(531) | 1 x 3 | 1 x 6 (2) | 1 x 5 |
+| fcc(321) | 1 x 4 | 1 x 9 (2) | 1 x 7 |
+| fcc(111) p(3x3), one atom missing | 1, 1, 6 | 3, 3, 3, 6, 6 | 1, 3, 3, 3, 3 |
 | bcc(110) | 1 | 1, 2 | 2 |
 | Cu3Au(111) | 1, 3 | 3, 3, 6 | 1, 1, 3, 3 |
 
 Tops, bridges and hollows are the corners, edges and faces of a tiling that
 repeats in the plane, so tops - bridges + hollows = 0.  The test checks the
-table itself by this.
+table itself by this.  In brackets: edges whose middle is a hollow, counted
+in the sum; half a square of (100) beside a rectangle of (110) has its center
+there.
 
 | Covalent surface | Dangling bonds |
 |---|---|
@@ -42,16 +47,23 @@ table itself by this.
 | InAs(110), ideal and relaxed | In 1, As 1 |
 | GaAs(111)A, (111)B | Ga 1; As 1 |
 | ZnO(10-10) | Zn 1, O 1 |
+| rutile TiO2(110) | Ti 1 (five of six O), O 1 (bridging) |
+| MgO(100) | Mg 1, O 1 |
+| Al2O3(0001), Al outermost | Al 3, O 3 |
+
+The oxides are given the numbers of neighbors of their crystals (Ti 6, O 3; Mg
+6, O 6; Al 6, O 4).  TiO2(110) with one water split per cell has two O-H, one
+on a single Ti and one bridging two, told apart by symmetry.
 
 Every surface is run again in a 2x2 cell, with its atoms renumbered, turned,
-moved in its cell and with coordinates rounded to 1e-4 A.  A 2x1 cell is not in
+moved in its cell, on long skewed cell vectors and with coordinates rounded to
+1e-4 A.  A 2x1 cell is not in
 the list: it lowers the symmetry of a (111) surface itself, and its bridges
 are rightly two orbits.
 
 An atom placed on each metal site is no closer to any slab atom than a bond.
 
-Not covered yet: TiO2(110) and other oxides with a transition metal,
-hydroxylated oxides with more than one kind of O-H, Si(111)-7x7, kinked steps.
+Not covered yet: Si(111)-7x7, reconstructed and polar oxides.
 
 ## Tier 2: answers from a potential or an exhaustive search
 
@@ -71,6 +83,26 @@ Barriers in eV, on a 3x3 cell of three layers with the lowest held:
 saddle within 0.05 A.  These are properties of EMT and of this small cell, not
 of the metals.
 
+**Adatoms on stepped surfaces, EMT** (`tests/atoms/test_stepped_adatom_benchmark.py`).
+Hops as above, at the symmetric structure.  In the exchange on (110) the two
+atoms side by side are a minimum, not the saddle; the saddle before it is that
+of ASE's own climbing band, run to 0.003 eV/A.  Barriers in eV:
+
+| Process | Metal | Reference | `minimum_energy_path` |
+|---|---|---|---|
+| fcc(211), hop along the foot of the step | Al | 0.114 | 0.115 |
+| | Cu | 0.2305 | 0.2309 |
+| fcc(110), hop along the rows | Cu | 0.8326 | 0.8327 |
+| | Pt | 0.9665 | 0.9665 |
+| fcc(110), exchange, to the pair | Cu | 0.4038 | 0.4039 |
+| | Ag | 0.7453 | 0.7454 |
+
+The same limits, 3 meV and 0.05 A.  Tried and left out: the exchange of Al on
+(110) agrees in energy (0.181, 0.182) but the two saddles are 0.16 A apart; at
+the step, Ag and Pt have a lower saddle beside the symmetric structure
+(positions 0.24 and 0.26 A away, 1 and 5 meV), so that structure is no
+reference.
+
 **Gas networks** (`tests/networks/test_network_benchmark.py`).  Sigma-bond
 metathesis with water, against a search written for the test that shares no
 code with the library; states and directed steps have to be the same, one to one:
@@ -82,6 +114,8 @@ code with the library; states and directed steps have to be the same, one to one
 | 2 TiCl4 + H2O | 3 | 4 | 5 |
 | Al(CH3)3 + H2O | 4 | 6 | 10 |
 | Al(CH3)3 + 2 H2O | 3 | 8 | 16 |
+| CpZrCl3 + H2O | 3 | 22 | 61 |
+| allyl-PdCl + H2O | 3 | 35 | 94 |
 
 Elementary steps from valence alone have their own exhaustive search
 (`tests/networks/test_bond_changes.py`).
@@ -92,8 +126,47 @@ amidinates and acetylacetonates, renumbered at random: only the bonds of the
 step change, no atom goes through a metal or another ligand, and a molecule
 that only turned moves no farther than the turn.
 
-Not covered yet: adatoms on stepped surfaces, networks with a pi-bound ligand
-against a second search, ligands that bridge two metals.
+**Ligands that bridge two metals** (`tests/paths/test_bridging_ligands.py`).
+[Al(CH3)2(OCH3)]2, renumbered at random and turned by 60 and 150 degrees about
+three axes: every bond keeps its length to 1 %, and every distance from either
+metal to 0.02 A.
+
+**First images of a band** (`tests/paths/start_cases.py`, which prints this
+table).  Bands of seven images to 0.05 eV/A.  The molecules have a force field
+made from their graph, 4 eV deep for each bond; the adatom is EMT.  Contacts
+and bonds of the start are relative, 1 being untouched:
+
+| Path | Start | Closest contact | Shortest bond | Force calls | Bonds torn | Highest, eV |
+|---|---|---|---|---|---|---|
+| Ti(CH3)4 turned by 150 degrees | straight | 0.38 | 0.26 | 870 | 0 of 16 | 0.00 |
+| Ti(CH3)4 turned by 150 degrees | IDPP | 1.26 | 0.96 | 555 | 0 of 16 | 0.00 |
+| Ti(CH3)4 turned by 150 degrees | graph | 1.44 | 0.99 | 9 | 0 of 16 | 0.00 |
+| two methyls of it turned by 120 | straight | 1.46 | 0.58 | 394 | 0 of 16 | 0.00 |
+| two methyls of it turned by 120 | IDPP | 1.43 | 0.96 | 149 | 0 of 16 | 0.00 |
+| two methyls of it turned by 120 | graph | 1.43 | 0.99 | 9 | 0 of 16 | 0.00 |
+| two methyls of it exchanged | straight | 0.13 | 0.51 | 2613 | 0 of 16 | 3.04 |
+| two methyls of it exchanged | IDPP | no images: atoms coincide | | | | |
+| two methyls of it exchanged | graph | 0.84 | 0.99 | 989 | 0 of 16 | 3.04 |
+| [Al(CH3)2(OCH3)]2 turned by 150 | straight | 0.38 | 0.26 | 1178 | 0 of 28 | 0.01 |
+| [Al(CH3)2(OCH3)]2 turned by 150 | IDPP | 1.27 | 0.97 | 632 | 0 of 28 | 0.00 |
+| [Al(CH3)2(OCH3)]2 turned by 150 | graph | 1.27 | 0.99 | 9 | 0 of 28 | 0.00 |
+| Cu adatom on Cu(100), hop | straight | 0.85 | 1.00 | 72 | 0 of 0 | 0.43 |
+| Cu adatom on Cu(100), hop | IDPP | 0.85 | 1.00 | 72 | 0 of 0 | 0.43 |
+| Cu adatom on Cu(100), hop | graph | 0.85 | 1.00 | 72 | 0 of 0 | 0.43 |
+
+Where ligands only turn, the start from the graph is the path: each image is
+evaluated once.  The highest energy of an exchange is the same from both starts
+that give one.  No band that was relaxed ended with a bond torn, whatever its
+start; that is a property of this force field, whose bonds pull back.
+
+## The same answer in another description
+
+`tests/test_invariance.py` describes one system in another way, at random (six
+seeds each), and asks for the same answer: other cell vectors of the same
+lattice, atoms moved by lattice vectors, atoms renumbered, everything turned
+and shifted.  Asked of the shortest image, superposition, the sites and
+symmetry of a slab, a molecule made whole across the boundary, a network
+and its state keys, and the first images of a band.
 
 ## Tier 3: planned
 

@@ -10,6 +10,8 @@ one structure's atoms onto another's without breaking a bond.
               connected pieces, the ligands of a center); bond-graph
               isomorphisms
     contacts  how near two atoms that are not bonded may come, metals included
+    identity  a name for a bond graph, whatever the order of its atoms:
+              isomers told apart
     relabeling  one structure's atoms renumbered onto another's by the least
               motion that keeps every bond
 
@@ -19,6 +21,6 @@ networks, the adsorption geometry and the band starts built on top.
 
 from __future__ import annotations
 
-from . import bonds, contacts, elements, relabeling
+from . import bonds, contacts, elements, identity, relabeling
 
-__all__ = ["bonds", "contacts", "elements", "relabeling"]
+__all__ = ["bonds", "contacts", "elements", "identity", "relabeling"]

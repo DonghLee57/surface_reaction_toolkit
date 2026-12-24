@@ -26,6 +26,8 @@ import math
 
 import numpy as np
 
+from .adsorption_sites import slab_layers
+
 __all__ = ["plot_candidates", "plot_sites", "plot_structures"]
 
 #: categorical colors in a fixed order, one per orbit or candidate
@@ -59,15 +61,6 @@ def _plt():
 
 def _in_plane(cell) -> np.ndarray:
     return np.asarray(cell, float)[:2, :2].T
-
-
-def _layers(slab, tol_A=0.5) -> list:
-    z = slab.positions[:, 2]
-    levels = []
-    for value in sorted(z, reverse=True):
-        if not levels or levels[-1] - value > tol_A:
-            levels.append(value)
-    return [np.flatnonzero(np.abs(z - level) <= tol_A) for level in levels]
 
 
 def _frame(ax, corners, lo, hi):
@@ -119,7 +112,8 @@ def _surface(ax, slab, n_layers=3, pad_A=2.6, window=None):
         used = _elements(ax, slab, a, lo, hi)
         _frame(ax, corners, lo, hi)
         return used
-    layers = _layers(slab)[:n_layers]
+    layer = slab_layers(slab.positions[:, 2])
+    layers = [np.flatnonzero(layer == k) for k in range(min(n_layers, layer.max() + 1))]
     outer = layers[0]
     if len(outer) > 1:
         spacing = float(slab.get_distances(outer[0], outer[1:], mic=True).min())

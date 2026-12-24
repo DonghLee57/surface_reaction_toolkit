@@ -1,38 +1,45 @@
 # Module map
 
-What each module answers, which function to call, and what is still written
-twice: 80 modules, 12.9 k lines of code (19.8 k with docstrings and
-comments).  Look here before writing a helper; change the entry with the code.
+What each module answers and which function to call: 81 modules, 12.9 k lines
+of code (19.8 k with docstrings and comments).  Look here before writing a helper; change the entry with the code.
 
 ## Where things are
 
 | Layer | Code lines | Answers |
 |---|---|---|
-| `numerics` | 145 | shortest periodic image, rotations, units |
-| `evidence` | 1215 | verdicts, vibrational modes, provenance, JSON records |
+| `numerics` | 184 | shortest periodic image, rotations, units |
+| `evidence` | 1200 | verdicts, vibrational modes, provenance, JSON records |
 | `symmetry` | 541 | operations as data, orbits, molecules, site lattices |
-| `graphs` | 475 | bonds, walks over them, element tables, contacts, relabeling |
-| `networks` | 1871 | states as graphs, reaction families, template-free steps |
-| `saddles` | 1249 | dimer, ARTn, eigenvector following, push directions |
-| `paths` | 1301 | bands, strings, ligand images, numbering by path |
-| `atoms` | 1753 | all of the above on ASE structures, with artifacts |
-| `surfaces` | 2288 | sites, dangling bonds, placement, candidates |
-| `geometry` | 1040 | networks from structures, structures from graphs |
-| `computed_networks` | 1033 | a network relaxed, pruned, banded, drawn |
+| `graphs` | 590 | bonds, walks over them, element tables, contacts, relabeling |
+| `networks` | 1999 | states as graphs, reaction families, template-free steps |
+| `saddles` | 1288 | dimer, ARTn, eigenvector following, push directions |
+| `paths` | 1405 | bands, strings, ligand images, numbering by path |
+| `atoms` | 1707 | all of the above on ASE structures, with artifacts |
+| `surfaces` | 2294 | sites, dangling bonds, placement, candidates |
+| `geometry` | 1105 | networks from structures, structures from graphs |
+| `computed_networks` | 1060 | a network relaxed, pruned, banded, drawn |
 
 ## One function for each question
 
 | Question | Use | Not |
 |---|---|---|
-| shortest periodic displacement | `numerics.minimum_image` | rounding fractional coordinates |
+| shortest periodic displacement | `numerics.minimum_image`; `numerics.reduced_lattice` for the shortest vectors of a lattice | rounding fractional coordinates |
 | every image within a cutoff | `geometry.embedding._neighbors_within` (private so far) | the shortest image, in a cell under twice the cutoff |
 | rotate, superimpose | `numerics.rotation_about`, `rotation_onto`, `kabsch_rotation`, `kabsch_align` | |
 | who is bonded | `graphs.bonds.bond_pairs`; `molecule_bonds` for ASE atoms; `graph_data` for a network state | |
+| the layers of a slab | `surfaces.adsorption_sites.slab_layers` | |
+| a numerical Hessian, whole or over some coordinates | `saddles.curvature.finite_difference_hessian` | |
 | how close two atoms may come | `graphs.contacts.contact_distance` | |
 | is it a metal | `graphs.elements.is_metal` | |
+| a vector's direction | `numerics.unit_vector`, which refuses one of zero length | |
 | who is bonded to each atom | `graphs.bonds.bonded_neighbors`; `NetworkState.neighbors` | |
 | connected pieces | `graphs.bonds.connected_pieces` | a new flood fill |
 | what an atom is connected to, without passing some atoms | `graphs.bonds.reached_atoms` | |
+| the bonds that cut a piece in two | `graphs.bonds.bridge_bonds` | |
+| two graphs told apart by a name | `graphs.identity.graph_name`; `refined_colorings` for one graph under many symmetry operations | |
+| a gas species | `networks.gas_species` | its formula: isomers share it |
+| which bonds are double or triple | `networks.multiple_bonds` | |
+| an ASE band that does not compute its ends again | `atoms.band_start.with_stored_ends` | |
 | a piece whole across the cell | `graphs.relabeling.whole_piece`; `unwrapped_piece` when a chain through the cell is to be cut, not refused | |
 | ligands of one center | `graphs.bonds.ligands_around`; `geometry.exchange.ligands` from positions | |
 | the atoms by which a pi system (Cp, allyl, alkene) holds a metal | `graphs.bonds.haptic_donors`; `NetworkState.donors`, and `coordination` to count them once | breaking one metal-carbon bond |
@@ -40,6 +47,8 @@ comments).  Look here before writing a helper; change the entry with the code.
 | metals and all they hold | `graphs.relabeling.metal_centers_and_fragments` | |
 | formula | `networks.hill_formula` | |
 | number two ends alike | `atoms.endpoints.match_endpoint`; on plain data `paths.match_ligands` | least displacement alone |
+| what images do to the atoms | `paths.image_report`; of ASE images `atoms.band_start.start_report`; judged by `evidence.transitions.band_start_sound` | |
+| the record a search leaves | `atoms.artifacts.artifact_record`, `write_artifact` | |
 | first images of a band | `atoms.search.band_start_images`; on plain data `paths.ligand_images` | |
 | a network from a slab and molecules | `geometry.half_reaction_network`, `coreactant_network`, `coadsorbed_network`, `gas_phase_network` | |
 | all of a network computed | `computed_networks.explore_network`, `explore_gas_network` | |
@@ -52,7 +61,7 @@ comments).  Look here before writing a helper; change the entry with the code.
 | a path through intermediates | `atoms.connected_path`, `barrier_between` | |
 | modes of a structure | `atoms.modes_from_calculator` | |
 | steps with templates | `networks.enumerate_network`, `enumerate_gas_network` | |
-| steps without templates | `networks.BondChange` | |
+| steps without templates | `networks.BondChange`; in the builders of `geometry.structure_networks`, `families=BOND_CHANGE` | |
 | where a molecule can sit | `surfaces.adsorption_candidates`, `dissociated_candidates` | |
 
 ## Wrong results
@@ -66,49 +75,47 @@ returns one image where several are equally near.
 
 ## Written more than once
 
-Lines are code lines that would go, estimated.
+Nothing known.  Look here for two that read alike and are not the same:
 
-| What | Where | Keep | Lines |
-|---|---|---|---|
-| what images do to the atoms | `atoms.band_start.start_geometry`, `paths.image_report` | `image_report`, its result judged by `band_start_sound` | 45 |
-| numerical Hessian | `saddles.curvature.finite_difference_hessian`, `saddles.push_design.pushed_hessian` | one, over chosen coordinates | 10 |
-| artifact written | `atoms.connect._save`, `atoms.search._write` | one with a `preserve` switch | 12 |
-| unit vector | `curvature`, `push_design`, `strings`, `sites`, `ligand_motion` | `numerics` | 15 |
-| layers of a slab | `adsorption_sites._layers`, `figures._layers` | one | 6 |
-| nearest contact radius | `graphs.contacts` (ASE table), `graphs.elements` (own table; equal wherever both have a value) | own table, covalent radius + 0.7 A where it has none | 5 |
+* `graphs.contacts.CONTACT_SCALE` is 0.8 of the van der Waals distance, the
+  nearest two atoms may come unbonded; `surfaces.readback.BONDED_SCALE` is 1.25
+  of the covalent one, the farthest an adsorbate still counts as bonded.
+* `graphs.elements.van_der_waals_radius` refuses an element without a radius;
+  `graphs.contacts.contact_radius` gives it one, since a metal too needs a
+  distance kept from it.
 
-About 95 lines, 1 % of the code.  The gain is one answer to each question
-more than size: F47 was two copies grown apart.  Same name, different
-meaning: `CONTACT_SCALE` is 0.8 of the van der Waals distance in
-`graphs.contacts` and 1.25 of the covalent one in `surfaces.readback`; rename
-the second.
+No module imports a name with a leading underscore from another.
 
 ## Not connected
 
 | What | Lines | State |
 |---|---|---|
-| `paths.saddle_from_band`: `descend_to_ends`, `saddle_from_band` | 40 | tests only.  `atoms` calls `resolve_band` and `restarted_search`; its descents are those of `atoms.verify.descend_and_match`, which ends on true minima.  `ResolvedBand.peak` is close to `neb.band_maxima` |
+| `paths.saddle_from_band`: `descend_to_ends`, `saddle_from_band` | 40 | tests only.  `atoms` calls `resolve_band` and `restarted_search`; its descents are those of `atoms.verify.descend_and_match`, which ends on true minima.  Kept: the same search on plain data, without ASE |
 | `geometry.reaction_pairs` | 124 | used by one example.  Networks build the two ends of a step with `band_complexes`, forward and then back; compare the two before keeping both |
-| `networks.BondChange` in the gas phase | 0 | cannot join two separate molecules: `reach` counts bonds.  Needs a `bimolecular` switch like the templates; no network builder of `geometry` offers it |
-| `evidence.modes.match_modes`, `region_of_elements`; `evidence.verdicts.get_logger` | 45 | no caller; the first is tested only |
-| `evidence.modes.harmonic_state_energies` | 40 | tests only; thermochemistry |
-| `numerics.units.thermal_wavelength`, `pv_energy_eV` | 10 | for programs that use the library; thermochemistry |
-| `surfaces.readback` | 45 | five private functions the package does not call: make them public or remove them |
-| `geometry.exchange`: `product_structure`, `band_end_structure` | 35 | no caller in the package; `build_structure` does the same for any step |
+| `evidence.modes.match_modes`, `harmonic_state_energies`; `numerics.units.thermal_wavelength`, `pv_energy_eV` | 90 | tests only here; thermochemistry, for programs that use the library |
+| `surfaces.readback` | 45 | five functions with private names and no caller here: programs that use the library call them.  Rename them together with those |
+| `geometry.exchange`: `product_structure`, `band_end_structure` | 35 | as above; `build_structure` does the same for any step |
 | `surfaces.slab_size` | 150 | examples only; useful by itself |
-| `surfaces.figures` | 318 | drawing, needs `matplotlib`; the largest module of its layer.  Could become examples |
-| `atoms.connect` importing seven private names of `atoms.search` | 0 | what they share belongs in a module of its own |
+| `surfaces.figures` | 318 | drawing, needs `matplotlib`.  Could become examples |
 
 ## Templates and template-free steps
 
-`families` and `gas` hold 16 templates in 596 lines.  One step from AlMe3 + H2O,
-C2H5Cl, SiH3NH2, SiH3NH2 + H2O, HPtCH3 and Ti-C2H5, `BondChange` with at most
-two bonds broken and two formed (and separate molecules allowed to meet) found
-every product of nine gas templates, and 0 to 4 more.  The templates are
-narrower and faster and name the reaction, so they are a choice of speed, not
-of coverage.  Removing them needs the switch above, a filter by name of
-reaction, and the same comparison for surface templates and deeper networks,
-which has not been made.
+`families` and `gas` hold 18 families.  `BondChange` with two breaks and two
+forms finds every product of all of them that changes a bond, from every state
+the templates reach in one step or two: six gas systems with the ten gas
+templates and `Homolysis` (this one with `extra_unpaired=2`), and five on a
+hydroxylated ring, with the co-adsorption families
+(`tests/networks/test_template_coverage.py`).  Two things to know:
+
+* The reach of a bond change is counted between the two atoms that bond, that
+  of a template from the metal to the atom it binds: two less.  The builders
+  add the two.
+* A hydrogen bond is no bond change: `HydrogenBondAdsorption` has no
+  counterpart.
+
+The templates are narrower and faster and name the reaction, so they are a
+choice of speed, not of coverage.  On a slab the template-free family gives
+tens of times more moves.
 
 ## Checked and left alone
 
@@ -120,6 +127,5 @@ which has not been made.
 
 ## Order of work
 
-1. `image_report` in place of `start_geometry`.
-2. Unused functions, private names, radii.
-3. Templates: compare on surfaces, then decide.
+1. `band_complexes` and `reaction_pairs`: compare, keep one.
+2. The private names of `surfaces.readback`, with the programs that use them.

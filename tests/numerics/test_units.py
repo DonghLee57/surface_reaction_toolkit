@@ -4,6 +4,7 @@ import math
 
 import pytest
 
+from srxnkit.numerics import units
 from srxnkit.numerics.units import (
     BAR_TO_EV_PER_A3,
     EV_PER_A3_TO_BAR,
@@ -43,3 +44,13 @@ def test_mode_energy_refuses_an_imaginary_mode():
 def test_pv_at_one_bar():
     assert pv_energy_eV(1.0, 18.0) == pytest.approx(18.0 / EV_PER_A3_TO_BAR)
     assert math.isfinite(pv_energy_eV(1e4, 18.0))
+
+
+def test_the_thermal_wavelength_of_aluminum_at_900_K():
+    """h / sqrt(2 pi m kB T) by hand, in SI units: 1.12e-11 m."""
+    mass = 26.98 * 1.66054e-27
+    by_hand = 6.62607e-34 / math.sqrt(2 * math.pi * mass * 1.380649e-23 * 900)
+    assert units.thermal_wavelength(26.98, 900.0) == pytest.approx(by_hand * 1e10, rel=1e-5)
+    assert units.beta(900.0) * units.kT(900.0) == pytest.approx(1.0)
+    with pytest.raises(ValueError, match="positive"):
+        units.thermal_wavelength(26.98, 0.0)

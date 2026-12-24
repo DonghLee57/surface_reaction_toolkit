@@ -40,6 +40,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from ..numerics import unit_vector
 from ..saddles.objective import as_counted, max_atom_norm
 from ..saddles.optimize import Fire
 from ..saddles.results import NEBResult
@@ -78,12 +79,9 @@ class StringSettings:
             raise ValueError("max_step must be positive")
 
 
-def _unit(v) -> np.ndarray:
-    n = float(np.linalg.norm(v))
-    if n < 1e-12:
-        raise ValueError("two string nodes coincide; the endpoints are the same "
-                         "structure or the string folded back on itself")
-    return v / n
+def _direction(gap) -> np.ndarray:
+    return unit_vector(gap, "two string nodes coincide (the endpoints are one "
+                            "structure, or the string folded back): a tangent")
 
 
 def _perpendicular(forces, direction) -> np.ndarray:
@@ -147,7 +145,7 @@ def string_path(objective, x_initial, x_final,
     while len(left) + len(right) - 2 < n:
         remaining = n - (len(left) + len(right) - 2)
         gap = right[-1][0] - left[-1][0]
-        direction = _unit(gap)
+        direction = _direction(gap)
         if remaining >= 2:
             fraction = 1.0 / (remaining + 1)
             for side, origin, sign in ((left, left[-1][0], 1.0),
@@ -206,10 +204,10 @@ def string_path(objective, x_initial, x_final,
             for k in range(1, len(path) - 1):
                 energies[k], forces[k] = obj(path[k])
 
-    full_tangents = [_unit(path[1] - path[0])] + [
+    full_tangents = [_direction(path[1] - path[0])] + [
         tangent(path[i - 1], path[i], path[i + 1],
                 energies[i - 1], energies[i], energies[i + 1])
-        for i in range(1, len(path) - 1)] + [_unit(path[-1] - path[-2])]
+        for i in range(1, len(path) - 1)] + [_direction(path[-1] - path[-2])]
     return NEBResult(images=path, energies_eV=np.asarray(energies, float),
                      forces=forces, tangents=full_tangents, climbing_index=None,
                      converged=bool(converged), steps=steps,

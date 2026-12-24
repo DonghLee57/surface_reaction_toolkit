@@ -54,8 +54,9 @@ def _structures(metal, process):
     return tuple(map(_minimized, (initial, final, symmetric)))
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("process", ["hop", "exchange"])
-@pytest.mark.parametrize("metal", ["Al", "Cu", "Ag", "Pt"])
+@pytest.mark.parametrize("metal", ["Cu", "Al", "Ag", "Pt"])
 def test_the_barrier_is_that_of_the_symmetric_structure(metal, process):
     initial, final, symmetric = _structures(metal, process)
     start = initial.get_potential_energy()

@@ -15,6 +15,7 @@ import numpy as np
 from ..graphs.bonds import (
     BOND_SCALE,
     bonded_neighbors,
+    bridge_bonds,
     connected_pieces,
     molecule_bonds,
     reached_atoms,
@@ -30,40 +31,10 @@ from ..paths.ligand_motion import match_ligands
 __all__ = ["match_endpoint", "molecule_atoms"]
 
 
-def _global_bonds(atoms, indices, scale):
+def bonds_among(atoms, indices, scale):
     indices = [int(i) for i in indices]
     return {tuple(sorted((indices[i], indices[j])))
             for i, j in molecule_bonds(atoms, indices, scale=scale)}
-
-
-def _bridges(members, bonds) -> set:
-    """The bonds among ``members`` whose removal disconnects them (Tarjan)."""
-    neighbors = bonded_neighbors(members, bonds)
-    order, low, out, clock = {}, {}, set(), 0
-    for root, near in neighbors.items():
-        if root in order:
-            continue
-        order[root] = low[root] = clock
-        clock += 1
-        stack = [(root, -1, iter(near))]
-        while stack:
-            node, parent, it = stack[-1]
-            child = next(it, None)
-            if child is None:
-                stack.pop()
-                if parent >= 0:
-                    low[parent] = min(low[parent], low[node])
-                    if low[node] > order[parent]:
-                        out.add(tuple(sorted((parent, node))))
-            elif child == parent:
-                continue
-            elif child in order:
-                low[node] = min(low[node], order[child])
-            else:
-                order[child] = low[child] = clock
-                clock += 1
-                stack.append((child, node, iter(neighbors[child])))
-    return out
 
 
 def molecule_atoms(initial, final, candidates, *, scale: float = BOND_SCALE,
@@ -85,8 +56,8 @@ def molecule_atoms(initial, final, candidates, *, scale: float = BOND_SCALE,
     if not np.any(initial.pbc):
         return candidates
     n = len(initial)
-    bonds_i = _global_bonds(initial, range(n), scale)
-    bonds_f = _global_bonds(final, range(n), scale)
+    bonds_i = bonds_among(initial, range(n), scale)
+    bonds_f = bonds_among(final, range(n), scale)
     shared = bonds_i & bonds_f
     pieces = connected_pieces(range(n), shared)
     if not pieces:
@@ -100,7 +71,7 @@ def molecule_atoms(initial, final, candidates, *, scale: float = BOND_SCALE,
     changing = {i for i in substrate if near_i[i] != near_f[i] or moved[i]}
 
     within = {b for b in shared if b[0] in substrate and b[1] in substrate}
-    unbridged = within - _bridges(substrate, within)
+    unbridged = within - bridge_bonds(substrate, within)
     core = set(max(connected_pieces(substrate, unbridged), key=len))
     tree = bonded_neighbors(range(n), [b for b in within
                                        if not (b[0] in core and b[1] in core)])
@@ -144,8 +115,8 @@ def _by_path(initial, final, movable, perm, record, scale, keep_numbering) -> li
     try:
         order, found = match_ligands(
             initial.get_positions(), first.get_positions(),
-            initial.get_chemical_symbols(), _global_bonds(initial, movable, scale),
-            _global_bonds(first, movable, scale), held=still, cell=cell, pbc=pbc,
+            initial.get_chemical_symbols(), bonds_among(initial, movable, scale),
+            bonds_among(first, movable, scale), held=still, cell=cell, pbc=pbc,
             exchange_ligands=record["declined"] is None)
     except ValueError:                 # a changed piece holds other atoms at the far end
         return perm
@@ -179,7 +150,7 @@ def match_endpoint(initial, final, movable, *, scale: float = BOND_SCALE,
     movable = sorted(int(i) for i in movable)
     perm, record = least_motion_relabeling(
         initial.get_chemical_symbols(), initial.get_positions(), final.get_positions(),
-        _global_bonds(initial, movable, scale), _global_bonds(final, movable, scale),
+        bonds_among(initial, movable, scale), bonds_among(final, movable, scale),
         movable=movable, cell=initial.get_cell(), pbc=initial.pbc, limit=limit,
         keep_numbering=keep_numbering)
     record["path_price"] = None

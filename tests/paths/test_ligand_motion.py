@@ -59,6 +59,7 @@ def test_a_molecule_that_only_turned_is_only_turned():
         assert np.allclose(np.linalg.norm(z[:, None] - z[None], axis=-1), shape, atol=1e-6)
 
 
+@pytest.mark.slow
 def test_a_random_numbering_costs_no_more_than_the_true_one():
     x, symbols, bonds = tetramethyl()
     y = x @ rotation_about((1, 2, 0.5), np.deg2rad(70)).T
@@ -81,6 +82,7 @@ def test_the_numbering_does_not_turn_a_methyl_inside_out():
     assert np.allclose(y[order], x)
 
 
+@pytest.mark.slow
 def test_two_ligands_that_trade_places_do_not_meet():
     x, symbols, bonds = tetramethyl()
     y = x.copy()

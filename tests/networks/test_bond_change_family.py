@@ -22,12 +22,16 @@ class State:
     gas: tuple = ()
 
     @property
+    def ledger(self):
+        return dict(self.gas)
+
+    @property
     def next_id(self):
         return max(self.symbols) + 1
 
     def edit(self, *, add_atoms, form, break_, untouch, gas):
         return State({**self.symbols, **add_atoms}, (self.bonds - set(break_)) | set(form),
-                     self.contacts - set(untouch), tuple((gas or {}).items()))
+                     self.contacts - set(untouch), tuple((one.formula, n) for one, n in (gas or {}).items()))
 
 
 def _context(near=lambda i, j: True, reactive=(1, 2, 4, 5)):

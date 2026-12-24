@@ -16,7 +16,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from ..numerics import minimum_image
+from ..numerics import reduced_lattice
 
 __all__ = [
     "SymmetryOperation",
@@ -51,19 +51,19 @@ def from_atoms(atoms) -> tuple:
             np.asarray(atoms.get_atomic_numbers(), int))
 
 
-def _min_image(d, cell, pbc):
-    """Minimum-image displacement vectors along the periodic axes."""
-    return minimum_image(d, cell, pbc)
-
-
 def atom_permutation(rotation, translation, positions, cell, numbers,
                      pbc=(True, True, False), tol_A: float = 0.05):
     """The permutation an operation induces, or ``None`` if it is not one."""
     x = np.asarray(positions, float)
     y = x @ np.asarray(rotation, float).T + np.asarray(translation, float)
-    d = _min_image(y[:, None, :] - x[None, :, :], np.asarray(cell, float),
-                   np.asarray(pbc, bool))
-    dist = np.linalg.norm(d, axis=2)
+    # an atom that lands on another is a small vector off a lattice vector, and
+    # for that rounding is enough; only a distance too long to matter comes out
+    # longer than it is
+    pbc = np.asarray(pbc, bool)
+    c = reduced_lattice(cell, pbc)
+    f = (y[:, None, :] - x[None, :, :]) @ np.linalg.inv(c)
+    f[..., pbc] -= np.round(f[..., pbc])
+    dist = np.linalg.norm(f @ c, axis=2)
     dist[np.asarray(numbers)[:, None] != np.asarray(numbers)[None, :]] = np.inf
     perm = dist.argmin(axis=1)
     if dist[np.arange(len(x)), perm].max() > tol_A or len(set(perm)) != len(x):

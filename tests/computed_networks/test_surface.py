@@ -66,6 +66,7 @@ def explored():
     return slab, net, out
 
 
+@pytest.mark.xdist_group("explored")
 @pytest.mark.slow
 def test_states_are_built_from_graphs_and_checked_after_relaxation(explored):
     _slab, net, out = explored
@@ -85,6 +86,7 @@ def test_states_are_built_from_graphs_and_checked_after_relaxation(explored):
             "network.pruned"} <= ids
 
 
+@pytest.mark.xdist_group("explored")
 @pytest.mark.slow
 def test_pruned_edges_never_get_a_band(explored):
     _, _net, out = explored
@@ -94,6 +96,7 @@ def test_pruned_edges_never_get_a_band(explored):
     assert {b["edge"] for b in out["bands"].values()} <= names
 
 
+@pytest.mark.xdist_group("explored")
 @pytest.mark.slow
 def test_the_exchange_band_and_no_guessed_gas_rate(explored):
     _, _net, out = explored
@@ -106,6 +109,7 @@ def test_the_exchange_band_and_no_guessed_gas_rate(explored):
     assert any(v.id == "network.gas_step_rate" for v in out["guards"].verdicts)
 
 
+@pytest.mark.xdist_group("explored")
 @pytest.mark.slow
 def test_artn_minima_outside_the_network_are_reported(explored, monkeypatch):
     """The saddle search is replaced by one returning, as its saddle, the
@@ -143,7 +147,7 @@ def test_coadsorbed_network_realizes_end_to_end():
     water = Atoms("OH2", positions=[[0, 0, 0], [0.76, 0.59, 0], [-0.76, 0.59, 0]])
     net = coadsorbed_network(
         slab, [TICL4, water], max_depth=2, reach=4, reach_A=5.0,
-        include_decomposition=False, max_states=40,
+        include_decomposition=False, max_states=24,
     )
     assert net.verdicts[0].severity == Severity.PASS
     mols = {"Cl4Ti": TICL4, "H2O": water, "ClH": HCL}

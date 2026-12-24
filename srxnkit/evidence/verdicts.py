@@ -34,7 +34,7 @@ from datetime import datetime, timezone
 from enum import IntEnum
 from pathlib import Path
 
-__all__ = ["GuardReport", "Severity", "Verdict", "get_logger", "log_verdict"]
+__all__ = ["GuardReport", "Severity", "Verdict", "log_verdict"]
 
 logger = logging.getLogger("srxnkit.evidence")
 
@@ -215,32 +215,6 @@ class GuardReport:
 # --------------------------------------------------------------------------
 # logging
 # --------------------------------------------------------------------------
-def get_logger(logfile=None, level: int = logging.INFO) -> logging.Logger:
-    """Configure the guard logger, optionally also to a file.
-
-    Idempotent: calling it twice with the same file does not double the
-    handlers, which would otherwise duplicate every warning in the log.
-    """
-    logger.setLevel(level)
-    if not any(isinstance(h, logging.StreamHandler)
-               and not isinstance(h, logging.FileHandler)
-               for h in logger.handlers):
-        sh = logging.StreamHandler()
-        sh.setFormatter(logging.Formatter("%(levelname)-8s %(message)s"))
-        logger.addHandler(sh)
-    if logfile is not None:
-        target = str(Path(logfile).resolve())
-        if not any(isinstance(h, logging.FileHandler)
-                   and getattr(h, "baseFilename", None) == target
-                   for h in logger.handlers):
-            Path(logfile).parent.mkdir(parents=True, exist_ok=True)
-            fh = logging.FileHandler(logfile, encoding="utf-8")
-            fh.setFormatter(logging.Formatter(
-                "%(asctime)s %(levelname)-8s %(message)s"))
-            logger.addHandler(fh)
-    return logger
-
-
 _LEVELS = {Severity.PASS: logging.DEBUG, Severity.INFO: logging.INFO,
            Severity.WARN: logging.WARNING, Severity.FAIL: logging.ERROR,
            Severity.LAW: logging.CRITICAL}

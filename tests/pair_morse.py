@@ -20,7 +20,6 @@ from typing import ClassVar
 
 import numpy as np
 from ase.calculators.calculator import Calculator, all_changes
-from ase.neighborlist import neighbor_list
 
 #: (D [eV], a [1/A], r0 [A]) of the pairs that bond
 TICL4_ON_OH = {
@@ -59,6 +58,26 @@ class PairMorse(Calculator):
             self._val = np.array([self.valence.get(x, np.nan) for x in sym])
         return self._codes, self._table, self._val
 
+    def _pairs(self, x, cell, pbc):
+        """``i, j, distance, vector`` of every pair within the cutoff, images
+        included, each once."""
+        height = 1.0 / np.linalg.norm(np.linalg.inv(cell), axis=0)
+        spread = np.ptp(x @ np.linalg.inv(cell), axis=0)
+        reach = [int(np.ceil(self.cutoff / h + w)) if p else 0
+                 for h, w, p in zip(height, spread, pbc)]
+        shifts = np.array(list(itertools.product(*(range(-m, m + 1) for m in reach))))
+        # one of each pair of opposite shifts, and half of the home cell
+        first = [tuple(s) > (0, 0, 0) for s in shifts]
+        vec = (x[None] - x[:, None])[None] + (shifts[first] @ cell)[:, None, None]
+        r2 = (vec**2).sum(axis=-1)
+        k, i, j = np.nonzero(r2 < self.cutoff**2)
+        p, q = np.triu_indices(len(x), 1)
+        home = x[q] - x[p]
+        near = (home**2).sum(axis=-1) < self.cutoff**2
+        i, j = np.r_[p[near], i], np.r_[q[near], j]
+        vec = np.concatenate([home[near], vec[k, i[near.sum():], j[near.sum():]]])
+        return i, j, np.linalg.norm(vec, axis=1), vec
+
     def calculate(self, atoms=None, properties=("energy",),
                   system_changes=all_changes):
         super().calculate(atoms, properties, system_changes)
@@ -68,9 +87,7 @@ class PairMorse(Calculator):
             a.set_cell(np.ptp(a.get_positions(), axis=0) + 3 * self.cutoff)
         n = len(a)
         codes, table, val = self._tables(a.get_chemical_symbols())
-        i, j, r, vec = neighbor_list("ijdD", a, self.cutoff)
-        keep = i < j
-        i, j, r, vec = i[keep], j[keep], r[keep], vec[keep]
+        i, j, r, vec = self._pairs(a.get_positions(), a.cell[:], a.pbc)
         par = table[codes[i], codes[j]]
         dd, aa, r0, bonding = par[:, 0], par[:, 1], par[:, 2], par[:, 3] > 0
         e = np.exp(-aa * (r - r0))

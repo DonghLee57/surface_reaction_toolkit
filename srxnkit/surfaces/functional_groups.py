@@ -67,23 +67,18 @@ def find_groups(atoms, pattern: str = "O-H", *, side: str = "top",
     pbc = np.asarray(atoms.pbc, bool)
     mid = float(x[:, 2].mean())
     r = radii_of(symbols)
-    parents = [i for i, s in enumerate(symbols) if s == parent_el]
+    parents = np.array([i for i, s in enumerate(symbols) if s == parent_el], int)
     pairs = []
     for t, s in enumerate(symbols):
         if s != terminal_el:
             continue
         if side == "top" and x[t, 2] <= mid or side == "bottom" and x[t, 2] >= mid:
             continue
-        best, best_d = None, np.inf
-        for a in parents:
-            if a == t:
-                continue
-            d = minimum_image(x[t] - x[a], cell, pbc)
-            dist = float(np.linalg.norm(d))
-            if dist < scale * (r[a] + r[t]) and dist < best_d:
-                best, best_d = a, dist
-        if best is not None:
-            pairs.append((best, t))
+        near = parents[parents != t]
+        dist = np.linalg.norm(minimum_image(x[t] - x[near], cell, pbc), axis=1)
+        dist[dist >= scale * (r[near] + r[t])] = np.inf
+        if len(near) and np.isfinite(dist.min()):
+            pairs.append((int(near[dist.argmin()]), t))
     pairs.sort()
     orbit = list(range(len(pairs)))
     if operations is None and pairs:

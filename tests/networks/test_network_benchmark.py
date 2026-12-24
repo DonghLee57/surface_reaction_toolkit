@@ -3,7 +3,10 @@ shares no code with the first: its own rule, its own test of sameness.
 
 The rule is sigma-bond metathesis, ``M-L + H-X -> M-X + H-L``, with the H
 within three bonds of the metal or in another molecule, and no radical left:
-every atom of a piece without a metal has all its bonds.  Two states are the
+every atom that is not on a metal has all its bonds, double ones counted.
+A pi system on the metal is one ligand: it takes the H on any of the atoms it
+holds the metal by and leaves whole if that closes its shell; its own C-H bonds
+do not react.  Two states are the
 same when some renumbering of like atoms takes one onto the other, looked for
 atom by atom.
 """
@@ -16,11 +19,18 @@ import pytest
 
 from srxnkit.networks import BondMetathesis, NetworkState, enumerate_gas_network
 
-METALS = {"Ti", "Al"}
+METALS = {"Ti", "Al", "Zr", "Pd"}
 BONDS = {"H": 1, "Cl": 1, "O": 2, "C": 4}
 WATER = ("OHH", [(0, 1), (0, 2)])
 TICL4 = (["Ti", "Cl", "Cl", "Cl", "Cl"], [(0, i) for i in range(1, 5)])
 TMA = ("ACCC" + "H" * 9, [(0, 1), (0, 2), (0, 3)] + [(1 + k // 3, 4 + k) for k in range(9)])
+#: CpZrCl3, and an allyl on palladium
+CPZRCL3 = (["Zr", *"CCCCC", "Cl", "Cl", "Cl", *"HHHHH"],
+           [(0, i) for i in range(1, 9)] + [(i, i % 5 + 1) for i in range(1, 6)]
+           + [(i, i + 8) for i in range(1, 6)])
+ALLYL = (["Pd", *"CCC", "Cl", *"HHHHH"],
+         [(0, i) for i in range(1, 5)] + [(1, 2), (2, 3)]
+         + [(1, 5), (1, 6), (2, 7), (3, 8), (3, 9)])
 
 
 def _together(*molecules):
@@ -78,9 +88,34 @@ def _piece(near, start):
     return away
 
 
+def _paired(must, may, near):
+    """Whether the atoms ``must`` pair up in double bonds, among themselves or
+    with some of ``may``."""
+    if not must:
+        return True
+    i = min(must)
+    return any(_paired(must - {i, j}, may - {j}, near) for j in near[i] & (must | may))
+
+
 def _no_radical(symbols, near):
-    return all(len(near[i]) == BONDS[symbols[i]] for i in symbols
-               if not any(symbols[j] in METALS for j in _piece(near, i)))
+    """An atom on a metal may lack bonds, one beside it may not."""
+    lacks = {i: BONDS[s] - sum(symbols[j] not in METALS for j in near[i])
+             for i, s in symbols.items() if s not in METALS}
+    off = {i for i in lacks if not any(symbols[j] in METALS for j in near[i])}
+    return (min(lacks.values()) >= 0 and all(lacks[i] <= 1 for i in off)
+            and _paired(frozenset(i for i in off if lacks[i]),
+                        frozenset(i for i in lacks if lacks[i] and i not in off), near))
+
+
+def _ligand(near, metal, atom):
+    """The atoms through which the ligand of ``atom`` holds ``metal``: those
+    bonded to it that are joined by bonds among themselves."""
+    out, queue = {atom}, [atom]
+    for i in queue:
+        for j in (near[i] & near[metal]) - out:
+            out.add(j)
+            queue.append(j)
+    return out
 
 
 def _metatheses(symbols, bonds, reach=3):
@@ -89,12 +124,18 @@ def _metatheses(symbols, bonds, reach=3):
         away = _piece(near, m)
         for h in (i for i in symbols if symbols[i] == "H" and away.get(i, 0) <= reach):
             for x in near[h]:
+                if len(_ligand(near, m, x) if x in near[m] else ()) > 1:
+                    continue                            # a C-H of the pi system
                 for leaving in near[m] - {h, x} - near[h]:
-                    lost = {tuple(sorted(p)) for p in ((m, leaving), (h, x))}
-                    made = {tuple(sorted(p)) for p in ((m, x), (h, leaving))}
-                    after = frozenset((bonds - lost) | made)
-                    if _no_radical(symbols, _neighbors(symbols, after)):
-                        yield after
+                    # all of a pi system goes when the H closes its shell;
+                    # else the atom that took it alone
+                    for held in (_ligand(near, m, leaving), {leaving}):
+                        lost = {tuple(sorted(p)) for p in ((h, x), *((m, i) for i in held))}
+                        made = {tuple(sorted(p)) for p in ((m, x), (h, leaving))}
+                        after = frozenset((bonds - lost) | made)
+                        if _no_radical(symbols, _neighbors(symbols, after)):
+                            yield after
+                            break
 
 
 def _exhaustive(symbols, bonds, depth):
@@ -120,6 +161,8 @@ def _exhaustive(symbols, bonds, depth):
     pytest.param((TICL4, TICL4, WATER), 3, id="2 TiCl4 + H2O"),
     pytest.param((TMA, WATER), 4, id="Al(CH3)3 + H2O"),
     pytest.param((TMA, WATER, WATER), 3, id="Al(CH3)3 + 2 H2O"),
+    pytest.param((CPZRCL3, WATER), 3, id="CpZrCl3 + H2O"),
+    pytest.param((ALLYL, WATER), 3, id="allyl-PdCl + H2O"),
 ])
 def test_states_and_steps_are_those_of_an_exhaustive_search(molecules, depth):
     symbols, bonds = _together(*molecules)

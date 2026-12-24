@@ -27,6 +27,8 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from ..numerics import minimum_image, unit_vector
+
 __all__ = ["Site", "as_site", "as_sites"]
 
 _UP = np.array([0.0, 0.0, 1.0])
@@ -60,14 +62,6 @@ class Site:
                     self.kind, self.direction, self.atom, self.orbit, self.multiplicity)
 
 
-def _unit(v) -> np.ndarray:
-    v = np.asarray(v, float)
-    n = float(np.linalg.norm(v))
-    if n < 1e-12:
-        raise ValueError("a site direction of zero length")
-    return v / n
-
-
 def as_site(obj, atoms=None, *, element: str = "H") -> Site:
     """A :class:`Site` from any place record.
 
@@ -92,21 +86,20 @@ def as_site(obj, atoms=None, *, element: str = "H") -> Site:
             raise ValueError("a dangling bond's site needs the slab it belongs to")
         from .dangling_bonds import probe_position
         return Site(probe_position(atoms, obj, element), obj.label or f"{obj.symbol}*",
-                    "dangling", _unit(obj.direction), obj.atom, obj.orbit,
+                    "dangling", unit_vector(obj.direction), obj.atom, obj.orbit,
                     obj.multiplicity)
     if isinstance(obj, ReactiveGroup):
         if atoms is None:
             raise ValueError("a reactive group's site needs the slab it belongs to")
-        from ..numerics import minimum_image
         x = np.asarray(atoms.get_positions(), float)
         bond = minimum_image(x[obj.terminal] - x[obj.parent],
                              np.asarray(atoms.get_cell(), float), atoms.get_pbc())
-        return Site(x[obj.parent] + bond, obj.label, "group", _unit(bond), obj.parent,
+        return Site(x[obj.parent] + bond, obj.label, "group", unit_vector(bond), obj.parent,
                     obj.orbit, obj.multiplicity)
     if isinstance(obj, dict):
         return Site(np.asarray(obj["position"], float), str(obj.get("label", "site")),
                     str(obj.get("kind", "site")),
-                    _unit(obj.get("direction", _UP)), obj.get("atom"),
+                    unit_vector(obj.get("direction", _UP)), obj.get("atom"),
                     int(obj.get("orbit", -1)), int(obj.get("multiplicity", 1)))
     if hasattr(obj, "position"):
         return Site(np.asarray(obj.position, float), str(getattr(obj, "label", "site")))

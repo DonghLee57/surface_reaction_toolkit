@@ -21,7 +21,7 @@ TWIN_ENERGY_EV = 5.0e-4
 TWIN_MODE_MEV = 0.5
 #: a molecule atom within this fraction of covalent radii of a surface atom
 #: touches the surface (one contact: monodentate, two: bidentate, ...)
-CONTACT_SCALE = 1.25
+BONDED_SCALE = 1.25
 
 
 def _atom_distances(atoms, molecule_index, slab_index) -> np.ndarray:
@@ -36,7 +36,7 @@ def _contacts(atoms, molecule_index, slab_index) -> list:
     out = []
     for local, i in enumerate(molecule_index):
         d = atoms.get_distances(i, slab_index, mic=True)
-        limit = CONTACT_SCALE * (radii_of([numbers[i]])[0]
+        limit = BONDED_SCALE * (radii_of([numbers[i]])[0]
                                  + radii_of(numbers[slab_index]))
         if np.any(d < limit):
             out.append(local)

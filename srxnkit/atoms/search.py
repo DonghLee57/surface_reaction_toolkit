@@ -21,14 +21,10 @@ artifact says ``trusted: false`` and why.
 from __future__ import annotations
 
 from dataclasses import asdict, replace
-from pathlib import Path
 
 import numpy as np
 
-from ..evidence import provenance
 from ..evidence import transitions as transition_guards
-from ..evidence.files import file_stem, write_json_preserving
-from ..evidence.provenance import calculator_record, runtime_metadata
 from ..evidence.verdicts import GuardReport, Severity, Verdict
 from ..graphs.bonds import molecule_bonds
 from ..numerics import kabsch_align
@@ -42,9 +38,6 @@ from ..paths import (
 from ..paths.saddle_from_band import resolve_band, restarted_search
 from ..paths.strings import StringSettings, string_path
 from ..saddles import (
-    ARTnSettings,
-    DimerSettings,
-    EigenvectorFollowingSettings,
     FollowingSettings,
     artn_search,
     dimer_search,
@@ -54,14 +47,22 @@ from ..saddles import (
 )
 from ..saddles.objective import CountedObjective, RigidProjector
 from ..saddles.results import SaddleResult
-from .band_start import fragment_images, start_geometry
+from .artifacts import (
+    SADDLE_SETTINGS,
+    artifact_record,
+    local_push,
+    over_active_atoms,
+    search_setup,
+    verified_order,
+    write_artifact,
+)
+from .band_start import fragment_images, start_report
 from .endpoints import match_endpoint, molecule_atoms
-from .objective import AtomsObjective, largest_displacement, rigid_kind, unwrap_to
+from .objective import largest_displacement, unwrap_to
 from .verify import classify_stationary_point, descend_and_match
 
 __all__ = [
     "SADDLE_METHODS",
-    "SCHEMA_VERSION",
     "band_start_images",
     "find_saddle",
     "idpp_images",
@@ -69,7 +70,6 @@ __all__ = [
     "relax_to_minimum",
 ]
 
-SCHEMA_VERSION = 1
 SADDLE_METHODS = ("dimer", "artn", "eigenvector")
 #: how a band's first images are made (see :func:`minimum_energy_path`)
 INTERPOLATIONS = ("idpp", "linear", "fsm", "gsm", "fragments")
@@ -81,58 +81,6 @@ REFINE_STARTS = ("spline", "image")
 MAX_BANDS = 5
 #: how often a refinement that ran out of steps starts again
 MAX_RESTARTS = 2
-_SETTINGS = {"dimer": DimerSettings, "artn": ARTnSettings,
-             "eigenvector": EigenvectorFollowingSettings}
-
-
-def _setup(atoms, calculator, active, rigid):
-    objective = AtomsObjective(atoms, calculator, active)
-    kind = rigid_kind(objective.atoms, objective.active, rigid)
-    return objective, kind, CountedObjective(objective, RigidProjector(kind))
-
-
-def _artifact(kind: str, tag: str, objective, rigid: str, args: dict,
-              report: GuardReport, **fields) -> dict:
-    return dict(kind=kind, schema_version=SCHEMA_VERSION, tag=tag,
-                natoms=objective.natoms, active=objective.active.tolist(),
-                n_active=int(objective.active.size), rigid=rigid,
-                species=objective.atoms.get_chemical_symbols(),
-                pbc=[bool(p) for p in objective.atoms.pbc], **fields,
-                provenance=provenance.record(
-                    args, runtime=runtime_metadata(),
-                    extra=calculator_record(objective.atoms.calc)),
-                guards=report.to_dict(), trusted=report.trusted)
-
-
-def _write(artifact: dict, workdir, tag: str, frames: dict) -> dict:
-    """JSON beside one extended-XYZ file per named structure (or list of them)."""
-    if workdir is None:
-        return artifact
-    from ase.io import write as ase_write
-    root = Path(workdir)
-    root.mkdir(parents=True, exist_ok=True)
-    files = {}
-    for name, structure in frames.items():
-        path = root / f"{file_stem(f'{tag}_{name}')}.extxyz"
-        ase_write(path, structure, format="extxyz")
-        files[name] = path.name
-    artifact["structures"] = files
-    out = root / f"{tag}_{artifact['kind']}.json"
-    artifact["path"] = str(out)
-    write_json_preserving(out, artifact)
-    return artifact
-
-
-def _verification(objective, x, *, expected_order, rigid, delta_A, floor_meV,
-                  label, report):
-    found = classify_stationary_point(objective, x, expected_order=expected_order,
-                                      rigid=rigid, delta_A=delta_A,
-                                      floor_meV=floor_meV, label=label)
-    report.extend(found.pop("report").verdicts)
-    found.pop("modes")
-    return found
-
-
 # ---------------------------------------------------------------------------
 # minima
 
@@ -148,7 +96,7 @@ def relax_to_minimum(atoms, calculator=None, *, active=None, rigid: str = "auto"
     ASE copy; the input is not moved).  ``verify`` adds the independent
     vibrational analysis, whose imaginary-mode count must be zero.
     """
-    objective, kind, counted = _setup(atoms, calculator, active, rigid)
+    objective, kind, counted = search_setup(atoms, calculator, active, rigid)
     result = relax_with_mode_following(counted, objective.x0(), settings,
                                        rigid=kind, seed=seed)
     report = GuardReport(f"{tag} mode-following relaxation")
@@ -157,13 +105,13 @@ def relax_to_minimum(atoms, calculator=None, *, active=None, rigid: str = "auto"
         settings.fmax, result.force_calls, result.reason, tag))
     verification = None
     if verify:
-        verification = _verification(objective, result.x, expected_order=0,
+        verification = verified_order(objective, result.x, expected_order=0,
                                      rigid=kind, delta_A=delta_A,
                                      floor_meV=floor_meV, label=tag,
                                      report=report)
     start_energy = result.cycles[0]["energy_eV"] if result.cycles else None
     structure = objective.structure(result.x, info=dict(energy_eV=result.energy_eV))
-    artifact = _artifact(
+    artifact = artifact_record(
         "mode_following_relaxation", tag, objective, kind,
         dict(settings=asdict(settings), verify=verify, delta_A=delta_A,
              floor_meV=floor_meV, seed=seed), report,
@@ -174,7 +122,7 @@ def relax_to_minimum(atoms, calculator=None, *, active=None, rigid: str = "auto"
         converged=result.converged, reason=result.reason,
         force_calls=result.force_calls, settings=asdict(settings),
         verification=verification)
-    artifact = _write(artifact, workdir, tag, {"minimum": structure})
+    artifact = write_artifact(artifact, workdir, tag, {"minimum": structure})
     artifact["atoms"] = structure
     return artifact
 
@@ -190,26 +138,6 @@ def _run_saddle(method, counted, x0, direction, settings, kind, seed):
         return artn_search(counted, x0, direction, settings, rigid=kind, seed=seed)
     return eigenvector_following(counted, x0, order=1, mode_hint=direction,
                                  rigid=kind, **asdict(settings))
-
-
-def _direction_vector(objective, direction):
-    """A per-atom ``(natoms, 3)`` direction cut down to the active atoms."""
-    if direction is None:
-        return None
-    d = np.asarray(direction, float)
-    if d.ndim == 2 and d.shape[0] == objective.natoms:
-        d = d[objective.active]
-    return d.ravel()
-
-
-def _local_push(objective, atoms_to_push, seed):
-    """A seeded random ``(natoms, 3)`` push on ``atoms_to_push`` only."""
-    chosen = np.asarray(atoms_to_push, int)
-    if chosen.size == 0 or not np.isin(chosen, objective.active).all():
-        raise ValueError("push_atoms must be active (not frozen) atoms")
-    push = np.zeros((objective.natoms, 3))
-    push[chosen] = np.random.default_rng(seed).normal(size=(chosen.size, 3))
-    return push
 
 
 #: the push along a soft extra mode, and the force the search from it meets
@@ -305,7 +233,7 @@ def _saddle_record(objective, saddle, kind, report, *, verify, descend,
                 label=tag, settings_fmax=settings_fmax)
             report.extend(checked.verdicts)
         else:
-            verification = _verification(objective, saddle.x, expected_order=1,
+            verification = verified_order(objective, saddle.x, expected_order=1,
                                          rigid=kind, delta_A=delta_A,
                                          floor_meV=floor_meV, label=tag,
                                          report=report)
@@ -362,12 +290,12 @@ def find_saddle(atoms, calculator=None, *, method: str = "dimer", direction=None
     """
     if method not in SADDLE_METHODS:
         raise ValueError(f"method must be one of {list(SADDLE_METHODS)}")
-    settings = settings or _SETTINGS[method]()
-    objective, kind, counted = _setup(atoms, calculator, active, rigid)
+    settings = settings or SADDLE_SETTINGS[method]()
+    objective, kind, counted = search_setup(atoms, calculator, active, rigid)
     if direction is None and push_atoms is not None:
-        direction = _local_push(objective, push_atoms, seed)
+        direction = local_push(objective, push_atoms, seed)
     saddle = _run_saddle(method, counted, objective.x0(),
-                         _direction_vector(objective, direction), settings,
+                         over_active_atoms(objective, direction), settings,
                          kind, seed)
     report = GuardReport(f"{tag} saddle search")
     endpoints = {name: a for name, a in (("initial", initial), ("final", final))
@@ -380,7 +308,7 @@ def find_saddle(atoms, calculator=None, *, method: str = "dimer", direction=None
     endpoint_energies = {}
     for name, structure in endpoints.items():
         endpoint_energies[name] = objective(objective.x_of(structure))[0]
-    artifact = _artifact(
+    artifact = artifact_record(
         "transition_state", tag, objective, kind,
         dict(method=method, settings=asdict(settings), verify=verify, identity=identity,
              true_saddle=true_saddle,
@@ -392,7 +320,7 @@ def find_saddle(atoms, calculator=None, *, method: str = "dimer", direction=None
         endpoint_energies_eV=endpoint_energies,
         **_barriers(saddle.energy_eV, endpoint_energies),
         verification=verification, descent=descent, band=None)
-    artifact = _write(artifact, workdir, tag, frames)
+    artifact = write_artifact(artifact, workdir, tag, frames)
     artifact["atoms"] = frames["saddle"]
     return artifact
 
@@ -414,9 +342,9 @@ def idpp_images(initial, final, n_images):
 
 
 def _start_check(images, start: str, report_label: str) -> dict:
-    geometry = start_geometry(images)
-    verdict = transition_guards.band_start_sound(geometry, start, report_label)
-    return dict(method=start, geometry=geometry, verdict=verdict)
+    report = start_report(images)
+    verdict = transition_guards.band_start_sound(report, start, report_label)
+    return dict(method=start, geometry=asdict(report), verdict=verdict)
 
 
 def _polished(images):
@@ -638,8 +566,13 @@ def resolved_top(objective, counted, kind: str, initial, final, band, index: int
         return [objective.positions(x) for x in result.images], result.energies_eV
 
     def run_band(a, b):
-        ends = (np.asarray(p, float)[objective.active].ravel() for p in (a, b))
-        runs.append(nudged_elastic_band(counted, *ends, settings, rigid=kind))
+        ends = [np.asarray(p, float)[objective.active].ravel() for p in (a, b)]
+        # both are images of the band before, evaluated there
+        known = [next(((e, f) for x, e, f in zip(before.images, before.energies_eV,
+                                                 before.forces) if np.array_equal(x, end)),
+                      None) for before in runs[-1:] for end in ends]
+        runs.append(nudged_elastic_band(counted, *ends, settings, rigid=kind,
+                                        ends=None if None in known else known))
         return full(runs[-1])
 
     cell = np.asarray(objective.atoms.cell.array, float)
@@ -800,7 +733,7 @@ def minimum_energy_path(initial, final, calculator=None, *, active=None,
         raise ValueError(f"refine_start must be one of {REFINE_STARTS}")
     if refine not in (None, "dimer", "eigenvector"):
         raise ValueError("refine must be None, dimer or eigenvector")
-    objective, kind, counted = _setup(initial, calculator, active, rigid)
+    objective, kind, counted = search_setup(initial, calculator, active, rigid)
     auto = isinstance(relabel, str) and relabel == "auto"
     final, movable, relabel_record = prepared_final(
         initial, final, objective.active, kind,
@@ -825,7 +758,7 @@ def minimum_energy_path(initial, final, calculator=None, *, active=None,
         band_record["peak_index"], settings, report, max_bands=max_bands, tag=tag)
 
     if refine is not None:
-        refine_settings = refine_settings or _SETTINGS[refine]()
+        refine_settings = refine_settings or SADDLE_SETTINGS[refine]()
         saddle = refine_band_maximum(refine, counted, kind, top, peak,
                                      refine_settings, report, tag=tag,
                                      start=refine_start)
@@ -846,7 +779,7 @@ def minimum_energy_path(initial, final, calculator=None, *, active=None,
         settings_fmax=target_fmax, identity=identity, true_saddle=true_saddle)
     energies = band.energies_eV.tolist()
     endpoint_energies = {"initial": energies[0], "final": energies[-1]}
-    artifact = _artifact(
+    artifact = artifact_record(
         "transition_state", tag, objective, kind,
         dict(settings=asdict(settings), interpolation=interpolation,
              string_settings=None if string_record is None
@@ -866,7 +799,7 @@ def minimum_energy_path(initial, final, calculator=None, *, active=None,
         frames["start"] = start_frames
     if resolved_frames is not None:
         frames["resolved"] = resolved_frames
-    artifact = _write(artifact, workdir, tag, frames)
+    artifact = write_artifact(artifact, workdir, tag, frames)
     artifact["atoms"] = frames["saddle"]
     artifact["images"] = path_frames
     artifact["start_images"] = start_frames

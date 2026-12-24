@@ -41,7 +41,7 @@ from .orientations import (
     site_rotations,
 )
 from .placement import METAL_SITE_KINDS, site_axis, slab_sites
-from .starts import _binding_choices, enumerate_starts
+from .starts import binding_alternatives, enumerate_starts
 
 __all__ = ["AdsorptionCandidate", "AdsorptionCandidates", "adsorption_candidates",
            "write_candidates"]
@@ -191,9 +191,7 @@ def adsorption_candidates(slab, molecule, binding=0, *, conformers=None,
     representatives, every = slab_sites(slab, kinds=kinds, operations=operations,
                                         valences=valences, groups=groups)
     gas = [molecule, *(conformers or [])]
-    if isinstance(binding, tuple):      # one group, not alternatives
-        binding = [binding]
-    choices = _binding_choices(binding, len(molecule))
+    choices = binding_alternatives(binding, len(molecule))
     if (isinstance(height_A, str) and any(isinstance(b, tuple) for b in choices)
             and set(kinds) & set(METAL_SITE_KINDS)):
         raise ValueError("a binding group sits a height over its site: give height_A in A")

@@ -4,6 +4,7 @@ metal adsorbate over a metal surface."""
 
 from __future__ import annotations
 
+import numpy as np
 import pytest
 
 ase = pytest.importorskip("ase")
@@ -12,21 +13,23 @@ from ase import Atoms
 from ase.build import fcc111
 from ase.constraints import FixAtoms
 
-from srxnkit.geometry import half_reaction_network
+from srxnkit.geometry import half_reaction_network, network_structures
 from srxnkit.geometry.network_states import build_structure, state_of
+from srxnkit.graphs.bonds import BOND_SCALE, covalent_distance
+from srxnkit.numerics import minimum_image
 
 TICL4 = Atoms("TiCl4", positions=[[0, 0, 0], [1.27, 1.27, 1.27], [-1.27, -1.27, 1.27],
                                   [-1.27, 1.27, -1.27], [1.27, -1.27, -1.27]])
 
 
-def _hydroxylated():
+def _hydroxylated(frozen_oxygen=True):
     slab = fcc111("Al", size=(3, 3, 2), vacuum=8.0)
     x = slab.get_positions()
     tops = [i for i in range(len(slab)) if x[i, 2] > x[:, 2].max() - 0.1]
     n0 = len(slab)
     for i in (tops[0], tops[4]):
         slab += Atoms("OH", positions=[x[i] + [0, 0, 1.9], x[i] + [0, 0, 2.87]])
-    slab.set_constraint(FixAtoms(indices=list(range(n0)) + [n0, n0 + 2]))
+    slab.set_constraint(FixAtoms(indices=list(range(n0)) + [n0, n0 + 2] * frozen_oxygen))
     return slab
 
 
@@ -38,7 +41,45 @@ def test_the_embedded_adduct_has_its_graph():
     atoms, ids, mismatch = build_structure(slab, net.states[net.root], after,
                                            net.framework, molecule=TICL4)
     assert mismatch == 0
-    assert net.key(state_of(atoms, ids, after.gas, net.framework)) == adduct
+    assert net.key(state_of(atoms, ids, after.ledger, net.framework)) == adduct
+
+
+HCL = Atoms("ClH", positions=[[0, 0, 0], [0, 0, 1.29]])
+
+
+def test_every_state_of_a_dissociating_chloride_has_its_bonds():
+    """Four of the eight states put a Cl on the Al that holds an O-H.  The O
+    straight above that Al leaves no room; not frozen, it leans aside."""
+    slab = _hydroxylated(frozen_oxygen=False)
+    net = half_reaction_network(slab, TICL4, max_depth=2)
+    built = network_structures(net, slab, {"Cl4Ti": TICL4, "ClH": HCL})
+    states = {k: v for k, v in built.items() if k != net.root}
+    assert len(states) == 8
+    assert [v["mismatched"] for v in states.values()] == [0] * 8
+    metal = slab.get_positions()[:18]
+    for v in states.values():
+        assert np.array_equal(v["atoms"].get_positions()[:18], metal)
+
+
+def test_under_a_frozen_hydroxyl_there_is_no_place_for_a_chlorine():
+    """Why the same states cannot be had with the O frozen: nowhere is a Cl
+    within a bond of the Al and beyond one of everything else.  They are built
+    as well as they can be and reported as wrong."""
+    slab = _hydroxylated()
+    side = np.linspace(-2.7, 2.7, 55)
+    grid = np.stack(np.meshgrid(side, side, np.linspace(0.0, 2.7, 28), indexing="ij"),
+                    axis=-1).reshape(-1, 3)
+    x, symbols = slab.get_positions(), slab.get_chemical_symbols()
+    al = next(i for i in range(18) if np.linalg.norm(x[i] - x[18]) < 2.0)
+    ratio = np.array([np.linalg.norm(minimum_image(x[al] + grid - x[i], slab.cell[:],
+                                                   slab.pbc), axis=1)
+                      / covalent_distance(symbols[i], "Cl")
+                      for i in range(len(slab)) if symbols[i] != "H" and i != al])
+    here = np.linalg.norm(grid, axis=1) / covalent_distance("Al", "Cl")
+    assert not np.any((here < BOND_SCALE) & (ratio.min(axis=0) > BOND_SCALE))
+    net = half_reaction_network(slab, TICL4, max_depth=2)
+    built = network_structures(net, slab, {"Cl4Ti": TICL4, "ClH": HCL})
+    assert sum(v["mismatched"] > 0 for k, v in built.items() if k != net.root) == 4
 
 
 def test_a_physisorbed_molecule_is_built_on_its_hydrogen_bond():
@@ -59,7 +100,7 @@ def test_a_physisorbed_molecule_is_built_on_its_hydrogen_bond():
     ((a, h),) = after.contacts
     d = atoms.get_distance(ids.index(a), ids.index(h), mic=True)
     assert abs(d - HYDROGEN_BOND_A) < 0.3
-    got = state_of(atoms, ids, after.gas, net.framework)
+    got = state_of(atoms, ids, after.ledger, net.framework)
     assert got.contacts and net.key(got) == phys
 
 

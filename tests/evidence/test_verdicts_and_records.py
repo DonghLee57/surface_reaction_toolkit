@@ -3,6 +3,12 @@ files."""
 
 import json
 import logging
+import os
+import shutil
+import subprocess
+from typing import ClassVar
+
+import pytest
 
 from srxnkit.evidence import files, provenance
 from srxnkit.evidence.verdicts import GuardReport, Severity, Verdict
@@ -79,3 +85,52 @@ def test_provenance_records_only_what_it_was_given_and_the_packages_loaded():
     assert "json" not in env                      # the standard library is not listed
     assert provenance.check_unread({"a": 1, "b": 2}, {"a"}) == ["b"]
     assert provenance.calculator_record(None) == {}
+
+
+def test_a_file_is_known_by_its_hash_and_a_missing_one_by_none(tmp_path):
+    import hashlib
+    path = tmp_path / "potential"
+    path.write_bytes(b"parameters")
+    assert provenance.sha256(path) == hashlib.sha256(b"parameters").hexdigest()
+    assert provenance.sha256(tmp_path / "missing") is None
+
+
+def test_a_folder_outside_a_repository_and_a_machine_without_git_say_so(tmp_path, monkeypatch):
+    here = provenance.git_describe(tmp_path)
+    assert here["commit"] is None
+    here["commit"] = "changed by the caller"
+    assert provenance.git_describe(tmp_path)["commit"] is None
+
+    def missing(*args, **kwargs):
+        raise FileNotFoundError("git")
+    monkeypatch.setattr(provenance.subprocess, "run", missing)
+    provenance._git_state.cache_clear()
+    described = provenance.git_describe(tmp_path)
+    assert described["commit"] is None and described["note"]
+    provenance._git_state.cache_clear()
+
+
+def test_a_calculator_is_described_by_its_plain_parameters():
+    class Potential:
+        parameters: ClassVar[dict] = {"cutoff": 5.0, "model": object()}
+    record = provenance.calculator_record(Potential())
+    assert record["calculator"] == "Potential" and record["parameters"] == {"cutoff": 5.0}
+    assert provenance.calculator_record(None) == {}
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
+def test_describing_a_repository_does_not_write_to_it(tmp_path):
+    """A plain ``git status`` takes the index lock to store what it found;
+    stopped at that moment, it leaves the repository locked."""
+    def git(*args):
+        subprocess.run(["git", "-c", "user.name=a", "-c", "user.email=a@example.org", *args],
+                       cwd=tmp_path, check=True, capture_output=True)
+    git("init")
+    (tmp_path / "file").write_text("text")
+    git("add", "file")
+    git("commit", "-m", "one file")
+    os.utime(tmp_path / "file", (1e9, 1e9))            # same text, another time
+    index = (tmp_path / ".git" / "index").read_bytes()
+    described = provenance.git_describe(tmp_path)
+    assert described["commit"] and described["dirty"] is False
+    assert (tmp_path / ".git" / "index").read_bytes() == index
