@@ -1,7 +1,7 @@
 # Module map
 
 What each module answers, which function to call, and what is still written
-twice: 80 modules, 12.8 k lines of code (19.7 k with docstrings and
+twice: 80 modules, 12.9 k lines of code (19.8 k with docstrings and
 comments).  Look here before writing a helper; change the entry with the code.
 
 ## Where things are
@@ -14,9 +14,9 @@ comments).  Look here before writing a helper; change the entry with the code.
 | `graphs` | 475 | bonds, walks over them, element tables, contacts, relabeling |
 | `networks` | 1871 | states as graphs, reaction families, template-free steps |
 | `saddles` | 1249 | dimer, ARTn, eigenvector following, push directions |
-| `paths` | 1281 | bands, strings, ligand images, numbering by path |
+| `paths` | 1301 | bands, strings, ligand images, numbering by path |
 | `atoms` | 1753 | all of the above on ASE structures, with artifacts |
-| `surfaces` | 2180 | sites, dangling bonds, placement, candidates |
+| `surfaces` | 2288 | sites, dangling bonds, placement, candidates |
 | `geometry` | 1040 | networks from structures, structures from graphs |
 | `computed_networks` | 1033 | a network relaxed, pruned, banded, drawn |
 
@@ -59,7 +59,8 @@ comments).  Look here before writing a helper; change the entry with the code.
 
 None known.  The four this map listed (site directions in small cells, ARTn
 settings on a surface, a ligand exchange across a cell edge, an example that
-could not start) are F46-F49 of `docs/CASE_LOG.md`.  For a direction from one
+could not start) are F46-F49 of `docs/CASE_LOG.md`.  Systems with known
+answers are in `docs/BENCHMARKS.md`.  For a direction from one
 site to another use `surfaces.orientations.in_plane_images`: `minimum_image`
 returns one image where several are equally near.
 

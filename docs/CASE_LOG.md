@@ -377,3 +377,16 @@ settled yet; the two failures below are of the search, not of the system.
 |---|---|---|---|---|---|---|
 | F56 | band refinement | O-H went 0.98 -> 2.43 A between two images, and the band was called resolved | found: the jump began at an image 0.01 eV below the highest, so it did not count as beside the top | images within 0.05 eV of the highest are the top as well (`TOP_WIDTH_EV`) | `test_a_jump_next_to_an_image_level_with_the_top_is_entered` | fixed; entering that jump by hand led to the saddle another orientation had found |
 | F57 | descent | both sides of a converged saddle ended in one state | found: L-BFGS undid the displacement of 0.1 A and stopped 0.007 A from the saddle; the tighter relaxation then fell to the other side | a side that ends nearer the saddle than half its displacement starts again from twice as far | `test_a_descent_that_returns_to_the_saddle_starts_from_farther` | fixed; from 0.2 A with FIRE the side reached the product |
+
+## C10: surfaces whose sites are known
+
+The site finders against `docs/BENCHMARKS.md`, tier 1.
+
+### Failures
+
+| No. | Where | Symptom | Cause | Change | Kept by | Status |
+|---|---|---|---|---|---|---|
+| F58 | dangling bonds | Si(100) in a 1x1 cell: three bonds in two orbits instead of two in one; no error | found: a neighbor bonded through several of its images was counted once | neighbors are taken from a cell repeated until no two images of an atom are within reach | `test_the_distinct_dangling_bonds_of_a_covalent_surface` | fixed |
+| F59 | dangling bonds | none on InAs(110); ZnO refused for want of a Zn valence | found: In and As were given their valence, 3, which an atom that lost one of its four bonds still has | the elements of a crystal in which all have four bonds want four, read from the slab | the same | fixed |
+| F60 | metal sites | fcc(211) and (311): only the upper edge of the step had sites, some bridging 6.8 A from edge to edge | found: only the layer within 0.5 A of the highest atom was looked at | metal atoms below it that lost two nearest neighbors or more on their outer side are exposed too | `test_the_distinct_sites_of_a_metal_surface` | fixed; the facets without steps go the old way |
+| F61 | placement | `height_A="bonded"` put O 0.13 A too near on fcc(110), 0.85 A on fcc(211) once it had all sites | found: the height came from the one atom nearest in the plane | the lowest height at which no slab atom is closer than a bond | `test_an_atom_put_on_a_site_is_never_closer_than_a_bond` | fixed |
