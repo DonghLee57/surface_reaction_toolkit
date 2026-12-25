@@ -14,7 +14,8 @@ from ase.calculators.emt import EMT
 from ase.calculators.morse import MorsePotential
 from test_connected_path import MullerBrown, TwoChannelRing, _on_ring, _point
 
-from srxnkit.atoms import connected_path
+from srxnkit.atoms import AtomsObjective, connected_path
+from srxnkit.atoms.connection_database import metrics
 from srxnkit.paths import NEBSettings
 from srxnkit.saddles import ARTnSettings
 
@@ -44,6 +45,17 @@ def test_two_atoms_exchanged_are_another_minimum_only_if_they_have_names():
     assert len(named["database"]["minima"]) == 2
     with pytest.raises(ValueError, match="same minimum"):
         connected_path(*ends, MorsePotential(), max_cycles=0, permutation_invariant=True)
+
+
+def test_an_exchange_that_is_a_reflection_is_seen_whatever_the_round_off():
+    """No one rotation fits best there, so round-off picks among several."""
+    objective = AtomsObjective(_tetrahedron(), MorsePotential())
+    distance, _, _ = metrics(objective, "all", permutation_invariant=True)
+    a, b = _tetrahedron().positions, _tetrahedron((1, 0, 2, 3)).positions
+    rng = np.random.default_rng(0)
+    for _ in range(100):
+        noise = rng.normal(scale=1e-15, size=(2, *a.shape))
+        assert distance((a + noise[0]).ravel(), (b + noise[1]).ravel()) < 1e-6
 
 
 def test_rotamers_are_one_state_by_their_bonds():

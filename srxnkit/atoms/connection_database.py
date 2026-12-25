@@ -53,9 +53,17 @@ def metrics(objective, kind: str, permutation_invariant: bool = False):
         if not permutation_invariant:
             return b
         p, q = np.asarray(a, float).reshape(-1, 3), b.reshape(-1, 3)
-        if align:
-            q = kabsch_align(p, q)
-        return permuted_onto(p, q, symbols, cell, pbc).ravel()
+        if not align:
+            return permuted_onto(p, q, symbols, cell, pbc).ravel()
+        # The best rotation of the labels as they are is not unique when the
+        # exchange is a mirror image; the orientation as given is a start too.
+        best, least = None, np.inf
+        for start in (kabsch_align(p, q), q - q.mean(axis=0) + p.mean(axis=0)):
+            trial = permuted_onto(p, start, symbols, cell, pbc)
+            left = float(((kabsch_align(p, trial) - p) ** 2).sum())
+            if left < least - 1.0e-9:
+                best, least = trial, left
+        return best.ravel()
 
     def distance(a, b):
         return largest_displacement(a, onto(a, b), cell, pbc, align=align)
