@@ -10,13 +10,28 @@ in :mod:`.compute_surface` and :mod:`.compute_gas`, passed in here as functions.
 from __future__ import annotations
 
 from collections.abc import Callable
+from copy import deepcopy
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from ..atoms import relax_to_minimum
+from ..numerics import parallel_map
 from ..validation.verdicts import GuardReport, Severity, Verdict
+from .artifact_types import BandsArtifact, NetworkArtifact
 from .enumeration import prune
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+
+    from ase import Atoms
+    from ase.calculators.calculator import Calculator
+
+    from ..paths.neb import NEBSettings
+    from ..saddles.artn import ARTnSettings
+    from ..saddles.following import FollowingSettings
+    from .enumeration import ReactionNetwork
 
 __all__ = [
     "BandEnds",
@@ -60,7 +75,8 @@ class BandEnds:
     no_rate: Verdict | None = None
 
 
-def relaxed_copy(atoms, calculator, settings, tag: str) -> tuple:
+def relaxed_copy(atoms: Atoms, calculator: Calculator, settings: FollowingSettings,
+                 tag: str) -> tuple:
     """``(atoms, energy, run)`` of a copy relaxed to a minimum."""
     run = relax_to_minimum(atoms.copy(), calculator, settings=settings, verify=False,
                            tag=tag)
@@ -69,10 +85,18 @@ def relaxed_copy(atoms, calculator, settings, tag: str) -> tuple:
     return out, float(run["energy_eV"]), run
 
 
-def edge_bands(network, states: dict, ends: Callable, calculator, *, edges=None,
-               families=None, neb_settings=None, refine: str | None = "dimer",
-               connect_intermediates: bool = False, rate=None,
-               tag: str = "network") -> dict:
+def own_calculator(calculator: Calculator, n_workers: int) -> object:
+    """What this process calculates with before it hands ``calculator`` to
+    others: a copy of it, since many (ASE's EMT) no longer pickle once used."""
+    return deepcopy(calculator) if n_workers > 1 else calculator
+
+
+def edge_bands(network: ReactionNetwork, states: dict, ends: Callable,
+               calculator: Calculator, *, edges: Iterable | None = None,
+               families: Iterable[str] | None = None,
+               neb_settings: NEBSettings | None = None, refine: str | None = "dimer",
+               connect_intermediates: bool = False, rate: Callable | None = None,
+               tag: str = "network", n_workers: int = 1) -> BandsArtifact:
     """A band on each of ``edges`` (default: all of ``network``) of
     ``families`` (default: all) whose two states survived relaxation; an edge
     and its reverse are one band.
@@ -81,68 +105,76 @@ def edge_bands(network, states: dict, ends: Callable, calculator, *, edges=None,
     ends -- ``source`` the :class:`RealizedState`, ``move`` one of
     ``network.moves`` -- as :class:`BandEnds`, or returns a dict saying why
     there are none.  ``connect_intermediates`` and ``rate`` are as in
-    :func:`.compute_surface.network_bands`.  Returns ``bands`` by ``(source,
-    target)`` and the guards.
+    :func:`.compute_surface.network_bands`.  ``n_workers`` processes share out
+    the edges (:mod:`srxnkit.numerics.parallel`), each with a copy of the
+    calculator.  Returns ``bands`` by ``(source, target)`` and the guards.
     """
-    from ..atoms import barrier_between
     from ..paths import NEBSettings
-    neb_settings = neb_settings or NEBSettings()
-    report = GuardReport(f"{tag} bands")
-    bands, done = {}, set()
+    wanted: dict = {}
     for e in edges if edges is not None else network.edges:
         pair = (e.source, e.target)
-        if (families is not None and e.family not in families) or pair in done \
-                or pair[::-1] in done:
+        if (families is not None and e.family not in families) or pair in wanted \
+                or pair[::-1] in wanted:
             continue
-        done.add(pair)
-        source, target = states.get(e.source), states.get(e.target)
-        if not (source and target and source.survived and target.survived):
-            continue
-        name = f"{network.names[e.source]}->{network.names[e.target]}"
-        move = network.moves(e.source, e.target)[0]
-        two = ends(e, source, move, name, report)
-        if not isinstance(two, BandEnds):
-            bands[pair] = dict(edge=name, family=e.family, computed=False, **two)
-            continue
-        step = barrier_between(two.initial, two.final, calculator, settings=neb_settings,
-                               refine=refine, connect=connect_intermediates,
-                               tag=f"{tag} {name}")
-        report.absorb(step["path"], name)
-        if step["connected"]:
-            report.absorb(step["chain"], f"{name} connected")
-        barrier = step["barrier_eV"]
-        record = dict(edge=name, family=e.family, label=move[1], computed=True,
-                      barrier_eV=barrier,
-                      reaction_energy_eV=two.final_energy_eV - two.initial_energy_eV,
-                      elementary=step["elementary"], converged=step["converged"],
-                      paths=e.paths, **two.record)
-        if two.separated_eV is not None:
-            binding = two.initial_energy_eV - two.separated_eV
-            record.update(barrier_from_separated_eV=barrier + binding,
-                          complex_binding_eV=binding)
-        if rate is not None and two.no_rate is not None:
-            report.add(two.no_rate)
-        elif rate is not None and step["elementary"]:
-            got = rate(two.initial, step["ts_atoms"], two.final, calculator,
-                       tag=f"{tag} {name} rate")
-            report.absorb(got, f"{name} rate")
-            record["rate"] = got["model"]
-        elif rate is not None:
-            report.add(Verdict(
-                "network.rate_of_elementary_step", Severity.INFO,
-                "a rate is computed for elementary steps", None,
-                "a saddle that descends to both ends",
-                f"{name}: the band is not one elementary step; barrier only"))
-        if step["chain"] is not None:
-            record.update(connected=step["connected"], steps=step["steps"],
-                          intermediates_below_endpoints=step["intermediates_below_endpoints"])
-        bands[pair] = record
-    return dict(bands=bands, guards=report)
+        wanted[pair] = e
+    wanted = {pair: e for pair, e in wanted.items()
+              if all(k in states and states[k].survived for k in pair)}
+    band = dict(settings=neb_settings or NEBSettings(), refine=refine,
+                connect=connect_intermediates)
+    found = parallel_map(_edge_band, list(wanted.values()), network, states, ends, calculator,
+                         band, rate, tag, n_workers=n_workers)
+    report = GuardReport(f"{tag} bands")
+    for _, verdicts in found:
+        report.verdicts += verdicts
+    return dict(bands={pair: record for pair, (record, _) in zip(wanted, found)},
+                guards=report)
 
 
-def explored(network, realize: Callable, bands: Callable | None, artn: Callable, *,
-             max_step_eV: float, max_level_eV: float | None, artn_states=(),
-             tag: str = "network") -> dict:
+def _edge_band(network, states, ends, calculator, band, rate, tag, e) -> tuple[dict, list]:
+    """The record of one edge in :func:`edge_bands`, and its verdicts."""
+    from ..atoms import barrier_between
+    report = GuardReport(f"{tag} bands")
+    name = f"{network.names[e.source]}->{network.names[e.target]}"
+    move = network.moves(e.source, e.target)[0]
+    two = ends(e, states[e.source], move, name, report)
+    if not isinstance(two, BandEnds):
+        return dict(edge=name, family=e.family, computed=False, **two), report.verdicts
+    step = barrier_between(two.initial, two.final, calculator, tag=f"{tag} {name}", **band)
+    report.absorb(step["path"], name)
+    if step["connected"]:
+        report.absorb(step["chain"], f"{name} connected")
+    barrier = step["barrier_eV"]
+    record = dict(edge=name, family=e.family, label=move[1], computed=True,
+                  barrier_eV=barrier,
+                  reaction_energy_eV=two.final_energy_eV - two.initial_energy_eV,
+                  elementary=step["elementary"], converged=step["converged"],
+                  paths=e.paths, **two.record)
+    if two.separated_eV is not None:
+        binding = two.initial_energy_eV - two.separated_eV
+        record.update(barrier_from_separated_eV=barrier + binding,
+                      complex_binding_eV=binding)
+    if rate is not None and two.no_rate is not None:
+        report.add(two.no_rate)
+    elif rate is not None and step["elementary"]:
+        got = rate(two.initial, step["ts_atoms"], two.final, calculator,
+                   tag=f"{tag} {name} rate")
+        report.absorb(got, f"{name} rate")
+        record["rate"] = got["model"]
+    elif rate is not None:
+        report.add(Verdict(
+            "network.rate_of_elementary_step", Severity.INFO,
+            "a rate is computed for elementary steps", None,
+            "a saddle that descends to both ends",
+            f"{name}: the band is not one elementary step; barrier only"))
+    if step["chain"] is not None:
+        record.update(connected=step["connected"], steps=step["steps"],
+                      intermediates_below_endpoints=step["intermediates_below_endpoints"])
+    return record, report.verdicts
+
+
+def explored(network: ReactionNetwork, realize: Callable, bands: Callable | None,
+             artn: Callable, *, max_step_eV: float, max_level_eV: float | None,
+             artn_states: Iterable[str] = (), tag: str = "network") -> NetworkArtifact:
     """The stages in order: ``realize()``, pruning on its levels,
     ``bands(kept, realized)`` on the kept edges (``None``: none), and
     ``artn(realized, key)`` from each of ``artn_states``.  Every intermediate
@@ -167,8 +199,9 @@ def explored(network, realize: Callable, bands: Callable | None, artn: Callable,
     return out
 
 
-def artn_saddles(atoms, calculator, *, push, searches: int, settings,
-                 displacement_A: float, relax_settings, tag: str,
+def artn_saddles(atoms: Atoms, calculator: Calculator, *, push: Iterable[int],
+                 searches: int, settings: ARTnSettings, displacement_A: float,
+                 relax_settings: FollowingSettings, tag: str,
                  seed_offset: int = 0) -> list:
     """ARTn ``searches`` times from ``atoms`` with pushes on ``push``; every
     converged saddle displaced along its mode both ways and relaxed.  One

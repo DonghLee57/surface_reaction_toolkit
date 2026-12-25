@@ -16,7 +16,8 @@
                  :mod:`.compute_shared`)
 
                  The settings of these functions, as keywords or as one record
-                 given as ``options``: :mod:`.network_settings`
+                 given as ``options``: :mod:`.network_settings`.  What they
+                 return, key by key: :mod:`.artifact_types`
     3. draw      :mod:`.drawings`: structural formulas of states and of routes
                  (RDKit, imported when a drawing is made; the ``draw`` extra)
 
@@ -71,68 +72,105 @@ calculator; the other parts need ASE.
 
 from __future__ import annotations
 
-from . import (
-    compute_gas,
-    compute_shared,
-    compute_surface,
-    drawings,
-    enumeration,
-    from_structures,
-    keys,
-    network_settings,
-)
-from .compute_gas import (
-    band_complexes,
-    explore_gas_network,
-    gas_artn_exploration,
-    gas_network_bands,
-    realize_gas_network,
-)
-from .compute_shared import RealizedState
-from .compute_surface import (
-    artn_exploration,
-    explore_network,
-    network_bands,
-    realize_network,
-)
-from .enumeration import (
-    NetworkEdge,
-    ReactionNetwork,
-    atom_balance,
-    enumerate_gas_network,
-    enumerate_network,
-    prune,
-)
-from .from_structures import (
-    coadsorbed_network,
-    coreactant_network,
-    gas_phase_network,
-    half_reaction_network,
-)
-from .keys import canonical_key
-from .network_settings import (
-    CoadsorptionSettings,
-    CoreactantSettings,
-    EnumerationSettings,
-    GasBandSettings,
-    GasExplorationSettings,
-    HalfReactionSettings,
-    SurfaceBandSettings,
-    SurfaceExplorationSettings,
-)
+from typing import TYPE_CHECKING
+
+from ..loading import on_demand
+
+if TYPE_CHECKING:
+    from . import (
+        artifact_types,
+        compute_gas,
+        compute_shared,
+        compute_surface,
+        drawings,
+        enumeration,
+        from_structures,
+        keys,
+        network_settings,
+    )
+    from .artifact_types import (
+        BandRecord,
+        BandsArtifact,
+        NetworkArtifact,
+        RealizedNetworkArtifact,
+    )
+    from .compute_gas import (
+        band_complexes,
+        explore_gas_network,
+        gas_artn_exploration,
+        gas_network_bands,
+        realize_gas_network,
+    )
+    from .compute_shared import RealizedState
+    from .compute_surface import (
+        artn_exploration,
+        explore_network,
+        network_bands,
+        realize_network,
+    )
+    from .enumeration import (
+        NetworkEdge,
+        ReactionNetwork,
+        atom_balance,
+        enumerate_gas_network,
+        enumerate_network,
+        prune,
+    )
+    from .from_structures import (
+        coadsorbed_network,
+        coreactant_network,
+        gas_phase_network,
+        half_reaction_network,
+    )
+    from .keys import canonical_key
+    from .network_settings import (
+        CoadsorptionSettings,
+        CoreactantSettings,
+        EnumerationSettings,
+        GasBandSettings,
+        GasExplorationSettings,
+        HalfReactionSettings,
+        SurfaceBandSettings,
+        SurfaceExplorationSettings,
+    )
+
+__getattr__, __dir__ = on_demand(__name__, {
+    "artifact_types": ("BandRecord", "BandsArtifact", "NetworkArtifact",
+                       "RealizedNetworkArtifact"),
+    "compute_gas": ("band_complexes", "explore_gas_network", "gas_artn_exploration",
+                    "gas_network_bands", "realize_gas_network"),
+    "compute_shared": ("RealizedState",),
+    "compute_surface": ("artn_exploration", "explore_network", "network_bands",
+                        "realize_network"),
+    "drawings": (),
+    "enumeration": ("NetworkEdge", "ReactionNetwork", "atom_balance",
+                    "enumerate_gas_network", "enumerate_network", "prune"),
+    "from_structures": ("coadsorbed_network", "coreactant_network", "gas_phase_network",
+                        "half_reaction_network"),
+    "keys": ("canonical_key",),
+    "network_settings": ("CoadsorptionSettings", "CoreactantSettings",
+                         "EnumerationSettings", "GasBandSettings",
+                         "GasExplorationSettings", "HalfReactionSettings",
+                         "SurfaceBandSettings", "SurfaceExplorationSettings"),
+})
 
 __all__ = [
+    "BandRecord",
+    "BandsArtifact",
     "CoadsorptionSettings",
     "CoreactantSettings",
     "EnumerationSettings",
     "GasBandSettings",
     "GasExplorationSettings",
     "HalfReactionSettings",
+    "NetworkArtifact",
     "NetworkEdge",
     "ReactionNetwork",
+    "RealizedNetworkArtifact",
     "RealizedState",
     "SurfaceBandSettings",
     "SurfaceExplorationSettings",
+    "artifact_types",
     "artn_exploration",
     "atom_balance",
     "band_complexes",

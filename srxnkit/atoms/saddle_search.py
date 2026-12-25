@@ -4,10 +4,12 @@ its imaginary modes and the minima it joins."""
 from __future__ import annotations
 
 from dataclasses import asdict, replace
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from ..saddles import (
+    SaddleResult,
     artn_search,
     dimer_search,
     eigenvector_following,
@@ -16,6 +18,7 @@ from ..saddles import (
 from ..saddles.objective import CountedObjective, RigidProjector
 from ..validation import transition_checks as transition_guards
 from ..validation.verdicts import GuardReport, Severity, Verdict
+from .artifact_types import SaddleArtifact
 from .artifacts import (
     SADDLE_SETTINGS,
     artifact_record,
@@ -27,6 +30,16 @@ from .artifacts import (
 )
 from .path_settings import SADDLE_METHODS, SaddleSearchSettings, settings_from
 from .verify import classify_stationary_point, descend_and_match
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Mapping
+    from pathlib import Path
+    from typing import Any
+
+    from ase import Atoms
+    from ase.calculators.calculator import Calculator
+
+    from .objective import AtomsObjective
 
 __all__ = [
     "SADDLE_METHODS",
@@ -42,7 +55,9 @@ SOFT_PUSH_A = 0.1
 SOFT_FMAX = 0.002
 
 
-def run_saddle_search(method, counted, x0, direction, settings, kind, seed):
+def run_saddle_search(method: str, counted: CountedObjective, x0: np.ndarray,
+                      direction: np.ndarray | None, settings: Any, kind: str,
+                      seed: int) -> SaddleResult:
     """The search ``method`` (:data:`SADDLE_METHODS`) from ``x0`` along
     ``direction``, as a :class:`~srxnkit.saddles.results.SaddleResult`."""
     if method == "dimer":
@@ -61,8 +76,9 @@ def _classified(objective, x, *, kind, delta_A, floor_meV, label):
     return found, report
 
 
-def first_order_saddle(objective, saddle, kind, *, delta_A, floor_meV, label,
-                       settings_fmax):
+def first_order_saddle(objective: AtomsObjective, saddle: SaddleResult, kind: str, *,
+                       delta_A: float, floor_meV: float, label: str,
+                       settings_fmax: float) -> tuple:
     """``saddle`` verified, and moved off a soft extra imaginary mode.
 
     Returns ``(saddle, verification, report)``. When the vibrational
@@ -127,9 +143,11 @@ def first_order_saddle(objective, saddle, kind, *, delta_A, floor_meV, label,
     return saddle, again, second
 
 
-def saddle_record(objective, saddle, kind, report, *, verify, descend,
-                  endpoints, delta_A, floor_meV, tag, settings_fmax,
-                  identity="positions", true_saddle=True):
+def saddle_record(objective: AtomsObjective, saddle: SaddleResult, kind: str,
+                  report: GuardReport, *, verify: bool, descend: bool,
+                  endpoints: Mapping[str, Atoms] | None, delta_A: float,
+                  floor_meV: float, tag: str, settings_fmax: float,
+                  identity: str = "positions", true_saddle: bool = True) -> tuple:
     """``(record, verification, descent, frames)`` of a saddle found: verified,
     moved off extra modes (``true_saddle``) and descended, as asked; its
     verdicts go into ``report``."""
@@ -168,21 +186,22 @@ def saddle_record(objective, saddle, kind, report, *, verify, descend,
     return record, verification, descent, frames
 
 
-def barriers(saddle_energy, endpoint_energies: dict) -> dict:
+def barriers(saddle_energy: float, endpoint_energies: dict) -> dict:
     """``{"initial_barrier_eV": ...}``, the saddle above each endpoint."""
     return {f"{name}_barrier_eV": saddle_energy - energy
             for name, energy in endpoint_energies.items()}
 
 
-def find_saddle(atoms, calculator=None, *, method: str = "dimer", direction=None,
-                active=None, rigid: str = "auto", settings=None,
-                initial=None, final=None, push_atoms=None,
-                verify: bool = True, descend: bool = True,
-                identity: str = "positions", true_saddle: bool = True,
-                delta_A: float = 0.01,
+def find_saddle(atoms: Atoms, calculator: Calculator | None = None, *,
+                method: str = "dimer", direction: np.ndarray | None = None,
+                active: Iterable[int] | None = None, rigid: str = "auto",
+                settings: Any = None, initial: Atoms | None = None,
+                final: Atoms | None = None, push_atoms: Iterable[int] | None = None,
+                verify: bool = True, descend: bool = True, identity: str = "positions",
+                true_saddle: bool = True, delta_A: float = 0.01,
                 floor_meV: float = transition_guards.IMAGINARY_FLOOR_MEV,
-                workdir=None, tag: str = "saddle", seed: int = 0,
-                options: SaddleSearchSettings | None = None) -> dict:
+                workdir: str | Path | None = None, tag: str = "saddle", seed: int = 0,
+                options: SaddleSearchSettings | None = None) -> SaddleArtifact:
     """A first-order saddle from ``atoms``.
 
     ``method``: ``"dimer"`` (any start; ``direction`` is the initial dimer

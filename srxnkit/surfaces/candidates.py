@@ -30,6 +30,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 
@@ -42,6 +43,15 @@ from .orientations import (
 )
 from .placement import METAL_SITE_KINDS, site_axis, slab_sites
 from .starts import binding_alternatives, enumerate_starts
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Mapping, Sequence
+    from typing import Any
+
+    from ase import Atoms
+
+    from ..symmetry.operations import SymmetryOperation
+    from .sites import Site
 
 __all__ = ["AdsorptionCandidate", "AdsorptionCandidates", "adsorption_candidates",
            "write_candidates"]
@@ -79,7 +89,8 @@ class AdsorptionCandidate:
         """Arrangements in the cell it stands for."""
         return self.site_multiplicity * self.orientation_multiplicity
 
-    def record(self, site_names=None) -> dict:
+    def record(self, site_names: Mapping[str, str] | None = None) -> dict:
+        """The candidate as a row of a table; ``site_names`` -- ``{label: name}`` to show."""
         names = site_names or {}
         o = self.orientation
         return dict(label=self.label, name=self.name, site=self.site.label,
@@ -105,7 +116,7 @@ class AdsorptionCandidates:
     candidates: list
     n_tried: int
 
-    def on(self, site) -> list:
+    def on(self, site: Site) -> list:
         """The candidates on one representative site."""
         return [c for c in self.candidates if c.site is site]
 
@@ -114,7 +125,7 @@ class AdsorptionCandidates:
         """Arrangements in the cell the candidates stand for."""
         return sum(c.multiplicity for c in self.candidates)
 
-    def table(self, site_names=None) -> str:
+    def table(self, site_names: Mapping[str, str] | None = None) -> str:
         """The candidates as a Markdown table."""
         return _table(self, site_names)
 
@@ -162,12 +173,18 @@ def _images(x, symbols, rotations) -> list:
     return out
 
 
-def adsorption_candidates(slab, molecule, binding=0, *, conformers=None,
-                          kinds=METAL_SITE_KINDS, operations=None,
-                          tilts_deg=(0.0, 90.0), azimuth_step_deg="sites",
+def adsorption_candidates(slab: Atoms, molecule: Atoms,
+                          binding: int | str | Sequence[int] = 0, *,
+                          conformers: Sequence | None = None,
+                          kinds: Iterable[str] = METAL_SITE_KINDS,
+                          operations: Iterable[SymmetryOperation] | None = None,
+                          tilts_deg: Sequence[float] = (0.0, 90.0),
+                          azimuth_step_deg: float | str = "sites",
                           height_A: float | str = "bonded",
                           bond_length_A: float | None = None,
-                          valences=None, groups: str = "O-H") -> AdsorptionCandidates:
+                          valences: Mapping[str, int] | None = None,
+                          groups: str = "O-H",
+                          n_workers: int = 1) -> AdsorptionCandidates:
     """Every symmetry-distinct start of ``molecule`` on the sites of ``slab``.
 
     ``binding`` is an atom index, a tuple of indices for a group bound
@@ -182,7 +199,8 @@ def adsorption_candidates(slab, molecule, binding=0, *, conformers=None,
     :func:`.placement.slab_sites`; ``"group"`` puts the binding atom a
     hydrogen bond beyond the H of every surface group ``groups`` (``"O-H"``,
     a silanol), ``bond_length_A`` when given.  ``operations`` are the slab's
-    layer operations, found when not given.
+    layer operations, found when not given.  ``n_workers`` processes share out
+    the sites, to the same result.
     """
     from ..symmetry import surface_operations
 
@@ -198,7 +216,7 @@ def adsorption_candidates(slab, molecule, binding=0, *, conformers=None,
     starts, n_tried = enumerate_starts(
         slab, representatives, operations, list(enumerate(gas)), choices,
         tilts_deg=tilts_deg, azimuth_step_deg=azimuth_step_deg, height_A=height_A,
-        bond_length_A=bond_length_A, every_site=every)
+        bond_length_A=bond_length_A, every_site=every, n_workers=n_workers)
 
     n = len(molecule)
     candidates = []
@@ -257,7 +275,8 @@ def _tell_apart(candidates, by_conformer, by_binding):
         c.name = name if seen[here] == 1 else f"{name}-{seen[here]}"
 
 
-def write_candidates(result, directory, site_names=None) -> dict:
+def write_candidates(result: Any, directory: str | Path,
+                     site_names: Mapping[str, str] | None = None) -> dict:
     """Write the slab and the candidates under ``directory``.
 
     ``slab.extxyz`` is the clean slab; ``candidates/NN_<site>_<name>.extxyz``

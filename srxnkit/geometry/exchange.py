@@ -26,6 +26,7 @@ product is bound and the by-product intact before using either.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 import numpy as np
 
@@ -39,6 +40,12 @@ from ..graphs.bonds import (
 from ..graphs.elements import electronegativity
 from ..numerics import minimum_image
 from ..reactions import hill_formula
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Sequence
+
+    from ase import Atoms
+    from numpy.typing import ArrayLike
 
 __all__ = [
     "LIFT_A",
@@ -62,7 +69,7 @@ class Ligand:
     formula: str
 
 
-def molecule_center(molecule, center=None) -> int:
+def molecule_center(molecule: Atoms, center: int | None = None) -> int:
     """The center: the given index, else the least electronegative atom bound
     to two or more others -- the metal of a metal-organic or halide
     precursor, the silicon of a silane (not the carbon of a methyl, which has
@@ -82,8 +89,9 @@ def molecule_center(molecule, center=None) -> int:
                                               -degree[i], -masses[i])))
 
 
-def ligands(positions, symbols, center: int, offset: int = 0, *, cell=None,
-            pbc=(False, False, False)) -> list:
+def ligands(positions: ArrayLike, symbols: Sequence[str], center: int, offset: int = 0,
+            *, cell: ArrayLike | None = None,
+            pbc: Sequence[bool] = (False, False, False)) -> list:
     """The ligands around ``center`` of a molecule whose atoms are
     ``positions``/``symbols``; indices are shifted by ``offset`` (where the
     molecule starts in a larger structure).  ``cell`` and ``pbc`` are those of
@@ -116,8 +124,8 @@ def _move_fragment_onto(x, atoms, center, fragment, parent):
     return x
 
 
-def product_structure(atoms, center: int, ligand: Ligand, parent: int,
-                      terminal: int, molecule_atoms):
+def product_structure(atoms: Atoms, center: int, ligand: Ligand, parent: int,
+                      terminal: int, molecule_atoms: Iterable[int]) -> tuple:
     """The reactant without ``ligand`` and ``terminal``, the metal fragment on
     ``parent``; returns ``(product, kept)`` with ``kept`` the old index of each
     atom of the product."""
@@ -132,8 +140,8 @@ def product_structure(atoms, center: int, ligand: Ligand, parent: int,
     return product, kept
 
 
-def band_end_structure(atoms, center: int, ligand: Ligand, parent: int,
-                       terminal: int, molecule_atoms):
+def band_end_structure(atoms: Atoms, center: int, ligand: Ligand, parent: int,
+                       terminal: int, molecule_atoms: Iterable[int]) -> Atoms:
     """The reactant's atoms after the exchange: the terminal atom on the
     ligand's binding atom, where the center was, the new molecule lifted off;
     the metal fragment on the parent."""

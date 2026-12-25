@@ -9,6 +9,8 @@ modes are judged by :mod:`srxnkit.validation.mode_checks`.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import numpy as np
 
 from ..validation import mode_checks as vibration_guards
@@ -16,13 +18,22 @@ from ..validation import mode_reduction as vib_reduction
 from ..validation import modes as vib_est
 from ..validation.modes import DEFAULT_DELTA_A
 
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+
+    from ase import Atoms
+    from ase.calculators.calculator import Calculator
+
+    from ..symmetry.operations import SymmetryOperation
+
 __all__ = ["modes_from_calculator"]
 
 
-def modes_from_calculator(atoms, calculator=None, active=None,
+def modes_from_calculator(atoms: Atoms, calculator: Calculator | None = None,
+                          active: Iterable[int] | None = None,
                           delta_A: float = DEFAULT_DELTA_A,
-                          expected_zero_modes: int | None = None,
-                          label: str = "ase", operations=None,
+                          expected_zero_modes: int | None = None, label: str = "ase",
+                          operations: Iterable[SymmetryOperation] | None = None,
                           verify_symmetry: bool = True) -> dict:
     """The Hessian of ``atoms`` by finite displacement, and its modes.
 

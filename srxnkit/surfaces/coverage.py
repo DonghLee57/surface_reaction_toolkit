@@ -24,16 +24,24 @@ from __future__ import annotations
 import itertools
 import math
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from ..graphs.contacts import contact_distance
-from ..numerics import check_positions, check_settings, minimum_image
+from ..numerics import check_positions, check_settings, minimum_image, parallel_map
 from ..symmetry import surface_operations
 from ..symmetry.site_lattice import SurfaceLattice, distinct_arrangements
 from ..validation.verdicts import GuardReport, Severity, Verdict
 from .adsorption_sites import slab_layers
 from .placement import METAL_SITE_KINDS, place_molecule, slab_sites, slab_with
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Mapping, Sequence
+
+    from ase import Atoms
+
+    from ..symmetry.operations import SymmetryOperation
 
 __all__ = ["CoverageCandidate", "CoverageCandidates", "coverage_candidates"]
 
@@ -58,9 +66,11 @@ class CoverageCandidate:
 
     @property
     def name(self) -> str:
+        """Which adsorbate is on which site."""
         return "+".join(f"{a}@{s.label}" for a, s in zip(self.adsorbates, self.sites))
 
-    def record(self, site_names=None) -> dict:
+    def record(self, site_names: Mapping[str, str] | None = None) -> dict:
+        """The candidate as a row of a table; ``site_names`` -- ``{label: name}`` to show."""
         names = site_names or {}
         return dict(label=self.label, name=self.label,
                     site="+".join(s.label for s in self.sites),
@@ -92,7 +102,7 @@ class CoverageCandidates:
         """Arrangements the candidates stand for."""
         return sum(c.multiplicity for c in self.candidates)
 
-    def table(self, site_names=None) -> str:
+    def table(self, site_names: Mapping[str, str] | None = None) -> str:
         """The candidates as a Markdown table."""
         names = site_names or {}
         what = " + ".join(f"{n} {a}" for a, n in self.counts.items())
@@ -194,6 +204,16 @@ class _Occupied:
         return out
 
 
+def _arranged(occupied: _Occupied, crowded: bool, taken) -> tuple:
+    """``(closest, whether all came clear of the slab, structure)`` of the
+    molecules ``taken``; no structure for one that does not fit, unless
+    ``crowded`` ones are wanted."""
+    closest = occupied.closest(taken)
+    clear = all(occupied.on(*t)[1] for t in taken)
+    wanted = crowded or (closest >= 1.0 and clear)
+    return closest, clear, occupied.structure(taken) if wanted else None
+
+
 def _spacing_verdicts(closest: float, clear: bool) -> list:
     """Whether the adsorbates keep a contact from each other and the slab."""
     out = [Verdict(          # counted, not for the log
@@ -209,11 +229,14 @@ def _spacing_verdicts(closest: float, clear: bool) -> list:
     return out
 
 
-def coverage_candidates(slab, adsorbates, *, kinds=METAL_SITE_KINDS, binding=0,
+def coverage_candidates(slab: Atoms, adsorbates: Sequence, *,
+                        kinds: Iterable[str] = METAL_SITE_KINDS,
+                        binding: int | str | Sequence[int] = 0,
                         height_A: float | str = "bonded",
                         min_distance_A: float | None = None, crowded: str = "drop",
-                        operations=None, valences=None,
-                        limit: int = 20000) -> CoverageCandidates:
+                        operations: Iterable[SymmetryOperation] | None = None,
+                        valences: Mapping[str, int] | None = None, limit: int = 20000,
+                        n_workers: int = 1) -> CoverageCandidates:
     """Every symmetry-distinct way to put ``adsorbates`` on the sites of ``slab``.
 
     ``adsorbates`` are ``(molecule, count)`` or ``(molecule, count, binding)``:
@@ -228,7 +251,8 @@ def coverage_candidates(slab, adsorbates, *, kinds=METAL_SITE_KINDS, binding=0,
     images included.  Of the rest, arrangements with molecules nearer than a
     contact are left out with ``crowded="drop"``, or kept and marked with
     ``"flag"``.  Candidates come from the roomiest to the most crowded.  More
-    than ``limit`` distinct arrangements are refused.
+    than ``limit`` distinct arrangements are refused.  ``n_workers`` processes
+    share out the arrangements, to the same result.
     """
     if crowded not in ("drop", "flag"):
         raise ValueError(f"crowded {crowded!r}: 'drop' or 'flag'")
@@ -258,17 +282,16 @@ def coverage_candidates(slab, adsorbates, *, kinds=METAL_SITE_KINDS, binding=0,
     occupied = _Occupied(slab, given, every, cell, height_A)
     kind_of = [k for k, c in enumerate(counts) for _ in range(c)]
     candidates, n_crowded = [], 0
-    for sites, multiplicity in found:
-        taken = list(zip(kind_of, sites))
-        closest = occupied.closest(taken)
-        clear = all(occupied.on(*t)[1] for t in taken)
+    looked = parallel_map(_arranged, [list(zip(kind_of, sites)) for sites, _ in found],
+                          occupied, crowded == "flag", n_workers=n_workers)
+    for (sites, multiplicity), (closest, clear, structure) in zip(found, looked):
         fits = closest >= 1.0 and clear
         n_crowded += 0 if fits else multiplicity
         if not fits and crowded == "drop":
             continue
         one = CoverageCandidate("", tuple(every[s] for s in sites),
                                 tuple(names[k] for k in kind_of),
-                                occupied.structure(taken), multiplicity, closest)
+                                structure, multiplicity, closest)
         one.guards.label = one.name
         one.guards.verdicts += _spacing_verdicts(closest, clear)
         candidates.append(one)

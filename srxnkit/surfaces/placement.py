@@ -25,6 +25,8 @@ assumed.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import numpy as np
 
 from ..graphs.bonds import covalent_distance, covalent_radius, radii_of
@@ -33,6 +35,16 @@ from ..numerics import minimum_image, rotation_onto
 from ..symmetry import surface_operations
 from .adsorption_sites import find_adsorption_sites
 from .sites import Site, as_site
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Mapping, Sequence
+    from typing import Any
+
+    from ase import Atoms
+    from numpy.typing import ArrayLike
+
+    from ..symmetry.operations import SymmetryOperation
+    from .orientations import Orientation
 
 __all__ = [
     "HYDROGEN_BOND_A",
@@ -60,9 +72,10 @@ MIN_BONDED_HEIGHT_A = 0.5
 _UP = np.array([0.0, 0.0, 1.0])
 
 
-def slab_sites(slab, kinds=METAL_SITE_KINDS, operations=None, *,
-               valences=None, conformation: str = "staggered",
-               groups: str = "O-H") -> tuple:
+def slab_sites(slab: Atoms, kinds: Iterable[str] = METAL_SITE_KINDS,
+               operations: Iterable[SymmetryOperation] | None = None, *,
+               valences: Mapping[str, int] | None = None,
+               conformation: str = "staggered", groups: str = "O-H") -> tuple:
     """``(representatives, every site)`` of the slab's upper surface, as
     :class:`~srxnkit.surfaces.sites.Site` records.
 
@@ -131,7 +144,7 @@ def _contact_distance(slab, site, element, bond_length_A) -> float:
                      f"{'group centroid' if element is None else element}")
 
 
-def binding_position(slab, site: Site, element: str | None, *,
+def binding_position(slab: Atoms, site: Site, element: str | None, *,
                      height_A: float | str = 2.0,
                      bond_length_A: float | None = None) -> np.ndarray:
     """Where a binding atom of ``element`` starts on ``site``.
@@ -194,9 +207,11 @@ def site_axis(site: Site) -> np.ndarray:
     return rotation_onto(_UP, site.direction)
 
 
-def place_molecule(slab, molecule, site, *, binding=0,
-                   height_A: float | str = 2.0, bond_length_A: float | None = None,
-                   orientation=None, clearance: float = CLEARANCE):
+def place_molecule(slab: Atoms, molecule: Atoms, site: Any, *,
+                   binding: int | Sequence[int] = 0, height_A: float | str = 2.0,
+                   bond_length_A: float | None = None,
+                   orientation: Orientation | None = None,
+                   clearance: float = CLEARANCE) -> Atoms:
     """The slab with the molecule on ``site``; molecule atoms are appended last.
 
     ``site`` is anything :func:`srxnkit.surfaces.sites.as_site` takes --
@@ -243,7 +258,7 @@ def place_molecule(slab, molecule, site, *, binding=0,
     return combined
 
 
-def slab_with(slab, molecule, positions):
+def slab_with(slab: Atoms, molecule: Atoms, positions: ArrayLike) -> Atoms:
     """A copy of ``slab`` with ``molecule`` at ``positions`` appended last; the
     slab's constraints are kept."""
     placed = molecule.copy()
@@ -273,7 +288,7 @@ def _clash(slab, positions, symbols, clearance) -> bool:
     return False
 
 
-def nearest_site(sites, position, cell) -> tuple:
+def nearest_site(sites: Sequence[Site], position: np.ndarray, cell: ArrayLike) -> tuple:
     """``(site, in-plane distance)`` of the site closest to ``position``."""
     plane = np.asarray(cell, float)[:2, :2]
     best, best_d = None, np.inf

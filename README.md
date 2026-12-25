@@ -27,6 +27,11 @@ other:
   dangling bonds and reactive groups, coordination numbers, the distinct
   placements of a molecule by one atom or two and of several molecules at a given
   coverage, and slab sizes that are measured.
+* **Roles**: each atom may say what it is there for (substrate, reactive group,
+  precursor, ligand, inhibitor), and then no step takes the inhibitor apart and
+  ligands move whole.
+* **Speed**: `n_workers` shares out states, bands and placements over processes, and
+  neighbor searches run compiled where the kernels are built. Neither changes a result.
 * **Comparison**: whether two structures are the same one, moved, turned and
   renumbered, and if not, why.
 
@@ -41,7 +46,11 @@ Python 3.10 or later:
     python -m pip install -e .              # numpy, scipy, ase, spglib, networkx
     python -m pip install -e ".[dev]"       # also the tests and ruff
 
-The `plot` extra adds pictures of structures, and `draw` structural formulas.
+The `plot` extra adds pictures of structures, and `draw` structural formulas. The
+`accel` extra (pybind11) and a C++17 compiler build the optional kernels, 6 to 18
+times faster than the Python they stand in for and equal to it:
+
+    python -m srxnkit.numerics.build_kernels
 
 ## Quick start
 
@@ -112,10 +121,10 @@ flowchart TB
 
 | Layer | Holds |
 |---|---|
-| `numerics` | shortest periodic images, neighbors within a cutoff, rotations, units |
+| `numerics` | shortest periodic images, neighbors within a cutoff, rotations, units; compiled kernels, processes |
 | `validation` | can a result be trusted: verdicts, checks of saddles and paths, vibrational modes, provenance |
 | `symmetry` | space, layer and molecular point groups, orbits |
-| `graphs` | bond graphs, element tables, contact distances, relabeling |
+| `graphs` | bond graphs, element tables, contact distances, relabeling, what each atom is for |
 | `reactions` | states as bond graphs, reaction families, steps from valence alone |
 | `geometry` | structures from bond graphs |
 | `saddles` | dimer, ARTn, eigenvector following, minimization |

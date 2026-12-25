@@ -34,10 +34,19 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import dataclass, field, replace
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from .placement import nearest_site
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Mapping
+    from typing import Any
+
+    from ase.calculators.calculator import Calculator
+
+    from ..saddles.following import FollowingSettings
 
 __all__ = ["PIECE_BOND_SCALE", "SAME_DISPLACEMENT_A", "SAME_ENERGY_EV",
            "SAME_SEPARATION_A", "RelaxedCandidate", "relax_candidates", "write_relaxed"]
@@ -96,9 +105,10 @@ class RelaxedCandidate:
 
     @property
     def sites_state(self) -> str:
+        """The pieces it ended as, and the sites they are on."""
         return f"{'+'.join(self.pieces)} @ {'+'.join(self.end_sites)}"
 
-    def same_state(self, other) -> bool:
+    def same_state(self, other: RelaxedCandidate) -> bool:
         """The same pieces on the same sites, as far apart."""
         a, b = self.separations_A, other.separations_A
         return (self.sites_state == other.sites_state and len(a) == len(b)
@@ -106,9 +116,11 @@ class RelaxedCandidate:
 
     @property
     def is_minimum(self) -> bool:
+        """Whether it converged and no mode is imaginary."""
         return self.converged and not self.imaginary_meV
 
     def record(self) -> dict:
+        """The result as a row of a table."""
         return dict(index=self.index, label=self.label, name=self.name,
                     start=self.start, energy_eV=self.energy_eV,
                     converged=self.converged, force_calls=self.force_calls,
@@ -160,9 +172,11 @@ def _read_back(structure, n_adsorbate, sites, site_names,
     return tuple(sorted(ends)), tuple(float(z - top) for z in x[:, 2]), pieces, apart
 
 
-def relax_candidates(result, calculator, directory, *, scale: float = 1.0,
-                     settings=None, site_names=None, floor_meV: float = 1.0,
-                     indices=None, bond_scale: float = PIECE_BOND_SCALE,
+def relax_candidates(result: Any, calculator: Calculator | None, directory: str | Path,
+                     *, scale: float = 1.0, settings: FollowingSettings | None = None,
+                     site_names: Mapping[str, str] | None = None,
+                     floor_meV: float = 1.0, indices: Iterable[int] | None = None,
+                     bond_scale: float = PIECE_BOND_SCALE,
                      same_energy_eV: float = SAME_ENERGY_EV,
                      same_displacement_A: float | None = SAME_DISPLACEMENT_A) -> list:
     """Relax and read back the candidates of ``result``; see the module
@@ -242,7 +256,8 @@ def relax_candidates(result, calculator, directory, *, scale: float = 1.0,
     return records
 
 
-def write_relaxed(records, path, title: str, reference_eV: float | None = None) -> Path:
+def write_relaxed(records: Iterable[RelaxedCandidate], path: str | Path, title: str,
+                  reference_eV: float | None = None) -> Path:
     """A Markdown table of ``records``: energies (relative to
     ``reference_eV``, or to the lowest), the end states, the distinct minima."""
     zero = (reference_eV if reference_eV is not None

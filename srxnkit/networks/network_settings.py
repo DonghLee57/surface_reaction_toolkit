@@ -24,6 +24,7 @@ from typing import Any
 
 from ..geometry.exchange import LIFT_A
 from ..graphs.bonds import BOND_SCALE
+from ..graphs.roles import REACTIVE_ROLES
 from ..saddles import FollowingSettings
 
 __all__ = [
@@ -83,7 +84,9 @@ class EnumerationSettings:
     non-closed-shell fragment to the gas are dropped before release.
     ``allow_metal_surface_bonds`` -- a bare metal substrate: an adsorbate metal
     touching a slab metal is bonded to it.  ``valid(state)`` drops a generated
-    state that fails it.
+    state that fails it.  ``reactive_roles`` -- when the root has roles, those
+    whose atoms may react; name :attr:`~srxnkit.graphs.roles.AtomRole.INHIBITOR`
+    or ``SUBSTRATE`` as well to open them.
     """
 
     max_depth: int = 2
@@ -96,6 +99,7 @@ class EnumerationSettings:
     closed_shell_release: bool = True
     allow_metal_surface_bonds: bool = False
     valid: Callable | None = None
+    reactive_roles: tuple = REACTIVE_ROLES
 
     def __post_init__(self) -> None:
         if self.max_depth < 0:
@@ -116,7 +120,8 @@ class SlabNetworkSettings:
     (:func:`~.from_structures.proximity_pairs`); ``None`` counts bonds only.
     ``symmetry=False`` skips the layer operations (every placement its own
     state).  ``scale`` is the bond rule's; ``beam``, ``score`` and
-    ``max_states`` as in :class:`EnumerationSettings`.
+    ``max_states`` as in :class:`EnumerationSettings`, and ``reactive_roles``,
+    which says nothing of a slab without roles.
     """
 
     side: str = "top"
@@ -131,6 +136,7 @@ class SlabNetworkSettings:
     scale: float = BOND_SCALE
     reach_A: float | None = None
     bimolecular: bool = False
+    reactive_roles: tuple = REACTIVE_ROLES
 
     def __post_init__(self) -> None:
         if self.max_depth < 0:
@@ -191,6 +197,9 @@ class NetworkBandSettings:
     ``rate(initial, saddle, final, calculator, tag=...)`` returning an artifact
     with a ``model`` and verdicts (a harmonic transition-state rate, its
     temperatures set by ``functools.partial``); ``None`` computes none.
+    ``n_workers`` processes share out the bands, and the states of a surface
+    network when it is explored; the calculator and ``rate`` must then pickle
+    (:mod:`srxnkit.numerics.parallel`).
     """
 
     neb_settings: Any = None
@@ -198,8 +207,11 @@ class NetworkBandSettings:
     connect_intermediates: bool = False
     settings: FollowingSettings = FollowingSettings()
     rate: Callable | None = None
+    n_workers: int = 1
 
     def __post_init__(self) -> None:
+        if self.n_workers < 1:
+            raise ValueError(f"n_workers must be above 0, not {self.n_workers}")
         if self.refine not in (None, "dimer", "eigenvector"):
             raise ValueError("refine must be None, dimer or eigenvector")
 

@@ -9,14 +9,21 @@ cell or settings to ask here first, and say what is wrong by name.
 from __future__ import annotations
 
 from dataclasses import fields
+from typing import TYPE_CHECKING
 
 import numpy as np
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+    from typing import Any
+
+    from numpy.typing import ArrayLike
 
 __all__ = ["check_cell", "check_positions", "check_settings", "settings_from"]
 
 
-def check_positions(positions, n_atoms: int | None = None, *, empty: bool = False,
-                    what: str = "the positions") -> np.ndarray:
+def check_positions(positions: ArrayLike, n_atoms: int | None = None, *,
+                    empty: bool = False, what: str = "the positions") -> np.ndarray:
     """``positions`` as a finite array ``(atoms, 3)``.  ``n_atoms`` -- how many
     the symbols or numbers beside them describe; ``empty`` -- whether no atom
     at all is a sensible question."""
@@ -36,7 +43,7 @@ def check_positions(positions, n_atoms: int | None = None, *, empty: bool = Fals
     return x
 
 
-def check_cell(cell, pbc=(True, True, True)) -> np.ndarray:
+def check_cell(cell: ArrayLike, pbc: Sequence[bool] = (True, True, True)) -> np.ndarray:
     """``cell`` as a finite array whose periodic vectors span a lattice."""
     c = np.asarray(cell, float)
     if not np.isfinite(c).all():
@@ -59,7 +66,7 @@ def check_settings(positive: dict | None = None, not_negative: dict | None = Non
             raise ValueError(f"{name} must not be negative, not {value!r}")
 
 
-def settings_from(kind, options, given: dict):
+def settings_from(kind: type, options: Any, given: dict) -> object:
     """The record of ``kind`` to use: ``options`` if there is one, or one of
     the keywords ``given``.  A keyword that is not at its default beside
     ``options`` is refused: which of the two was meant is not known."""

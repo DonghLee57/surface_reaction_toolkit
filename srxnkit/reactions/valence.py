@@ -12,7 +12,7 @@ electron of each, as in O3.
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from itertools import combinations
 from typing import Protocol
 
@@ -42,10 +42,12 @@ class BondGraph(Protocol):
     bonds: Iterable
 
     @property
-    def symbols(self) -> Mapping: ...
+    def symbols(self) -> Mapping:
+        """``{atom: element}``."""
 
     @property
-    def neighbors(self) -> Mapping: ...
+    def neighbors(self) -> Mapping:
+        """``{atom: atoms}`` bonded to it."""
 
 
 def _room_on_metal(i, symbols, neighbors, valence) -> int:
@@ -79,7 +81,7 @@ def _valence_deficits(state: BondGraph, piece, valence=None):
     return deficit, free, nbr
 
 
-def check_divalent(divalent) -> frozenset:
+def check_divalent(divalent: Iterable[str]) -> frozenset:
     """The elements as a set; each must have a valence of four, to have two
     bonds and a lone pair left of it."""
     divalent = frozenset(divalent)
@@ -94,7 +96,9 @@ _SHARES_A_PAIR = {"N": 3, "O": 2, "S": 2}
 _ELECTRONEGATIVE = frozenset({"N", "O"})
 
 
-def shared_lone_pairs(symbols, neighbors, short, valence=None) -> list:
+def shared_lone_pairs(symbols: Mapping[int, str],
+                      neighbors: Mapping[int, Iterable[int]], short: Mapping[int, int],
+                      valence: Mapping[str, int] | None = None) -> list:
     """``(center, ends)`` for every three-atom group in which the lone pair of
     the center pays for one electron of each end: O3, SO2, N2O, the nitro and
     nitrate groups.  The bond graph shows two ends short of an electron with a
@@ -131,7 +135,8 @@ def shared_lone_pairs(symbols, neighbors, short, valence=None) -> list:
     return sorted(out, key=lambda pair: (pair[0], sorted(pair[1])))
 
 
-def paid_by_lone_pairs(short, able, shared):
+def paid_by_lone_pairs(short: Mapping[int, int], able: Iterable[int],
+                       shared: Iterable[tuple]) -> Iterator:
     """``{atom: electrons}`` that lone pairs pay of what the atoms lack, for
     every choice of the atoms of ``able`` that keep one (two electrons) and of
     the groups ``shared`` (:func:`shared_lone_pairs`), fewest first."""
@@ -157,7 +162,9 @@ def _deficit_choices(state, deficit, divalent):
         yield {i: d - paid[i] for i, d in deficit.items() if d > paid[i]}
 
 
-def closed_shell(state: BondGraph, piece, valence=None, divalent=()) -> bool:
+def closed_shell(state: BondGraph, piece: Iterable[int],
+                 valence: Mapping[str, int] | None = None,
+                 divalent: Iterable[str] = ()) -> bool:
     """``piece`` is a neutral closed-shell molecule (or a metal complex whose
     ligands are): every atom with a listed :data:`STANDARD_VALENCE` has that
     many bonds counting pi bonds -- an atom short of its valence is paired
@@ -177,8 +184,9 @@ def closed_shell(state: BondGraph, piece, valence=None, divalent=()) -> bool:
                for d in _deficit_choices(state, deficit, divalent))
 
 
-def radical_shell(state: BondGraph, piece, *, max_radicals: int = 1,
-                  valence=None, divalent=()) -> bool:
+def radical_shell(state: BondGraph, piece: Iterable[int], *, max_radicals: int = 1,
+                  valence: Mapping[str, int] | None = None,
+                  divalent: Iterable[str] = ()) -> bool:
     """``piece`` is closed shell or carries at most ``max_radicals`` unpaired
     electrons after pi-bond pairing (a monoradical like CH3., H., Cl., or
     allyl when ``max_radicals == 1``, rejecting carbenes and nitrenes).
@@ -238,7 +246,7 @@ def _pi_match(deficit: dict, nb: dict, free: dict, order: dict):
     return None
 
 
-def bond_orders(state: BondGraph, valence=None) -> dict:
+def bond_orders(state: BondGraph, valence: Mapping[str, int] | None = None) -> dict:
     """A Lewis structure for drawing: ``{(i, j): order}`` for every bond, the
     order 1, 2, 3 or ``"dative"`` (``i`` the donor).  Pi bonds pair bonded
     atoms short of their valence (:func:`closed_shell`'s rule); what an atom
@@ -277,7 +285,8 @@ def bond_orders(state: BondGraph, valence=None) -> dict:
     return orders
 
 
-def multiple_bonds(symbols: dict, neighbors: dict, among=None) -> dict:
+def multiple_bonds(symbols: dict, neighbors: dict,
+                   among: Iterable[int] | None = None) -> dict:
     """``{(i, j): order}`` of the bonds of non-metals that are double (2) or
     triple (3) in some Lewis structure: both bonds of a carbon dioxide, all six
     of a benzene, but not the middle one of a butadiene.  A structure that has
@@ -308,14 +317,14 @@ def multiple_bonds(symbols: dict, neighbors: dict, among=None) -> dict:
     return out
 
 
-def dative_donor(state: BondGraph, pair) -> int:
+def dative_donor(state: BondGraph, pair: tuple[int, int]) -> int:
     """The donor atom of a dative bond (the one that is not a metal)."""
     i, j = pair
     return i if state.symbols[i] in STANDARD_VALENCE else j
 
 
 def slipped_donors(center: int, atom: int, symbols: dict, neighbors: dict, *,
-                   elements=("C",), most: int = 8) -> list:
+                   elements: Iterable[str] = ("C",), most: int = 8) -> list:
     """The other sets of atoms by which the ligand at ``atom`` can hold
     ``center`` after its pi system slips by one electron pair or more, as
     frozensets: atoms added two by two, or let go two by two, still side by

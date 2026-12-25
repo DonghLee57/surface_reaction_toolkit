@@ -13,10 +13,17 @@ are found by spglib (:mod:`.groups`).
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from ..numerics import reduced_lattice
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Sequence
+
+    from ase import Atoms
+    from numpy.typing import ArrayLike
 
 __all__ = [
     "SymmetryOperation",
@@ -36,16 +43,18 @@ class SymmetryOperation:
     translation: np.ndarray       # (3,) Cartesian, A
     permutation: np.ndarray       # (N,) atom k -> atom permutation[k]
 
-    def apply(self, positions) -> np.ndarray:
+    def apply(self, positions: ArrayLike) -> np.ndarray:
+        """``positions`` rotated, then translated."""
         return np.asarray(positions, float) @ self.rotation.T + self.translation
 
     @property
     def is_identity(self) -> bool:
+        """Whether it neither turns the structure nor renumbers an atom."""
         return bool(np.allclose(self.rotation, np.eye(3))
                     and np.all(self.permutation == np.arange(self.permutation.size)))
 
 
-def from_atoms(atoms) -> tuple:
+def from_atoms(atoms: Atoms) -> tuple:
     """``(positions, cell, numbers)`` of an ASE ``Atoms``, or anything with
     those three accessors."""
     return (np.asarray(atoms.get_positions(), float),
@@ -53,8 +62,10 @@ def from_atoms(atoms) -> tuple:
             np.asarray(atoms.get_atomic_numbers(), int))
 
 
-def atom_permutation(rotation, translation, positions, cell, numbers,
-                     pbc=(True, True, False), tol_A: float = 0.05):
+def atom_permutation(rotation: np.ndarray, translation: np.ndarray,
+                     positions: ArrayLike, cell: ArrayLike, numbers: ArrayLike,
+                     pbc: Sequence[bool] = (True, True, False),
+                     tol_A: float = 0.05) -> np.ndarray | None:
     """The permutation an operation induces, or ``None`` if it is not one."""
     x = np.asarray(positions, float)
     y = x @ np.asarray(rotation, float).T + np.asarray(translation, float)
@@ -73,7 +84,7 @@ def atom_permutation(rotation, translation, positions, cell, numbers,
     return perm
 
 
-def in_plane_lattice(cell):
+def in_plane_lattice(cell: ArrayLike) -> np.ndarray:
     """The in-plane lattice of a slab cell as columns ``a1, a2`` (2x2); refuses a
     cell whose a1, a2 are not in the xy plane or whose a3 is not along z."""
     c = np.asarray(cell, float)
@@ -83,7 +94,7 @@ def in_plane_lattice(cell):
     return np.array([c[0, :2], c[1, :2]]).T            # columns a1, a2
 
 
-def orbits(operations, n: int) -> np.ndarray:
+def orbits(operations: Iterable[SymmetryOperation], n: int) -> np.ndarray:
     """Orbit label of each of ``n`` objects under the permutations of
     ``operations`` (anything with a ``permutation``); labels are 0, 1, ...
     in order of first appearance."""
@@ -105,6 +116,6 @@ def orbits(operations, n: int) -> np.ndarray:
     return np.array([relabel.setdefault(r, len(relabel)) for r in roots])
 
 
-def stabilizer(operations, index: int) -> list:
+def stabilizer(operations: Iterable[SymmetryOperation], index: int) -> list:
     """The operations that leave object ``index`` in place."""
     return [op for op in operations if int(op.permutation[index]) == index]

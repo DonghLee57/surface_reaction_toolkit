@@ -22,7 +22,14 @@ from ase.build import fcc111
 from ase.constraints import FixAtoms
 from pair_morse import PairMorse
 
-from srxnkit.networks import compute_surface, explore_network, half_reaction_network
+from srxnkit.networks import (
+    BandRecord,
+    NetworkArtifact,
+    RealizedNetworkArtifact,
+    compute_surface,
+    explore_network,
+    half_reaction_network,
+)
 from srxnkit.paths import NEBSettings
 from srxnkit.saddles import FollowingSettings
 from srxnkit.validation.verdicts import GuardReport, Severity
@@ -87,6 +94,18 @@ def test_states_are_built_from_graphs_and_checked_after_relaxation(explored):
 
 @pytest.mark.xdist_group("explored")
 @pytest.mark.slow
+def test_the_records_have_the_keys_their_types_name(explored):
+    _, _, out = explored
+    assert set(out) == NetworkArtifact.__required_keys__
+    real = out["realized"]
+    assert set(real) >= RealizedNetworkArtifact.__required_keys__
+    assert set(real) <= set(RealizedNetworkArtifact.__annotations__)
+    assert out["bands"]
+    for band in out["bands"].values():
+        assert BandRecord.__required_keys__ <= set(band) <= set(BandRecord.__annotations__)
+
+
+@pytest.mark.xdist_group("explored")
 def test_pruned_edges_never_get_a_band(explored):
     _, _net, out = explored
     kept = out["pruned"]

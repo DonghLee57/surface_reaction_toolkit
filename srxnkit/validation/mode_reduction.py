@@ -26,11 +26,16 @@ column against a computed one for that reason.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from .modes import DisplacementPlan
 from .verdicts import Severity, Verdict
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+
 
 __all__ = ["ReducedPlan", "complete_forces", "reconstruction_error", "reduce_plan"]
 
@@ -39,6 +44,8 @@ _E = np.eye(3)
 
 @dataclass(frozen=True, eq=False)
 class ReducedPlan:
+    """The displacements that symmetry leaves to compute, and how the others follow."""
+
     plan: DisplacementPlan             # the full plan the forces complete
     steps: tuple                       # (atom, cart, sign) actually computed
     rotations: tuple                   # of the operations that keep the region
@@ -48,14 +55,17 @@ class ReducedPlan:
 
     @property
     def n_force_evaluations(self) -> int:
+        """The undisplaced structure counted."""
         return 1 + len(self.steps)
 
     @property
     def omitted(self) -> tuple:
+        """The steps of the full plan that symmetry gives."""
         have = set(self.steps)
         return tuple(s for s in self.plan.steps if s not in have)
 
     def verdict(self) -> Verdict:
+        """What was reduced, by how many operations."""
         full = self.plan.n_force_evaluations
         return Verdict(
             "vib.symmetry_reduction", Severity.INFO,
@@ -74,7 +84,7 @@ def _rank(m):
     return 0 if len(m) == 0 else int(np.linalg.matrix_rank(np.asarray(m), tol=1e-8))
 
 
-def reduce_plan(plan: DisplacementPlan, operations,
+def reduce_plan(plan: DisplacementPlan, operations: Iterable,
                 closed: bool = True) -> ReducedPlan:
     """The displacements a symmetric structure needs.  Operations that do not
     map the active region onto itself are dropped -- they relate an active

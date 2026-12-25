@@ -9,6 +9,8 @@ thermochemistry built on top.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import numpy as np
 
 from ..numerics.units import MEV
@@ -16,13 +18,17 @@ from ..saddles import FollowingSettings
 from ..validation import transition_checks as transition_guards
 from .relaxation import relax_to_minimum
 
+if TYPE_CHECKING:
+    from ase import Atoms
+    from ase.calculators.calculator import Calculator
+
 __all__ = ["GAS_VACUUM_A", "isolated", "relaxed_molecule"]
 
 #: vacuum around the isolated molecule, A
 GAS_VACUUM_A = 8.0
 
 
-def isolated(molecule):
+def isolated(molecule: Atoms) -> Atoms:
     """The molecule alone, centered in ``GAS_VACUUM_A`` of vacuum, no periodicity."""
     gas = molecule.copy()
     gas.set_constraint()
@@ -33,7 +39,7 @@ def isolated(molecule):
     return gas
 
 
-def relaxed_molecule(molecule, calculator, *,
+def relaxed_molecule(molecule: Atoms, calculator: Calculator, *,
                      settings: FollowingSettings = FollowingSettings(fmax=0.005),
                      delta_A: float = 0.01,
                      floor_meV: float = transition_guards.IMAGINARY_FLOOR_MEV,

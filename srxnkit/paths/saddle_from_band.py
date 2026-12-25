@@ -28,10 +28,14 @@ from __future__ import annotations
 
 from collections.abc import Callable, Hashable, Iterable, Sequence
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from ..numerics import minimum_image
+
+if TYPE_CHECKING:
+    from numpy.typing import ArrayLike
 
 __all__ = [
     "Descent",
@@ -59,8 +63,9 @@ LEAST_RISE_EV = 0.01
 TOP_WIDTH_EV = 0.05
 
 
-def bond_orders(images: Sequence, pairs: Iterable, *, cell=None,
-                pbc=(False, False, False), decay_A: float = ORDER_DECAY_A,
+def bond_orders(images: Sequence, pairs: Iterable, *, cell: ArrayLike | None = None,
+                pbc: Sequence[bool] = (False, False, False),
+                decay_A: float = ORDER_DECAY_A,
                 single: Sequence | None = None) -> np.ndarray:
     """Pauling bond orders ``exp((r0 - r) / decay_A)`` of ``pairs`` along
     ``images``: one row per image.
@@ -79,7 +84,7 @@ def bond_orders(images: Sequence, pairs: Iterable, *, cell=None,
     return np.minimum(np.exp((r0 - r) / decay_A), 1.0)
 
 
-def bond_jumps(orders, max_change: float = MAX_ORDER_CHANGE) -> list[int]:
+def bond_jumps(orders: np.ndarray, max_change: float = MAX_ORDER_CHANGE) -> list[int]:
     """The intervals, ``i`` for ``i`` to ``i + 1``, across which some bond changes
     by more than ``max_change``, the largest change first; empty for a band
     that resolves its bonds."""
@@ -106,15 +111,18 @@ class ResolvedBand:
     jumps: tuple = ()
 
     @property
-    def images(self):
+    def images(self) -> np.ndarray:
+        """Those of the finest level."""
         return self.levels[-1][0]
 
     @property
     def energies(self) -> np.ndarray:
+        """Of :attr:`images`, eV."""
         return self.levels[-1][1]
 
     @property
     def peak(self) -> int | None:
+        """The highest image that is a maximum of the band, or ``None``."""
         e = self.energies
         tops = [k for k in range(1, len(e) - 1) if e[k] >= e[k - 1] and e[k] >= e[k + 1]
                 and e[k] - max(e[:k].min(), e[k + 1:].min()) >= LEAST_RISE_EV]
@@ -140,8 +148,10 @@ class ResolvedBand:
         return t / np.linalg.norm(t)
 
 
-def resolve_band(run_band: Callable, start, end, pairs: Iterable, *, first=None,
-                 cell=None, pbc=(False, False, False), max_bands: int = 5,
+def resolve_band(run_band: Callable, start: np.ndarray, end: np.ndarray,
+                 pairs: Iterable, *, first: tuple | None = None,
+                 cell: ArrayLike | None = None,
+                 pbc: Sequence[bool] = (False, False, False), max_bands: int = 5,
                  max_change: float = MAX_ORDER_CHANGE) -> ResolvedBand:
     """A band from ``start`` to ``end`` fine enough to show ``pairs``, the
     bonds that break and form, change gradually.
@@ -216,11 +226,12 @@ class SearchOutcome:
 
     @property
     def converged(self) -> bool:
+        """Whether the search that was used converged."""
         return bool(self.result.converged)
 
 
-def restarted_search(search: Callable, x0, mode0=None, *, max_restarts: int = 5,
-                     least_gain: float = 0.1,
+def restarted_search(search: Callable, x0: ArrayLike, mode0: np.ndarray | None = None,
+                     *, max_restarts: int = 5, least_gain: float = 0.1,
                      worth_restarting: Callable | None = None) -> SearchOutcome:
     """``search(x, mode)``, started again from its last point until it
     converges.
@@ -263,10 +274,10 @@ class Descent:
     shelf: tuple = ()
 
 
-def descend_to_ends(relax: Callable, x_saddle, mode, state_of: Callable,
-                    initial: Hashable, final: Hashable, *,
-                    displacement_A: float = 0.1,
-                    fmax: Sequence = (0.05, 0.02, 0.01), max_restarts: int = 3) -> dict:
+def descend_to_ends(relax: Callable, x_saddle: np.ndarray, mode: np.ndarray,
+                    state_of: Callable, initial: Hashable, final: Hashable, *,
+                    displacement_A: float = 0.1, fmax: Sequence = (0.05, 0.02, 0.01),
+                    max_restarts: int = 3) -> dict:
     """The minima on the two sides of a saddle, ``{"plus": Descent, "minus":
     Descent}``.
 
@@ -327,10 +338,12 @@ class SaddleFromBand:
 
 
 def saddle_from_band(run_band: Callable, search: Callable, relax: Callable,
-                     start, end, pairs: Iterable, state_of: Callable, *,
-                     first=None, cell=None, pbc=(False, False, False),
-                     max_bands: int = 5, max_change: float = MAX_ORDER_CHANGE,
-                     max_restarts: int = 5, displacement_A: float = 0.1,
+                     start: np.ndarray, end: np.ndarray, pairs: Iterable,
+                     state_of: Callable, *, first: tuple | None = None,
+                     cell: ArrayLike | None = None,
+                     pbc: Sequence[bool] = (False, False, False), max_bands: int = 5,
+                     max_change: float = MAX_ORDER_CHANGE, max_restarts: int = 5,
+                     displacement_A: float = 0.1,
                      descent_fmax: Sequence = (0.05, 0.02, 0.01)) -> SaddleFromBand:
     """:func:`resolve_band`, :func:`restarted_search` from its highest interior
     image along the band, and :func:`descend_to_ends`."""

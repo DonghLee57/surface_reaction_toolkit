@@ -29,6 +29,7 @@ from __future__ import annotations
 import itertools
 import math
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 import numpy as np
 
@@ -45,6 +46,7 @@ from ..numerics import (
     check_positions,
     check_settings,
     minimum_image,
+    parallel_map,
     rotation_about,
     unit_vector,
 )
@@ -60,6 +62,14 @@ from .placement import (
     slab_with,
 )
 from .sites import as_site
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Mapping, Sequence
+
+    from ase import Atoms
+
+    from ..symmetry.operations import SymmetryOperation
+    from .sites import Site
 
 #: a molecule whose center is this near the line of its donors has no side to
 #: turn away from the surface, A
@@ -96,10 +106,12 @@ class BidentateCandidate:
 
     @property
     def name(self) -> str:
+        """Sites, donors and tilt."""
         return (f"{'+'.join(s.label for s in self.sites)}-at{self.donors[0]}."
                 f"{self.donors[1]}" + (f"-tilt{self.tilt_deg:g}" if self.tilt_deg else ""))
 
-    def record(self, site_names=None) -> dict:
+    def record(self, site_names: Mapping[str, str] | None = None) -> dict:
+        """The candidate as a row of a table; ``site_names`` -- ``{label: name}`` to show."""
         names = site_names or {}
         return dict(label=self.label, name=self.name,
                     site="+".join(s.label for s in self.sites),
@@ -126,7 +138,7 @@ class BidentateCandidates:
         """Arrangements in the cell the candidates stand for."""
         return sum(c.multiplicity for c in self.candidates)
 
-    def table(self, site_names=None) -> str:
+    def table(self, site_names: Mapping[str, str] | None = None) -> str:
         """The candidates as a Markdown table."""
         names = site_names or {}
         lines = [(f"{self.n_pairs} pairs of sites fit, {len(self.candidates)} "
@@ -141,7 +153,7 @@ class BidentateCandidates:
         return "\n".join(lines) + "\n"
 
 
-def donor_pairs(molecule) -> list:
+def donor_pairs(molecule: Atoms) -> list:
     """Pairs of equivalent atoms by which ``molecule`` may hold on at two
     points, one of every kind of pair.
 
@@ -292,7 +304,8 @@ def _two_atoms(donors, n) -> tuple:
     return donors
 
 
-def place_bidentate(slab, molecule, donors, sites, *, tilt_deg: float = 0.0,
+def place_bidentate(slab: Atoms, molecule: Atoms, donors: Sequence[int],
+                    sites: Sequence[Site], *, tilt_deg: float = 0.0,
                     height_A: float | str = "bonded") -> BidentateCandidate:
     """``molecule`` on ``slab`` with atom ``donors[0]`` on ``sites[0]`` and
     ``donors[1]`` on ``sites[1]``, as :class:`BidentateCandidate`.
@@ -356,10 +369,50 @@ def _pair_rotations(first, second, operations, cell) -> list:
     return out
 
 
-def bidentate_candidates(slab, molecule, donors=None, *, kinds=METAL_SITE_KINDS,
-                         distance_tol_A: float = 0.4, tilts_deg=(0.0,),
-                         height_A: float | str = "bonded", operations=None,
-                         valences=None) -> BidentateCandidates:
+def _on_two_sites(slab, molecule, operations, tilts, height_A, distance_tol_A, job) -> list:
+    """The distinct ways the donors stand on a pair of sites, either way round,
+    and none when they do not reach; ``job`` -- ``(donors, sites, how many such
+    pairs the cell has)``."""
+    (first, second), sites, count = job
+    symbols = molecule.get_chemical_symbols()
+    apart = float(np.linalg.norm(molecule.positions[second] - molecule.positions[first]))
+    made = []
+    for order in ((first, second), (second, first)):
+        places = _places(slab, sites, [symbols[d] for d in order], height_A)
+        if abs(np.linalg.norm(places[1] - places[0]) - apart) <= distance_tol_A:
+            made += [place_bidentate(slab, molecule, order, sites, tilt_deg=t,
+                                     height_A=height_A) for t in tilts]
+    if not made:
+        return []
+    turns = _pair_rotations(sites[0].position, sites[1].position, operations,
+                            np.asarray(slab.cell, float))
+    middle = (sites[0].position + sites[1].position) / 2
+    kept: list = []
+    out = []
+    for one in made:
+        x = one.structure.positions[-len(molecule):] - middle
+        if any(same_arrangement(y, x, symbols, turns) for y in kept):
+            continue
+        kept.append(x)
+        images: list = []
+        for w in turns:
+            y = x @ w.T
+            if not any(same_arrangement(z, y, symbols, [np.eye(3)]) for z in images):
+                images.append(y)
+        one.site_multiplicity, one.orientation_multiplicity = count, len(images)
+        out.append(one)
+    return out
+
+
+def bidentate_candidates(slab: Atoms, molecule: Atoms,
+                         donors: Sequence[int] | None = None, *,
+                         kinds: Iterable[str] = METAL_SITE_KINDS,
+                         distance_tol_A: float = 0.4,
+                         tilts_deg: Sequence[float] = (0.0,),
+                         height_A: float | str = "bonded",
+                         operations: Iterable[SymmetryOperation] | None = None,
+                         valences: Mapping[str, int] | None = None,
+                         n_workers: int = 1) -> BidentateCandidates:
     """Every symmetry-distinct way ``molecule`` stands on two sites of ``slab``.
 
     ``donors`` is a pair of its atoms, a list of pairs, or ``None`` for those
@@ -369,7 +422,8 @@ def bidentate_candidates(slab, molecule, donors=None, *, kinds=METAL_SITE_KINDS,
     donors, within ``distance_tol_A``: 0.4 A takes a formate (O-O 2.2 A) to
     neighboring atoms of Cu(111); it needs 0.8 A for two Ti of TiO2(110), 2.96 A
     apart, where its bonds lean inward.  ``tilts_deg`` are tried to either side.
-    The multiplicities count arrangements of the cell as given.
+    The multiplicities count arrangements of the cell as given.  ``n_workers``
+    processes share out the pairs of sites, to the same result.
     """
     check_settings(positive=dict(distance_tol_A=distance_tol_A))
     if donors is None:
@@ -385,12 +439,10 @@ def bidentate_candidates(slab, molecule, donors=None, *, kinds=METAL_SITE_KINDS,
     every = [s for s in every if s.kind in kinds]
     lattice = SurfaceLattice.from_sites(slab.cell, every, operations)
     cell = np.asarray(slab.cell, float)
-    symbols = molecule.get_chemical_symbols()
     tilts = sorted({s * float(t) for t in tilts_deg for s in (1, -1)},
                    key=lambda t: (abs(t), -t))
-    candidates, n_pairs = [], 0
-    for pair in pairs:
-        first, second = pair
+    jobs = []
+    for first, second in pairs:
         apart = float(np.linalg.norm(molecule.positions[second] - molecule.positions[first]))
         for found in lattice.pair_classes(apart + distance_tol_A + 0.5):
             b, c, n1, n2 = found.representative
@@ -398,33 +450,14 @@ def bidentate_candidates(slab, molecule, donors=None, *, kinds=METAL_SITE_KINDS,
             shift = n1 * cell[0] + n2 * cell[1]
             there = type(there)(there.position + shift, there.label, there.kind,
                                 there.direction, there.atom, there.orbit, there.multiplicity)
-            sites = (every[b], there)
-            made = []
-            for order in ((first, second), (second, first)):
-                places = _places(slab, sites, [symbols[d] for d in order], height_A)
-                if abs(np.linalg.norm(places[1] - places[0]) - apart) <= distance_tol_A:
-                    made += [place_bidentate(slab, molecule, order, sites, tilt_deg=t,
-                                             height_A=height_A) for t in tilts]
-            if not made:
-                continue
-            count = len(found.members) // 2             # each pair is listed both ways
-            n_pairs += count
-            turns = _pair_rotations(sites[0].position, sites[1].position, operations, cell)
-            middle = (sites[0].position + sites[1].position) / 2
-            kept: list = []
-            for one in made:
-                x = one.structure.positions[-len(molecule):] - middle
-                if any(same_arrangement(y, x, symbols, turns) for y in kept):
-                    continue
-                kept.append(x)
-                images: list = []
-                for w in turns:
-                    y = x @ w.T
-                    if not any(same_arrangement(z, y, symbols, [np.eye(3)]) for z in images):
-                        images.append(y)
-                one.site_multiplicity, one.orientation_multiplicity = count, len(images)
-                one.label = f"b{len(candidates):02d}"
-                candidates.append(one)
+            # each pair is listed both ways
+            jobs.append(((first, second), (every[b], there), len(found.members) // 2))
+    on_each = parallel_map(_on_two_sites, jobs, slab, molecule, operations, tilts, height_A,
+                           distance_tol_A, n_workers=n_workers)
+    candidates = [one for some in on_each for one in some]
+    for k, one in enumerate(candidates):
+        one.label = f"b{k:02d}"
+    n_pairs = sum(count for (_, _, count), some in zip(jobs, on_each) if some)
     if not candidates:
         raise ValueError(f"no two sites of kinds {list(kinds)} are as far apart as the "
                          f"donors within {distance_tol_A:g} A")

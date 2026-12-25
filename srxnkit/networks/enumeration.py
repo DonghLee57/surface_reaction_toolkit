@@ -5,9 +5,11 @@ from __future__ import annotations
 
 import math
 from collections import Counter, deque
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import cached_property, partial
+from typing import TYPE_CHECKING
 
+from ..graphs.roles import REACTIVE_ROLES, StructureRoles
 from ..numerics import settings_from
 from ..reactions.gas_families import gas_valid, radical_valid
 from ..reactions.states import (
@@ -20,6 +22,11 @@ from ..reactions.states import (
 from ..validation.verdicts import Severity, Verdict
 from .keys import canonical_key, check_permutations, collision_verdict, resolved_key
 from .network_settings import EnumerationSettings
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterable, Mapping, Sequence
+
+    from ..reactions.states import Molecule
 
 __all__ = [
     "NetworkEdge",
@@ -81,11 +88,15 @@ class ReactionNetwork:
         return out
 
     def describe(self, key: str) -> str:
+        """A state in a line: its name, what is adsorbed, and what the gas gained or
+        lost.
+        """
         st = self.states[key]
         gas = " ".join(f"{'+' if n > 0 else ''}{n} {f}(g)" for f, n in named_ledger(st.ledger).items())
         return f"{self.names[key]}: {st.adsorbate_formula(self.framework)}* {gas}".rstrip()
 
-    def find(self, predicate) -> list:
+    def find(self, predicate: Callable) -> list:
+        """The keys of the states of which ``predicate(state)`` is true."""
         return [k for k, s in self.states.items() if predicate(s)]
 
     def path(self, key: str) -> list:
@@ -129,7 +140,7 @@ class ReactionNetwork:
         walk(self.root, [], {self.root})
         return sorted(found, key=len)
 
-    def replay(self, path) -> list:
+    def replay(self, path: Sequence[str]) -> list:
         """The moves along ``path`` (keys from the root, :meth:`path`) on one
         set of atom ids: ``(family, label, before, moved, after)`` per step --
         the state before, the state just after the move with nothing yet
@@ -140,7 +151,7 @@ class ReactionNetwork:
         for target in path:
             for tmpl in self.templates:
                 hit = None
-                for label, moved in tmpl.moves(cur, self.context):
+                for label, moved in self.context.moves(tmpl, cur):
                     after = self.context.released(moved)
                     if after is not None and self.key(after) == target:
                         hit = (tmpl.name, label, cur, moved, after)
@@ -155,6 +166,7 @@ class ReactionNetwork:
         return steps
 
     def key(self, state: NetworkState) -> str:
+        """The canonical key of ``state``, also of one that is not in the network."""
         if state not in self.known_keys:
             self.known_keys[state] = canonical_key(state, self.framework, self.permutations)
         return self.known_keys[state]
@@ -169,7 +181,7 @@ class ReactionNetwork:
         this source*, not necessarily its representative."""
         st, out = self.states[source], []
         for tmpl in self.templates:
-            for label, before in tmpl.moves(st, self.context):
+            for label, before in self.context.moves(tmpl, st):
                 after = self.context.released(before)
                 if after is None:
                     continue
@@ -177,7 +189,8 @@ class ReactionNetwork:
                     out.append((tmpl.name, label, before, after))
         return out
 
-def atom_balance(states, reference) -> Verdict:
+def atom_balance(states: Mapping[str, NetworkState],
+                 reference: NetworkState) -> Verdict:
     """``law.atom_balance``: every state's atoms plus gas ledger equal the
     root's composition."""
     ref = reference.balance()
@@ -237,7 +250,7 @@ def _one_step(frontier, states, templates, ctx, *, key_of, valid, verify) -> _On
         st = states[src]
         for tmpl in templates:
             last = ck = None
-            for label, before in tmpl.moves(st, ctx):
+            for label, before in ctx.moves(tmpl, st):
                 if before is last:           # one more path to the same state
                     if ck not in (None, src):
                         out.counts[(src, ck, tmpl.name)] += 1
@@ -286,16 +299,18 @@ def _kept_states(found: dict, n_known: int, depth: int, *, beam, score,
     return new, verdicts
 
 
-def enumerate_network(root: NetworkState, templates, *, framework,
-                      permutations=None, reactive=None, max_depth: int = 2,
-                      beam: int | None = None, score=None,
-                      max_states: int = 5000,
-                      max_degree: dict | None = None,
-                      verify_keys: bool = False,
-                      proximity=(), release: bool = True,
-                      closed_shell_release: bool = True,
+def enumerate_network(root: NetworkState, templates: Iterable | None, *,
+                      framework: Iterable[int] | None,
+                      permutations: Iterable[Sequence[int]] | None = None,
+                      reactive: Iterable[int] | None = None, max_depth: int = 2,
+                      beam: int | None = None, score: Callable | None = None,
+                      max_states: int = 5000, max_degree: dict | None = None,
+                      verify_keys: bool = False, proximity: Iterable[tuple] = (),
+                      release: bool = True, closed_shell_release: bool = True,
                       allow_metal_surface_bonds: bool = False,
-                      valid=None,
+                      valid: Callable | None = None,
+                      reactive_roles: Iterable = REACTIVE_ROLES,
+                      roles: StructureRoles | None = None,
                       options: EnumerationSettings | None = None) -> ReactionNetwork:
     """Apply ``templates`` breadth first from ``root`` to ``max_depth``.
 
@@ -309,6 +324,10 @@ def enumerate_network(root: NetworkState, templates, *, framework,
     ``proximity`` -- pairs of root ids that count as one step for every
     family's ``reach`` without being bonds (neighboring groups that are close
     in space but far through the slab).
+    ``roles`` -- what the root's atoms are there for, by id (default: those the
+    root has).  Atoms of a role not in ``reactive_roles`` (substrate, inhibitor,
+    spectator) keep their bonds, hold their place like the framework, and are in
+    the way of what is built beside them.
 
     The other keywords are those of
     :class:`~.network_settings.EnumerationSettings`, which says what each does; given as
@@ -318,12 +337,20 @@ def enumerate_network(root: NetworkState, templates, *, framework,
         max_depth=max_depth, beam=beam, score=score, max_states=max_states,
         max_degree=max_degree, verify_keys=verify_keys, release=release,
         closed_shell_release=closed_shell_release,
-        allow_metal_surface_bonds=allow_metal_surface_bonds, valid=valid))
-    framework = frozenset(int(i) for i in framework)
+        allow_metal_surface_bonds=allow_metal_surface_bonds, valid=valid,
+        reactive_roles=reactive_roles))
+    if roles is not None:
+        root = replace(root, roles=roles)
+    protected = (frozenset() if root.roles is None
+                 else root.roles.protected(opt.reactive_roles))
+    framework = frozenset(int(i) for i in framework) | protected
     near = _mutual_pairs(proximity, root)
     perms = [list(map(int, p)) for p in (permutations or [])]
     if perms:
         check_permutations(root, framework, perms)
+        if root.roles is not None and not all(map(root.roles.kept_by, perms)):
+            raise ValueError("a permutation takes an atom onto one of another role: "
+                             "give only the operations that keep the roles")
     ctx = MoveContext(framework=framework,
                       root_ids=frozenset(i for i, _ in root.atoms),
                       reactive=None if reactive is None else frozenset(reactive),
@@ -331,7 +358,8 @@ def enumerate_network(root: NetworkState, templates, *, framework,
                                   else opt.max_degree),
                       proximity=near, release=opt.release,
                       closed_shell_release=opt.closed_shell_release,
-                      allow_metal_surface_bonds=opt.allow_metal_surface_bonds)
+                      allow_metal_surface_bonds=opt.allow_metal_surface_bonds,
+                      protected=protected)
 
     known: dict = {}
 
@@ -372,12 +400,12 @@ def enumerate_network(root: NetworkState, templates, *, framework,
                            permutations=perms, known_keys=known)
 
 
-def enumerate_gas_network(molecules, templates, *, max_depth: int = 2,
-                          beam: int | None = None, score=None,
-                          max_states: int = 5000, max_degree: dict | None = None,
-                          verify_keys: bool = False,
+def enumerate_gas_network(molecules: Iterable[Molecule], templates: Iterable, *,
+                          max_depth: int = 2, beam: int | None = None,
+                          score: Callable | None = None, max_states: int = 5000,
+                          max_degree: dict | None = None, verify_keys: bool = False,
                           allow_radicals: bool = False,
-                          divalent=()) -> ReactionNetwork:
+                          divalent: Iterable[str] = ()) -> ReactionNetwork:
     """The gas-phase network of ``molecules`` (:class:`Molecule` objects or
     states) reacting with each other and alone: root = all of them side by
     side; no framework, nothing released, every state closed shell

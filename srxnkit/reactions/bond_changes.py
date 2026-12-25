@@ -43,9 +43,11 @@ from dataclasses import dataclass, field
 from functools import cache
 from itertools import combinations, permutations, product
 from math import inf
+from typing import TYPE_CHECKING
 
 from ..graphs.bonds import bonded_neighbors, haptic_donors
 from ..graphs.elements import STANDARD_VALENCE
+from ..graphs.roles import StructureRoles
 from .states import doses_taken, gas_species
 from .valence import (
     check_divalent,
@@ -53,6 +55,9 @@ from .valence import (
     shared_lone_pairs,
     slipped_donors,
 )
+
+if TYPE_CHECKING:
+    from .states import MoveContext, NetworkState
 
 __all__ = [
     "LONE_PAIRS",
@@ -82,6 +87,7 @@ class BondEdit:
 
     @property
     def atoms(self) -> frozenset:
+        """Every atom that a bond is broken or formed at."""
         return frozenset(i for b in self.broken + self.formed for i in b)
 
 
@@ -189,7 +195,8 @@ def _unpaired_beside(paid, region, neighbors, short) -> int:
 
 
 def unpaired_electrons(symbols: Mapping, bonds: Iterable,
-                       valence: Mapping = STANDARD_VALENCE, divalent=()) -> int:
+                       valence: Mapping = STANDARD_VALENCE,
+                       divalent: Iterable[str] = ()) -> int:
     """The fewest unpaired electrons the connectivity allows: 0 for a closed
     shell, 1 for a methyl radical.  An atom bonded to a metal has none, and one of
     an element in ``divalent`` may keep a lone pair (the Si of a silylene)."""
@@ -322,17 +329,15 @@ def _joinable_pairs(joinable, nb, before, metal, room: _Room, near) -> list:
             and j not in before[i] and near(i, j)]
 
 
-def enumerate_bond_edits(symbols: Mapping, bonds: Iterable, *,
-                         breaks: int = 2, forms: int = 2,
-                         active: Iterable | None = None,
-                         held: Iterable = (),
-                         breakable: Callable | None = None,
+def enumerate_bond_edits(symbols: Mapping, bonds: Iterable, *, breaks: int = 2,
+                         forms: int = 2, active: Iterable | None = None,
+                         held: Iterable = (), breakable: Callable | None = None,
                          formable: Callable | None = None,
                          valence: Mapping = STANDARD_VALENCE,
                          lone_pairs: Mapping = LONE_PAIRS,
-                         max_bonds: Mapping | None = None,
-                         extra_unpaired: int = 0,
-                         min_ring: int = 4, divalent=()) -> Iterator[BondEdit]:
+                         max_bonds: Mapping | None = None, extra_unpaired: int = 0,
+                         min_ring: int = 4,
+                         divalent: Iterable[str] = ()) -> Iterator[BondEdit]:
     """The elementary steps of a structure's connectivity.
 
     ``active`` -- atoms whose bonds may change (``None``: all).  ``held`` --
@@ -483,7 +488,9 @@ class BondChange:
     bonds and contacts joins may bond as well: the molecules of a gas, which
     meet.  ``framework_bonds`` -- bonds inside the
     surface framework that may break all the same (a strained siloxane
-    bridge).  The other fields are those of :func:`enumerate_bond_edits`.
+    bridge).  ``roles`` -- what the state's atoms are there for, when the state
+    does not say: those of the substrate, inhibitors and spectators keep their
+    bonds.  The other fields are those of :func:`enumerate_bond_edits`.
     """
 
     molecules: tuple = ()
@@ -500,8 +507,10 @@ class BondChange:
     min_ring: int = 4
     divalent: frozenset = frozenset()
     name: str = "bond_change"
+    roles: StructureRoles | None = None
 
-    def moves(self, state, ctx):
+    def moves(self, state: NetworkState, ctx: MoveContext) -> Iterator:
+        """``(label, state)`` of every change of bonds that ``state`` allows."""
         yield from self._moves(state, ctx, {}, (), None)
         for molecule in self.molecules:
             if doses_taken(state, molecule) >= self.max_doses:
@@ -533,10 +542,11 @@ class BondChange:
             return (i in added or j in added or ctx.may_break(i, j)
                     or _pair(i, j) in opened)
 
+        closed = frozenset() if self.roles is None else self.roles.protected()
         touching = {i for c in state.contacts for i in c}
         for edit in enumerate_bond_edits(
                 symbols, [*state.bonds, *added_bonds], breaks=self.breaks,
-                forms=self.forms, active={i for i in symbols if ctx.may_react(i)},
+                forms=self.forms, active={i for i in symbols if ctx.may_react(i) and i not in closed},
                 held=ctx.framework | touching, breakable=breakable,
                 formable=formable, valence=self.valence, lone_pairs=self.lone_pairs,
                 max_bonds=self.max_bonds, extra_unpaired=self.extra_unpaired,

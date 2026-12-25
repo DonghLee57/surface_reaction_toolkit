@@ -42,21 +42,29 @@ keeps its shortest hydrogen bond (H on N/O/F, acceptor N/O/F, at most
 from __future__ import annotations
 
 from collections import Counter
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from ..graphs.bonds import BOND_SCALE, bond_pairs, graph_data, radii_of
 from ..graphs.elements import HYDROGEN_BOND_A, HYDROGEN_BOND_ELEMENTS, is_metal
-from ..numerics import minimum_image
+from ..graphs.roles import StructureRoles, attach_roles, molecule_roles
+from ..numerics import minimum_image, parallel_tree
 from ..reactions import GasSpecies, NetworkState, gas_species, named_ledger, release
 from ..validation.verdicts import Severity, Verdict
 from .embedding import embed_graph
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Mapping, Sequence
+    from typing import Any
+
+    from ase import Atoms
 
 __all__ = ["EMBEDDING_RESTARTS", "HYDROGEN_BOND_A", "HYDROGEN_BOND_MAX_A",
            "build_structure", "fixed_ids", "gas_change", "held_ids", "ids_of",
            "molecule_of", "network_structures", "placement_verdict",
            "reads_metal_surface_bonds",
-           "species_of", "state_of", "taken_molecule"]
+           "roles_of_state", "species_of", "state_of", "taken_molecule"]
 
 #: the longest H...acceptor distance read back as a contact, A
 HYDROGEN_BOND_MAX_A = 2.5
@@ -66,10 +74,12 @@ EMBEDDING_RESTARTS = 8
 
 
 def ids_of(state: NetworkState) -> list:
+    """The ids of the atoms of ``state``, in its order."""
     return [i for i, _ in state.atoms]
 
 
-def state_of(atoms, ids, gas=(), framework=None, *, scale: float = BOND_SCALE,
+def state_of(atoms: Atoms, ids: Sequence[int], gas: Mapping | Iterable = (),
+             framework: Iterable[int] | None = None, *, scale: float = BOND_SCALE,
              released: bool = True,
              allow_metal_surface_bonds: bool = False) -> NetworkState:
     """The network state of a structure whose atom ``k`` has id ``ids[k]``.
@@ -125,9 +135,9 @@ def _with_contacts(st: NetworkState, atoms, ids, framework) -> NetworkState:
     return st.edit(touch=touch) if touch else st
 
 
-def state_of_graph_without_metal_contacts(
-    state: NetworkState, framework, *, allow_metal_surface_bonds: bool = False
-) -> frozenset:
+def state_of_graph_without_metal_contacts(state: NetworkState, framework: Iterable[int],
+                                          *,
+                                          allow_metal_surface_bonds: bool = False) -> frozenset:
     """The state's bonds without metal-metal contacts that involve a
     non-framework atom -- what :func:`state_of` can read back."""
     if allow_metal_surface_bonds:
@@ -139,7 +149,7 @@ def state_of_graph_without_metal_contacts(
 
 
 def _embedded(positions, symbols, bonds, mobile, cell, pbc, contacts,
-              yielding=()) -> np.ndarray:
+              yielding=(), roles=None) -> np.ndarray:
     """Positions with the graph ``bonds`` (:func:`embed_graph`); ``contacts``
     -- ``(acceptor, H)`` index pairs held at :data:`HYDROGEN_BOND_A`, the H's
     donor on the far side of the H; ``yielding`` -- substrate atoms that move
@@ -158,7 +168,8 @@ def _embedded(positions, symbols, bonds, mobile, cell, pbc, contacts,
             held[a, dn] = HYDROGEN_BOND_A + r[h] + r[dn]
     def embedded(moving):
         return embed_graph(positions, symbols, bonds, moving, cell=cell, pbc=pbc,
-                           contacts=held, restarts=EMBEDDING_RESTARTS)
+                           contacts=held, restarts=EMBEDDING_RESTARTS,
+                           roles=roles)
 
     got = embedded(mobile)
     if yielding and (got.missing or got.extra):
@@ -195,8 +206,8 @@ def _yielding(parent_state, target, framework, fixed_ids) -> list:
                    and not is_metal(target.symbols[j])})
 
 
-def held_ids(parent_state: NetworkState, target: NetworkState, framework,
-             fixed_ids=()) -> frozenset:
+def held_ids(parent_state: NetworkState, target: NetworkState, framework: Iterable[int],
+             fixed_ids: Iterable[int] = ()) -> frozenset:
     """The ids of ``target`` that :func:`build_structure` does not move."""
     still = (frozenset(framework) | set(fixed_ids)) & set(ids_of(target))
     return still - set(_yielding(parent_state, target, framework, fixed_ids))
@@ -228,7 +239,8 @@ def _has_place(x, symbols, atom, partners, others, cell, pbc) -> bool:
     return bool(free.any())
 
 
-def placement_verdict(atoms, ids, target: NetworkState, framework, held, *,
+def placement_verdict(atoms: Atoms, ids: Sequence[int], target: NetworkState,
+                      framework: Iterable[int], held: Iterable[int], *,
                       allow_metal_surface_bonds: bool = False) -> Verdict:
     """``network.placement``: whether ``atoms`` (rows ``ids``) have the bonds
     of ``target``, and if not which are wrong and why.
@@ -287,10 +299,11 @@ def placement_verdict(atoms, ids, target: NetworkState, framework, held, *,
         blind_to="" if nowhere else "whether the atoms fit together, not one by one")
 
 
-def build_structure(parent, parent_state: NetworkState, target: NetworkState,
-                    framework, *, molecule=None, normal: float = 1.0,
-                    lift_A: float = 0.0, fixed_ids=(),
-                    allow_metal_surface_bonds: bool = False):
+def build_structure(parent: Atoms, parent_state: NetworkState, target: NetworkState,
+                    framework: Iterable[int], *, molecule: Atoms | None = None,
+                    normal: float = 1.0, lift_A: float = 0.0,
+                    fixed_ids: Iterable[int] = (),
+                    allow_metal_surface_bonds: bool = False) -> tuple:
     """The structure of ``target`` from the relaxed ``parent`` (atoms in the
     order of ``parent_state``'s ids).
 
@@ -304,7 +317,8 @@ def build_structure(parent, parent_state: NetworkState, target: NetworkState,
     the non-metal atoms bonded to a surface atom that gets a new partner: they
     move when there is no room for it beside them.  Returns ``(atoms, ids, mismatched_bonds)``, the last the
     bonds the embedded guess has that the target has not, and back;
-    :func:`placement_verdict` says which and why.
+    :func:`placement_verdict` says which and why.  Roles of ``target`` go with the
+    atoms (:func:`~srxnkit.graphs.roles.read_roles`).
     """
     from ase import Atoms
     from ase.constraints import FixAtoms
@@ -352,15 +366,21 @@ def build_structure(parent, parent_state: NetworkState, target: NetworkState,
     cell, pbc = parent.get_cell(), parent.get_pbc()
     contacts = [(index[i], index[j]) for i, j in target.contacts]
     yielding = [index[j] for j in _yielding(parent_state, target, framework, fixed_ids)]
-    pos = _embedded(pos, symbols, bonds, mobile, cell, pbc, contacts, yielding)
+    roles = roles_of_state(target)
+    if roles is not None:
+        roles = roles.renumbered(index)
+    pos = _embedded(pos, symbols, bonds, mobile, cell, pbc, contacts, yielding,
+                    roles)
     if lift_A > 0.0:
         for piece in target.components():
             if piece & framework:
                 continue
             rows = [index[i] for i in piece]
             pos[rows] += np.array([0.0, 0.0, normal * lift_A])
-        pos = _embedded(pos, symbols, bonds, mobile, cell, pbc, contacts, yielding)
+        pos = _embedded(pos, symbols, bonds, mobile, cell, pbc, contacts, yielding,
+                    roles)
     atoms = Atoms(symbols, positions=pos, cell=cell, pbc=pbc)
+    attach_roles(atoms, roles)
     frozen = [index[i] for i in fixed_ids if i in index]
     if frozen:
         atoms.set_constraint(FixAtoms(indices=frozen))
@@ -372,7 +392,22 @@ def build_structure(parent, parent_state: NetworkState, target: NetworkState,
     return atoms, ids, mismatch
 
 
-def fixed_ids(atoms) -> set:
+def roles_of_state(state: NetworkState) -> StructureRoles | None:
+    """The roles of every atom of ``state`` by id: those it has, and for a
+    molecule that came from the gas its own
+    (:func:`~srxnkit.graphs.roles.molecule_roles`); ``None`` when it has none."""
+    if state.roles is None:
+        return None
+    ids = set(ids_of(state))
+    roles = state.roles.renumbered({i: i for i in state.roles.by_atom if i in ids})
+    new = {i: s for i, s in state.atoms if i not in roles.by_atom}
+    if not new:
+        return roles
+    return roles.joined(molecule_roles(
+        new, [b for b in state.bonds if b[0] in new and b[1] in new]))
+
+
+def fixed_ids(atoms: Atoms) -> set:
     """The atoms ``FixAtoms`` holds: indices, which are ids for a root slab."""
     from ase.constraints import FixAtoms
     out = set()
@@ -394,7 +429,7 @@ def _change(before: NetworkState, after: NetworkState) -> dict:
     return {k: n for k, n in d.items() if n}
 
 
-def molecule_of(species, molecules: dict):
+def molecule_of(species: str | GasSpecies | None, molecules: dict) -> Atoms | None:
     """The structure of a gas ``species`` among ``molecules``
     (``{name: Atoms}``): the one with its bond graph, whatever its name, or
     else the one named by its formula; ``None`` without either."""
@@ -406,13 +441,13 @@ def molecule_of(species, molecules: dict):
     return molecules.get(species)
 
 
-def species_of(atoms) -> GasSpecies:
+def species_of(atoms: Atoms) -> GasSpecies:
     """The gas species of a molecule's structure."""
     graph = graph_data(atoms)
     return gas_species(graph["symbols"], graph["bonds"])
 
 
-def taken_molecule(source: NetworkState, target: NetworkState):
+def taken_molecule(source: NetworkState, target: NetworkState) -> GasSpecies | None:
     """The gas species a move took, if any."""
     taken = [k for k, n in _change(source, target).items() if n < 0]
     if len(taken) > 1:
@@ -420,13 +455,14 @@ def taken_molecule(source: NetworkState, target: NetworkState):
     return taken[0] if taken else None
 
 
-def reads_metal_surface_bonds(network) -> bool:
+def reads_metal_surface_bonds(network: Any) -> bool:
     """Whether ``network`` reads an adsorbate metal touching a framework
     metal as bonded (set by ``enumerate_network``)."""
     return getattr(network.context, "allow_metal_surface_bonds", False)
 
 
-def network_structures(network, slab, molecules: dict, *, normal: float = 1.0) -> dict:
+def network_structures(network: Any, slab: Atoms, molecules: dict, *,
+                       normal: float = 1.0, n_workers: int = 1) -> dict:
     """The starting structure of every state, nothing relaxed: each built from
     its parent's guess (:func:`build_structure`).
 
@@ -437,7 +473,8 @@ def network_structures(network, slab, molecules: dict, *, normal: float = 1.0) -
     state has not, and back, ``placement`` which they are and why
     (:func:`placement_verdict`);
     ``changed`` the ids that came from the gas or whose bonds differ from the
-    root's -- the atoms the state is about.
+    root's -- the atoms the state is about.  ``n_workers`` processes build
+    them, each state once its parent's is there; the result is the same.
     """
     fixed = fixed_ids(slab)
     root = network.states[network.root]
@@ -448,26 +485,28 @@ def network_structures(network, slab, molecules: dict, *, normal: float = 1.0) -
                                   network.framework,
                                   allow_metal_surface_bonds=reads_metal_surface_bonds(
                                       network)))}
-    for key in network.states:
-        if key == network.root:
-            continue
-        parent = network.parents[key]
-        moves = network.moves(parent, key) if parent in out else []
-        if not moves:
-            continue
-        _, _, _, after = moves[0]
-        src = network.states[parent]
-        taken = taken_molecule(src, after)
-        atoms, ids, mismatch = build_structure(
-            out[parent]["atoms"], src, after, network.framework,
-            molecule=molecule_of(taken, molecules), normal=normal,
-            fixed_ids=fixed, allow_metal_surface_bonds=reads_metal_surface_bonds(network))
-        placement = placement_verdict(
-            atoms, ids, after, network.framework,
-            held_ids(src, after, network.framework, fixed),
-            allow_metal_surface_bonds=reads_metal_surface_bonds(network))
-        before, now = root_bonds, after.neighbors
-        changed = [i for i in ids if i not in before or before[i] != now[i]]
-        out[key] = dict(atoms=atoms, ids=ids, mismatched=mismatch, changed=changed,
-                        placement=placement)
-    return out
+    parents = {k: network.parents[k] for k in network.states if k != network.root}
+    return parallel_tree(_built_state, parents, out, network, molecules, normal, fixed,
+                         root_bonds, n_workers=n_workers)
+
+
+def _built_state(network, molecules, normal, fixed, root_bonds, key, parent) -> dict | None:
+    """The entry of ``key`` in :func:`network_structures`, from its parent's."""
+    moves = network.moves(network.parents[key], key)
+    if not moves:
+        return None
+    _, _, _, after = moves[0]
+    src = network.states[network.parents[key]]
+    taken = taken_molecule(src, after)
+    atoms, ids, mismatch = build_structure(
+        parent["atoms"], src, after, network.framework,
+        molecule=molecule_of(taken, molecules), normal=normal,
+        fixed_ids=fixed, allow_metal_surface_bonds=reads_metal_surface_bonds(network))
+    placement = placement_verdict(
+        atoms, ids, after, network.framework,
+        held_ids(src, after, network.framework, fixed),
+        allow_metal_surface_bonds=reads_metal_surface_bonds(network))
+    now = after.neighbors
+    changed = [i for i in ids if i not in root_bonds or root_bonds[i] != now[i]]
+    return dict(atoms=atoms, ids=ids, mismatched=mismatch, changed=changed,
+                placement=placement)

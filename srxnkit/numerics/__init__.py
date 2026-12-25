@@ -5,6 +5,9 @@
                 direction, Kabsch), whether atoms lie on one line, unit
                 vectors, the trapezoid rule under either NumPy spelling
     neighbors   the pairs of atoms within a cutoff, every periodic image counted
+    accel       whether the compiled inner loops are used, on how many threads
+                (:mod:`~srxnkit.numerics.build_kernels` compiles them)
+    parallel    a function of many items in several processes, one thread each
     checks      refusals of coordinates, cells and settings that are not finite,
                 empty, of the wrong length or on the wrong side of zero;
                 settings given as keywords or as one record
@@ -14,9 +17,11 @@
 
 from __future__ import annotations
 
-from . import units
+from . import accel, units
+from .accel import accel_available, accelerated, set_threads
 from .checks import check_cell, check_positions, check_settings, settings_from
 from .neighbors import neighbors_within, spanning_cell
+from .parallel import parallel_map, parallel_tree
 from .primitives import (
     kabsch_align,
     kabsch_rotation,
@@ -30,6 +35,9 @@ from .primitives import (
 )
 
 __all__ = [
+    "accel",
+    "accel_available",
+    "accelerated",
     "check_cell",
     "check_positions",
     "check_settings",
@@ -38,9 +46,12 @@ __all__ = [
     "minimum_image",
     "neighbors_within",
     "on_one_line",
+    "parallel_map",
+    "parallel_tree",
     "reduced_lattice",
     "rotation_about",
     "rotation_onto",
+    "set_threads",
     "settings_from",
     "spanning_cell",
     "trapezoid",
