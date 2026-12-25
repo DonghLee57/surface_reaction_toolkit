@@ -658,7 +658,7 @@ potential was run.
 
 | No. | Where | Symptom | Cause | Change | Kept by | Status |
 |---|---|---|---|---|---|---|
-| F92 | states and `BondChange` | O3 was refused as not closed shell; so were nitromethane, nitric acid, SO2 and N2O | found: the lone pair of the middle atom, which pays for one electron of each end, was not known | `reactions.states.shared_lone_pairs` | `test_lone_pairs_shared_by_two_neighbors` | fixed |
+| F92 | states and `BondChange` | O3 was refused as not closed shell; so were nitromethane, nitric acid, SO2 and N2O | found: the lone pair of the middle atom, which pays for one electron of each end, was not known | `reactions.valence.shared_lone_pairs` | `test_lone_pairs_shared_by_two_neighbors` | fixed |
 | F93 | `HydrogenTransfer` | C-O-H of an adsorbate gave its H away and kept an O with one bond | found: nothing looked at what the donor was left as | the ligand or molecule of the donor has to stay closed shell; surface atoms are free as before | `test_the_ozone_half_burns_a_methyl_to_the_observed_groups` | fixed |
 | F94 | `closed_shell` | a carbon on a metal with three other bonds paired the electrons of two O | found: an atom on a metal could take any number of pi bonds | as many as its valence leaves | the same | fixed |
 | F96 | `vsepr_directions` | on some machines an atom flattened into the plane of its three neighbors had no dangling bond | found: of two equally good fits the one with the smaller round-off won, which could point into the slab | the outward one of the equally good fits | `test_coplanar_bonds_leave_the_free_vertex_on_the_outward_side` | fixed |
@@ -677,3 +677,9 @@ potential was run.
   has a structure, for both precursors, except the first adduct of
   trimethylaluminum, whose hydroxyl H comes 1.71 A from the Al. On three O, 10 of
   14 have none: most join O too far apart, and `placement` says so.
+
+## C19: two minima that are mirror images by an exchange
+
+| No. | Where | What went wrong | Cause | What was done | Held by | State |
+|---|---|---|---|---|---|---|
+| F95 | chains of minima | with `permutation_invariant`, two corners of a tetrahedron exchanged were now and then two minima: 12 of 300 times with noise of 1e-15 A, and on some processors of the CI | found: like atoms were matched after the best rotation of the numbering as given, and for a reflection there is no single best one | when the interatomic distances agree and the atoms do not lie on each other, `match_structures` finds the rotation from three atoms. Trying the orientation as given was not enough: the ends reach the comparison already rotated | `test_an_exchange_that_is_a_reflection_is_seen_whatever_the_round_off` | fixed |

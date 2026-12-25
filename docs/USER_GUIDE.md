@@ -440,7 +440,8 @@ Each imports only those above it in this list.  `docs/MODULE_MAP.md` says which
 function answers which question.
 
 ### numerics
-`minimum_image`, `reduced_lattice`, `rotation_about`, `rotation_onto`,
+`minimum_image`, `reduced_lattice`, `neighbors_within` (every image within a cutoff),
+`rotation_about`, `rotation_onto`,
 `kabsch_rotation`, `kabsch_align`, `unit_vector`, `on_one_line`, `trapezoid`;
 `check_positions`, `check_cell`, `check_settings` refuse bad input; `units` holds the
 CODATA 2018 constants and conversions.
@@ -449,7 +450,8 @@ CODATA 2018 constants and conversions.
 `verdicts`: `Verdict`, `GuardReport`.  `transition_checks`: whether a search converged,
 the order of a stationary point, whether it connects its ends, whether a band
 started well.  `modes`: vibrational modes from a finite-displacement Hessian,
-whole or over an active region.  `mode_checks`: the verdicts on them.
+whole or over an active region.  `active_regions`: the atoms to displace.
+`mode_localization`: how many atoms a mode moves.  `mode_checks`: the verdicts on modes.
 `mode_reduction`: the displacements a symmetric structure needs.  `provenance`,
 `records`: versions, hashes, and records written without losing the previous one.
 
@@ -468,7 +470,11 @@ holds a metal, isomorphisms.  `elements`: valences, electronegativities, radii.
 `NetworkState`, a state as a bond graph, and the rules by which it reacts.
 Families include adsorption, ligand exchange, hydrogen transfer, oxidative
 addition, reductive elimination, metathesis, homolysis and the change of
-hapticity.  `BondChange` needs no template.
+hapticity.  `BondChange` needs no template.  `valence`: closed shells and bond orders.
+
+### geometry
+`embed_graph`, `build_structure`, `network_structures`: structures from graphs;
+`state_of` reads a structure back; `reaction_pairs` builds both ends of one step.
 
 ### saddles
 `minimize`, `relax_with_mode_following` (to a true minimum), `dimer_search`,
@@ -484,6 +490,9 @@ and saddles found so far with the next pair to join.
 `relax_to_minimum`, `minimum_energy_path`, `find_saddle`, `connected_path`,
 `barrier_between`, `modes_from_calculator`, `relaxed_molecule`: the layers above on
 any ASE structure and calculator, each with its checks and its artifact.
+The path searches take their settings as keywords, or as one record to keep and use
+again: `minimum_energy_path(a, b, calc, options=MinimumPathSettings(refine="eigenvector"))`,
+and `ConnectedPathSettings` for `connected_path`.
 `match_structures`: are two structures one.
 
 ### surfaces
@@ -491,10 +500,6 @@ any ASE structure and calculator, each with its checks and its artifact.
 `place_molecule`, `adsorption_candidates`, `dissociated_candidates`,
 `generate_slabs`, `bidentate_candidates`, `coverage_candidates`, `coordination_numbers`,
 `relax_candidates`, `scan_slab_size` with `smallest_converged`, and pictures.
-
-### geometry
-`embed_graph`, `build_structure`, `network_structures`: structures from graphs;
-`state_of` reads a structure back; `reaction_pairs` builds both ends of one step.
 
 ### networks
 A reaction network from beginning to end.

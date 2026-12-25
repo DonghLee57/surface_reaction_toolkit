@@ -28,6 +28,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from itertools import combinations
 
 import numpy as np
 
@@ -44,7 +45,7 @@ from ..graphs.elements import (
     TRIPLE_BOND_RADIUS_A,
     is_metal,
 )
-from ..numerics import check_positions, minimum_image
+from ..numerics import check_positions, minimum_image, neighbors_within, spanning_cell
 from ..reactions import multiple_bonds
 
 __all__ = ["APART_SCALE", "Embedding", "embed_graph"]
@@ -113,6 +114,265 @@ def _multiple_length(symbols, i, j, short, order) -> float:
                 else DOUBLE_BOND_RADIUS_A)[symbols[k]] for k in (i, j))
 
 
+class _Step:
+    """What an embedding is asked for: the structure as it is known, the graph
+    wanted and the one known, and what each atom lacks in both."""
+
+    def __init__(self, start, symbols, bonds, mobile, cell, pbc, known_at, known_bonds):
+        self.start, self.symbols, self.known_at = start, symbols, known_at
+        self.n = n = len(start)
+        self.mobile = mobile = np.array(sorted(set(mobile)), int)
+        bonds = list(bonds)
+        if not {*mobile.tolist(), *(i for b in bonds for i in b)} <= set(range(n)):
+            raise ValueError(f"the mobile atoms and the bonds must be of the {n} atoms given")
+        self.is_mobile = np.zeros(n, bool)
+        self.is_mobile[mobile] = True
+        self.pbc = np.asarray(pbc, bool)
+        self.cell = spanning_cell(np.eye(3) if cell is None else cell, self.pbc)
+        self.bonds = sorted({(min(b), max(b)) for b in bonds})
+        self.covalent = np.array([covalent_radius(s) for s in symbols])
+        # every reference distance from a mobile atom, in one call
+        self._row = {i: k for k, i in enumerate(mobile.tolist())}
+        self._table = np.linalg.norm(
+            self.image(known_at[None] - known_at[mobile][:, None]), axis=-1)
+        self.known = self._known(known_bonds)
+        self.nb = bonded_neighbors(range(n), self.bonds)
+        self.old = bonded_neighbors(range(n), self.known)
+        self.short, self.was_short = (
+            [max(0, STANDARD_VALENCE.get(s, 0) - len(near[i])) for i, s in enumerate(symbols)]
+            for near in (self.nb, self.old))
+
+    def image(self, d):
+        return minimum_image(d, self.cell, self.pbc)
+
+    def moves(self, *atoms) -> bool:
+        """Whether any of ``atoms`` is mobile."""
+        return any(self.is_mobile[i] for i in atoms)
+
+    def distance(self, i, j) -> float:
+        """In the reference."""
+        row, table = self._row, self._table
+        if i in row or j in row:
+            return float(table[row[i], j] if i in row else table[row[j], i])
+        return float(np.linalg.norm(self.image(self.known_at[j] - self.known_at[i])))
+
+    def lengths(self, some, x):
+        some = np.array(some, int).reshape(-1, 2)
+        return np.linalg.norm(self.image(x[some[:, 1]] - x[some[:, 0]]), axis=1)
+
+    def bonded_within(self, i, j):
+        """How near ``i`` and ``j`` are read as bonded, A."""
+        return BOND_SCALE * (self.covalent[i] + self.covalent[j])
+
+    def apart(self, i, j) -> float:
+        """How far a pair the graph does not bond must stay: beyond a bond."""
+        if is_metal(self.symbols[i]) and is_metal(self.symbols[j]):
+            return 0.0
+        return APART_SCALE * (self.covalent[i] + self.covalent[j])
+
+    def _known(self, known_bonds) -> set:
+        """The bonds of the reference: those given, or those of the graph it shows."""
+        if known_bonds is not None:
+            return {(min(b), max(b)) for b in known_bonds}
+        known = {(i, j) for i, j in self.bonds if self.moves(i, j)
+                 and self.distance(i, j) < self.bonded_within(i, j)}
+        return known | {b for b in self.bonds if not self.moves(*b)}
+
+
+def _bond_springs(step: _Step) -> dict:
+    """``{pair: (length, stiffness, whether it is only a lower bound)}`` of the
+    bonds of a mobile atom: as long as they were, or as radii make them."""
+    symbols = step.symbols
+    look = set(step.mobile.tolist()) | {
+        k for i in step.mobile.tolist() for k in step.nb[i] | step.old[i]}
+    look = [i for i in sorted(look) if step.short[i] or step.was_short[i]]
+    names = dict(enumerate(symbols))
+    order = multiple_bonds(names, step.nb, look)
+    was = multiple_bonds(names, step.old, look)
+    springs: dict = {}
+    for i, j in step.bonds:
+        if not step.moves(i, j):
+            continue
+        length = _multiple_length(symbols, i, j, step.short, order)
+        changed = order.get((i, j), 1) != was.get((i, j), 1)
+        if (i, j) in step.known and not changed:
+            length = step.distance(i, j)
+        elif symbols[i] == symbols[j] == "H":
+            length = _H2_A
+        springs[i, j] = (length, 10.0, False)
+    return springs
+
+
+def _add_angle_springs(step: _Step, springs: dict) -> None:
+    """Between two neighbors of one center: at the distance they had, when the
+    center keeps its neighbors, or that its number of them gives."""
+
+    def bond_length(i, j):
+        pair = (min(i, j), max(i, j))
+        return springs[pair][0] if pair in springs else step.distance(*pair)
+
+    nb = step.nb
+    for c in range(step.n):
+        around = sorted(nb[c])
+        if len(around) < 2 or not step.moves(c, *around):
+            continue
+        kept = nb[c] == step.old[c]
+        degrees, exact = _angle(step.symbols, c, around, step.short[c])
+        for i, j in combinations(around, 2):
+            if j in nb[i] or not step.moves(i, j):
+                continue
+            if kept:
+                new = (step.distance(i, j), 5.0, False)
+            else:
+                a = bond_length(i, c)
+                b = bond_length(j, c)
+                new = (np.sqrt(a * a + b * b - 2 * a * b * np.cos(
+                    np.deg2rad(degrees))), 2.0, not exact)
+            if (i, j) in springs:            # opposite corners of a square
+                first = springs[i, j]
+                new = min(first, new) if kept else (min(first[0], new[0]), 2.0, True)
+            if new[0] < step.apart(i, j):    # two bonds apart is not bonded,
+                new = (step.apart(i, j), 10.0, True)    # held as hard as a bond
+            springs[i, j] = new
+
+
+def _add_planar_springs(step: _Step, springs: dict) -> None:
+    """A kept double bond keeps its substituents in plane."""
+    nb, short, was_short = step.nb, step.short, step.was_short
+    for i, j in step.known & set(step.bonds):
+        if min(short[i], was_short[i], short[j], was_short[j]) > 0:
+            for a in nb[i] - {j}:
+                for b in nb[j] - {i}:
+                    pair = (min(a, b), max(a, b))
+                    if a != b and pair not in springs and step.moves(a, b):
+                        springs[pair] = (step.distance(a, b), 2.0, False)
+
+
+def _add_contact_springs(step: _Step, springs: dict, contacts, near: set) -> dict:
+    """The pairs of ``contacts`` not in ``near``, held at their distance; they
+    alone, ``{pair: spring}``."""
+    held: dict = {}
+    for (i, j), d in (contacts or {}).items():
+        pair = (min(i, j), max(i, j))
+        if pair not in near and step.moves(i, j):
+            springs[pair] = held[pair] = (float(d), 2.0, False)
+    return held
+
+
+class _Crowding:
+    """How far each pair the graph does not bond keeps apart, and the pairs
+    near enough for that to matter.  ``near`` -- the pairs springs hold, or
+    bonds; ``held_near`` -- the springs of the contacts asked for."""
+
+    def __init__(self, step: _Step, near: set, held_near: dict):
+        self.step, self.near, self.held_near = step, near, held_near
+        self.piece_of = {i: k for k, piece in enumerate(
+            connected_pieces(range(step.n), step.known & set(step.bonds))) for i in piece}
+        self.polar_h = [s == "H" and any(step.symbols[k] in _POLAR for k in step.nb[i])
+                        for i, s in enumerate(step.symbols)]
+        self.widest = max(contact_radius(s) for s in step.symbols)
+        self.floors: dict = {}
+
+    def floor(self, i, j):
+        """What pair ``i, j`` keeps apart."""
+        step, symbols, polar_h = self.step, self.step.symbols, self.polar_h
+        d = contact_distance(symbols[i], symbols[j], hydrogen_bond=(
+            (polar_h[i] and symbols[j] in _POLAR) or (polar_h[j] and symbols[i] in _POLAR)))
+        pair = (min(i, j), max(i, j))
+        if pair in self.held_near:
+            return min(d, self.held_near[pair][0])
+        if self.piece_of[i] == self.piece_of[j] and step.moves(i, j):
+            was = step.distance(i, j)
+            if was > step.bonded_within(i, j):
+                d = min(d, was)
+        return max(d, step.apart(i, j))
+
+    def pairs(self, x, margin):
+        """Pairs near enough to matter: ``i, j, image shift, floor``."""
+        step, floors = self.step, self.floors
+        i, j, shift = neighbors_within(x, CONTACT_SCALE * 2 * self.widest + margin,
+                                       cell=step.cell, pbc=step.pbc, of=step.mobile)
+        d = x[j] - x[i]
+        nearest = np.abs(d + shift - step.image(d)).max(axis=1) < 1e-6
+        keep, low = [], []
+        for k, (a, b) in enumerate(zip(i.tolist(), j.tolist())):
+            pair = (min(a, b), max(a, b))
+            if pair in self.near and nearest[k]:   # its other images do repel
+                continue
+            if pair not in floors:
+                floors[pair] = self.floor(a, b)
+            keep.append(k)
+            low.append(floors[pair])
+        return i[keep], j[keep], shift[keep], np.array(low)
+
+
+def _minimized(step: _Step, springs: tuple, crowding: _Crowding, x, repulsion, iterations):
+    """``x`` with the mobile atoms where the springs, ``(pairs, target,
+    stiffness, only a lower bound)``, and the crowding of ``x`` pull them."""
+    from scipy.optimize import minimize
+    pairs, target, stiff, lower = springs
+    n, mobile = step.n, step.mobile
+    i, j, shift, low = crowding.pairs(x, 1.5)
+    d = x[pairs[:, 1]] - x[pairs[:, 0]]
+    fixed_image = step.image(d) - d
+    a, b = np.r_[pairs[:, 0], i], np.r_[pairs[:, 1], j]
+    moved = np.r_[fixed_image, shift]
+    d0, k = np.r_[target, low], np.r_[stiff, np.full(len(low), repulsion)]
+    one_sided = np.r_[lower, np.ones(len(low), bool)]
+    # by component, and all ends in one sum: called tens of thousands of times
+    y, moved, twice = x.T.copy(), moved.T, 2 * k
+    ends = (np.concatenate([b, a]) + n * np.arange(3)[:, None]).ravel()
+
+    def energy(v):
+        y[:, mobile] = v.reshape(-1, 3).T
+        d = y[:, b] - y[:, a] + moved
+        r = np.maximum(np.sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]), 1e-9)
+        off = r - d0
+        off[one_sided & (off > 0)] = 0.0
+        g = twice * off / r * d
+        grad = np.bincount(ends, np.concatenate([g, -g], axis=1).ravel(), 3 * n)
+        return float(k @ off**2), grad.reshape(3, n)[:, mobile].T.ravel()
+
+    out = minimize(energy, x[mobile].ravel(), jac=True, method="L-BFGS-B",
+                   options=dict(maxiter=iterations))
+    placed = x.copy()
+    placed[mobile] = out.x.reshape(-1, 3)
+    return placed
+
+
+def _inverted(step: _Step, x) -> list:
+    """The centers of four that keep their neighbors and are mirror images."""
+    nb = step.nb
+
+    def handedness(c, at):
+        a, b, d = (step.image(at[k] - at[c]) for k in sorted(nb[c])[:3])
+        return np.linalg.det([a, b, d]) / np.prod([np.linalg.norm(v) for v in (a, b, d)])
+
+    return [c for c in range(step.n) if len(nb[c]) == 4 and nb[c] == step.old[c]
+            and step.moves(c, *nb[c])
+            and handedness(c, x) * handedness(c, step.known_at) < 0]
+
+
+def _judged(step: _Step, crowding: _Crowding, lengths_wanted: dict, x) -> Embedding:
+    """``x`` with what is right and wrong about it."""
+    i, j, shift, low = crowding.pairs(x, 0.0)
+    r = np.linalg.norm(x[j] - x[i] + shift, axis=1)
+    closest, pair = np.inf, ()
+    if len(r):
+        k = int(np.argmin(r / low))
+        closest, pair = float(r[k] / low[k]), (int(i[k]), int(j[k]))
+    touching = r < step.bonded_within(i, j)
+    bonded = {(min(a, b), max(a, b))
+              for a, b in zip(i[touching].tolist(), j[touching].tolist())}
+    close = [p for p in crowding.near if step.moves(*p)]
+    bonded |= {p for p, d in zip(close, step.lengths(close, x)) if d < step.bonded_within(*p)}
+    wanted = {b for b in step.bonds if step.moves(*b)}
+    stretch = max((abs(d / lengths_wanted[b] - 1) for b, d in zip(
+        lengths_wanted, step.lengths(list(lengths_wanted), x))), default=0.0)
+    return Embedding(x, tuple(sorted(wanted - bonded)), tuple(sorted(bonded - wanted)),
+                     closest, pair, stretch, tuple(_inverted(step, x)))
+
+
 def embed_graph(positions, symbols, bonds: Iterable, mobile: Iterable, *,
                 cell=None, pbc=(False, False, False),
                 reference=None, known_bonds: Iterable | None = None,
@@ -134,237 +394,43 @@ def embed_graph(positions, symbols, bonds: Iterable, mobile: Iterable, *,
     bonded to, or moved aside when it is bonded to none, and the best result is kept: fewest wrong bonds and inverted
     centers, then the farthest closest contact.
     """
-    from scipy.optimize import minimize
     symbols = list(symbols)
     start = check_positions(positions, len(symbols)).copy()
     known_at = start if reference is None else check_positions(
         reference, len(symbols), what="the reference positions").copy()
-    n = len(start)
-    mobile = np.array(sorted(set(mobile)), int)
-    bonds = list(bonds)
-    if not {*mobile.tolist(), *(i for b in bonds for i in b)} <= set(range(n)):
-        raise ValueError(f"the mobile atoms and the bonds must be of the {n} atoms given")
-    is_mobile = np.zeros(n, bool)
-    is_mobile[mobile] = True
-    pbc = np.asarray(pbc, bool)
-    cell = _spanning(np.eye(3) if cell is None else np.asarray(cell, float), pbc)
-    bonds = sorted({(min(b), max(b)) for b in bonds})
-    covalent = np.array([covalent_radius(s) for s in symbols])
-
-    def image(d):
-        return minimum_image(d, cell, pbc)
-
-    # every reference distance from a mobile atom, in one call
-    row = {i: k for k, i in enumerate(mobile.tolist())}
-    table = np.linalg.norm(image(known_at[None] - known_at[mobile][:, None]), axis=-1)
-
-    def distance(i, j):
-        """In the reference."""
-        if i in row or j in row:
-            return float(table[row[i], j] if i in row else table[row[j], i])
-        return float(np.linalg.norm(image(known_at[j] - known_at[i])))
-
-    def lengths(some, x):
-        some = np.array(some, int).reshape(-1, 2)
-        return np.linalg.norm(image(x[some[:, 1]] - x[some[:, 0]]), axis=1)
-
-    if known_bonds is None:
-        known = {(i, j) for i, j in bonds if (is_mobile[i] or is_mobile[j])
-                 and distance(i, j) < BOND_SCALE * (covalent[i] + covalent[j])}
-        known |= {b for b in bonds if not (is_mobile[b[0]] or is_mobile[b[1]])}
-    else:
-        known = {(min(b), max(b)) for b in known_bonds}
-    nb, old = bonded_neighbors(range(n), bonds), bonded_neighbors(range(n), known)
-    short = [max(0, STANDARD_VALENCE.get(s, 0) - len(nb[i])) for i, s in enumerate(symbols)]
-    was_short = [max(0, STANDARD_VALENCE.get(s, 0) - len(old[i])) for i, s in enumerate(symbols)]
-
-    look = set(mobile.tolist()) | {k for i in mobile.tolist() for k in nb[i] | old[i]}
-    look = [i for i in sorted(look) if short[i] or was_short[i]]
-    names = dict(enumerate(symbols))
-    order, was = multiple_bonds(names, nb, look), multiple_bonds(names, old, look)
-
-    # springs: pair, distance, stiffness, and whether only a lower bound
-    springs: dict = {}
-    for i, j in bonds:
-        if not (is_mobile[i] or is_mobile[j]):
-            continue
-        length = _multiple_length(symbols, i, j, short, order)
-        changed = order.get((i, j), 1) != was.get((i, j), 1)
-        if (i, j) in known and not changed:
-            length = distance(i, j)
-        elif symbols[i] == symbols[j] == "H":
-            length = _H2_A
-        springs[i, j] = (length, 10.0, False)
-
-    def bond_length(i, j):
-        pair = (min(i, j), max(i, j))
-        return springs[pair][0] if pair in springs else distance(*pair)
-
-    lengths_wanted = {b: v[0] for b, v in springs.items()}
-
-    def apart(i, j):
-        """How far a pair the graph does not bond must stay: beyond a bond."""
-        if is_metal(symbols[i]) and is_metal(symbols[j]):
-            return 0.0
-        return APART_SCALE * (covalent[i] + covalent[j])
-    for c in range(n):
-        around = sorted(nb[c])
-        if len(around) < 2 or not (is_mobile[c] or is_mobile[around].any()):
-            continue
-        kept = nb[c] == old[c]
-        degrees, exact = _angle(symbols, c, around, short[c])
-        for k, i in enumerate(around):
-            for j in around[k + 1:]:
-                if j in nb[i] or not (is_mobile[i] or is_mobile[j]):
-                    continue
-                if kept:
-                    new = (distance(i, j), 5.0, False)
-                else:
-                    a = bond_length(i, c)
-                    b = bond_length(j, c)
-                    new = (np.sqrt(a * a + b * b - 2 * a * b * np.cos(
-                        np.deg2rad(degrees))), 2.0, not exact)
-                if (i, j) in springs:            # opposite corners of a square
-                    first = springs[i, j]
-                    new = min(first, new) if kept else (min(first[0], new[0]), 2.0, True)
-                if new[0] < apart(i, j):         # two bonds apart is not bonded,
-                    new = (apart(i, j), 10.0, True)    # held as hard as a bond
-                springs[i, j] = new
-    # a kept double bond keeps its substituents in plane
-    for i, j in known & set(bonds):
-        if min(short[i], was_short[i], short[j], was_short[j]) > 0:
-            for a in nb[i] - {j}:
-                for b in nb[j] - {i}:
-                    pair = (min(a, b), max(a, b))
-                    if a != b and pair not in springs and (is_mobile[a] or is_mobile[b]):
-                        springs[pair] = (distance(a, b), 2.0, False)
-    near = set(springs) | set(bonds)
-    held_near: dict = {}
-    for (i, j), d in (contacts or {}).items():
-        pair = (min(i, j), max(i, j))
-        if pair not in near and (is_mobile[i] or is_mobile[j]):
-            springs[pair] = held_near[pair] = (float(d), 2.0, False)
-
-    piece_of = {i: k for k, piece in enumerate(
-        connected_pieces(range(n), known & set(bonds))) for i in piece}
-    polar_h = [s == "H" and any(symbols[k] in _POLAR for k in nb[i])
-               for i, s in enumerate(symbols)]
-    wide = np.array([contact_radius(s) for s in symbols])
-
-    def floor(i, j):
-        """What pair ``i, j`` keeps apart."""
-        d = contact_distance(symbols[i], symbols[j], hydrogen_bond=(
-            (polar_h[i] and symbols[j] in _POLAR) or (polar_h[j] and symbols[i] in _POLAR)))
-        pair = (min(i, j), max(i, j))
-        if pair in held_near:
-            return min(d, held_near[pair][0])
-        if piece_of[i] == piece_of[j] and (is_mobile[i] or is_mobile[j]):
-            was = distance(i, j)
-            if was > BOND_SCALE * (covalent[i] + covalent[j]):
-                d = min(d, was)
-        return max(d, apart(i, j))
-
-    pairs = np.array(list(springs), int).reshape(-1, 2)
-    target = np.array([v[0] for v in springs.values()])
-    stiff = np.array([v[1] for v in springs.values()])
-    lower = np.array([v[2] for v in springs.values()], bool)
-    floors: dict = {}
-
-    def crowding(x, margin):
-        """Pairs near enough to matter: ``i, j, image shift, floor``."""
-        i, j, shift = _neighbors_within(x, mobile, is_mobile, cell, pbc,
-                                        CONTACT_SCALE * 2 * wide.max() + margin)
-        d = x[j] - x[i]
-        nearest = np.abs(d + shift - image(d)).max(axis=1) < 1e-6
-        keep, low = [], []
-        for k, (a, b) in enumerate(zip(i.tolist(), j.tolist())):
-            pair = (min(a, b), max(a, b))
-            if pair in near and nearest[k]:   # its other images do repel
-                continue
-            if pair not in floors:
-                floors[pair] = floor(a, b)
-            keep.append(k)
-            low.append(floors[pair])
-        return i[keep], j[keep], shift[keep], np.array(low)
-
-    def minimized(x, repulsion, iterations):
-        i, j, shift, low = crowding(x, 1.5)
-        d = x[pairs[:, 1]] - x[pairs[:, 0]]
-        fixed_image = image(d) - d
-        a, b = np.r_[pairs[:, 0], i], np.r_[pairs[:, 1], j]
-        moved = np.r_[fixed_image, shift]
-        d0, k = np.r_[target, low], np.r_[stiff, np.full(len(low), repulsion)]
-        one_sided = np.r_[lower, np.ones(len(low), bool)]
-        # by component, and all ends in one sum: called tens of thousands of times
-        y, moved, twice = x.T.copy(), moved.T, 2 * k
-        ends = (np.concatenate([b, a]) + n * np.arange(3)[:, None]).ravel()
-
-        def energy(v):
-            y[:, mobile] = v.reshape(-1, 3).T
-            d = y[:, b] - y[:, a] + moved
-            r = np.maximum(np.sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]), 1e-9)
-            off = r - d0
-            off[one_sided & (off > 0)] = 0.0
-            g = twice * off / r * d
-            grad = np.bincount(ends, np.concatenate([g, -g], axis=1).ravel(), 3 * n)
-            return float(k @ off**2), grad.reshape(3, n)[:, mobile].T.ravel()
-
-        out = minimize(energy, x[mobile].ravel(), jac=True, method="L-BFGS-B",
-                       options=dict(maxiter=iterations))
-        y = x.copy()
-        y[mobile] = out.x.reshape(-1, 3)
-        return y
-
-    def judged(x):
-        i, j, shift, low = crowding(x, 0.0)
-        r = np.linalg.norm(x[j] - x[i] + shift, axis=1)
-        closest, pair = np.inf, ()
-        if len(r):
-            k = int(np.argmin(r / low))
-            closest, pair = float(r[k] / low[k]), (int(i[k]), int(j[k]))
-        bonded = {(min(a, b), max(a, b)) for a, b in zip(
-            i[r < BOND_SCALE * (covalent[i] + covalent[j])].tolist(),
-            j[r < BOND_SCALE * (covalent[i] + covalent[j])].tolist())}
-        close = [p for p in near if is_mobile[p[0]] or is_mobile[p[1]]]
-        bonded |= {p for p, d in zip(close, lengths(close, x))
-                   if d < BOND_SCALE * (covalent[p[0]] + covalent[p[1]])}
-        wanted = {b for b in bonds if is_mobile[b[0]] or is_mobile[b[1]]}
-        stretch = max((abs(d / lengths_wanted[b] - 1) for b, d in zip(
-            lengths_wanted, lengths(list(lengths_wanted), x))), default=0.0)
-
-        def handedness(c, at):
-            a, b, d = (image(at[k] - at[c]) for k in sorted(nb[c])[:3])
-            return np.linalg.det([a, b, d]) / np.prod([np.linalg.norm(v) for v in (a, b, d)])
-
-        inverted = [c for c in range(n) if len(nb[c]) == 4 and nb[c] == old[c]
-                    and (is_mobile[c] or is_mobile[sorted(nb[c])].any())
-                    and handedness(c, x) * handedness(c, known_at) < 0]
-        return Embedding(x, tuple(sorted(wanted - bonded)), tuple(sorted(bonded - wanted)),
-                         closest, pair, stretch, tuple(inverted))
-
-    if not mobile.size:
+    step = _Step(start, symbols, bonds, mobile, cell, pbc, known_at, known_bonds)
+    if not step.mobile.size:
         return Embedding(start, (), (), np.inf, (), 0.0, ())
+    springs = _bond_springs(step)
+    lengths_wanted = {b: v[0] for b, v in springs.items()}
+    _add_angle_springs(step, springs)
+    _add_planar_springs(step, springs)
+    near = set(springs) | set(step.bonds)
+    crowding = _Crowding(step, near, _add_contact_springs(step, springs, contacts, near))
+    held_by = (np.array(list(springs), int).reshape(-1, 2),
+               np.array([v[0] for v in springs.values()]),
+               np.array([v[1] for v in springs.values()]),
+               np.array([v[2] for v in springs.values()], bool))
 
     def solved(x):
         for repulsion in (0.5, 5.0, 5.0, 5.0):       # soft first, to pass by
             last = x
-            x = minimized(x, repulsion, max_iterations)
+            x = _minimized(step, held_by, crowding, x, repulsion, max_iterations)
             if np.abs(x - last).max() < 0.01:
                 break
-        return judged(x)
+        return _judged(step, crowding, lengths_wanted, x)
 
     best = solved(start.copy())
     if restarts and not best.sound():
         rng = np.random.default_rng(seed)
-        moving = connected_pieces(np.flatnonzero(is_mobile), bonds)
+        moving = connected_pieces(np.flatnonzero(step.is_mobile), step.bonds)
         for _ in range(restarts):
-            got = solved(_turned(start, moving, nb, is_mobile, image, rng))
+            got = solved(_turned(start, moving, step.nb, step.is_mobile, step.image, rng))
             if _rank(got) < _rank(best):
                 best = got
             if best.sound():
                 break
     return best
-
 
 
 def _rank(e: Embedding) -> tuple:
@@ -397,43 +463,3 @@ def _turned(x, pieces, nb, is_mobile, image, rng):
             aside = rng.normal(size=3)
             y[rows] += rng.uniform(0, _FREE_SHIFT_A) * aside / np.linalg.norm(aside)
     return y
-
-
-def _spanning(cell, pbc) -> np.ndarray:
-    """``cell`` with each axis that is not periodic and has no length (a
-    molecule's zero cell) replaced by a unit vector off the others, so that
-    it can be inverted; a periodic axis is never changed."""
-    cell = cell.copy()
-    for k in range(3):
-        if pbc[k] or np.linalg.norm(cell[k]) > 1e-8:
-            continue
-        others = cell[[m for m in range(3) if m != k]]
-        _, _, vt = np.linalg.svd(np.vstack([others, np.zeros(3)]))
-        cell[k] = vt[-1]
-    if abs(np.linalg.det(cell)) < 1e-12:
-        raise ValueError("the cell's periodic axes do not span a lattice")
-    return cell
-
-
-def _neighbors_within(x, mobile, is_mobile, cell, pbc, cutoff):
-    """Pairs of a mobile atom and any atom within ``cutoff``, every periodic
-    image counted, each pair once: indices and the image's shift."""
-    from scipy.spatial import cKDTree
-    height = 1.0 / np.linalg.norm(np.linalg.inv(cell), axis=0)
-    fractional = x @ np.linalg.inv(cell)
-    spread = np.ptp(fractional, axis=0)
-    counts = np.where(pbc, np.ceil(cutoff / height + spread).astype(int), 0)
-    shifts = np.array([np.array(k) - counts for k in np.ndindex(*(2 * counts + 1))])
-    low, high = x[mobile].min(axis=0) - cutoff, x[mobile].max(axis=0) + cutoff
-    images = (x[None] + (shifts @ cell)[:, None]).reshape(-1, 3)
-    inside = np.flatnonzero(((images >= low) & (images <= high)).all(axis=1))
-    found = cKDTree(images[inside]).query_ball_point(x[mobile], cutoff)
-    i = np.repeat(mobile, [len(f) for f in found])
-    which = inside[np.concatenate(found).astype(int)] if len(i) else np.zeros(0, int)
-    j, shift = which % len(x), shifts[which // len(x)] @ cell if len(i) else np.zeros((0, 3))
-    order = shifts[which // len(x)] if len(i) else np.zeros((0, 3), int)
-    forward = np.array([tuple(s) > (0, 0, 0) for s in order], bool).reshape(-1)
-    itself = (order == 0).all(axis=1)
-    once = np.where(is_mobile[j], np.where(i == j, forward, i < j), True)
-    keep = once & ~(itself & (i == j))
-    return i[keep], j[keep], shift[keep]

@@ -16,10 +16,10 @@ from .states import (
     hill_formula,
     release,
     removable_ligands,
-    slipped_donors,
     with_molecule_added,
     with_new_bonds,
 )
+from .valence import slipped_donors
 
 __all__ = [
     "ContactExchange",

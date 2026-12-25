@@ -105,12 +105,129 @@ def random_direction(size: int, seed: int = 0, atoms=None) -> np.ndarray:
     return d / np.linalg.norm(d)
 
 
+class _Search:
+    """Where a search is: the point, its lowest mode, and what was recorded."""
+
+    def __init__(self, obj, x, direction, settings: ARTnSettings):
+        self.obj, self.settings, self.start_calls = obj, settings, obj.calls
+        self.x, self.mode, self.curvature = x, direction.copy(), np.inf
+        self.energy, self.forces = obj(x)
+        self.start_energy = self.energy
+        self.history: list = []
+
+    @property
+    def spent(self) -> int:
+        return self.obj.calls - self.start_calls
+
+    def move_to(self, x) -> None:
+        self.x = x
+        self.energy, self.forces = self.obj(x)
+
+    def measure_mode(self, phase: str, step: int) -> dict:
+        """The lowest mode here, by Lanczos from the last one; its record."""
+        s = self.settings
+        lowest = lanczos_lowest(self.obj, self.x, self.forces, self.mode, h=s.separation_A,
+                                max_iterations=s.lanczos_iterations,
+                                tolerance=s.lanczos_tolerance)
+        self.mode, self.curvature = lowest.vector, lowest.curvature_eV_A2
+        entry = dict(phase=phase, step=step, energy_eV=self.energy,
+                     fmax=max_atom_norm(self.forces), curvature_eV_A2=self.curvature,
+                     lanczos_calls=lowest.force_calls, force_calls=self.spent)
+        self.history.append(entry)
+        return entry
+
+    def leave_basin(self, d) -> str:
+        """Push along ``d``, relaxing across it, until a curvature turns
+        negative; the reason if none does."""
+        s = self.settings
+        previous, rises, stiffened = np.inf, 0, False
+        perpendicular = Fire(max_step=s.max_step)
+        for push in range(1, s.max_pushes + 1):
+            self.move_to(self.x + s.push_step_A * d / max_atom_norm(d))
+            perpendicular.reset()
+            for _ in range(s.perpendicular_steps):
+                self.move_to(perpendicular.step(
+                    self.x, self.forces - float(self.forces @ d) * d))
+            entry = self.measure_mode("activation", push)
+            if self.mode @ d < 0.0:
+                self.mode = -self.mode
+            curvature = self.curvature
+            logger.debug("ARTn push %d: energy %+.5f eV from the minimum, lowest curvature "
+                         "%.4f eV/A^2, %d force calls", push, self.energy - self.start_energy,
+                         curvature, entry["force_calls"])
+            if curvature < s.inflection_curvature_eV_A2:
+                return ""
+            rises = rises + 1 if curvature - previous > s.stiffening_rise_eV_A2 else 0
+            previous = curvature
+            if s.stiffening != "off" and rises >= s.stiffening_pushes and not stiffened:
+                stiffened = True
+                entry["stiffening"] = True
+                if s.stiffening == "stop":
+                    logger.info("ARTn stopped at push %d: the push stiffened, %d force calls",
+                                push, self.spent)
+                    return (f"stiffening: the lowest curvature rose for {rises} pushes "
+                            "in a row, away from any inflection")
+        logger.info("ARTn found no inflection in %d pushes, %d force calls",
+                    s.max_pushes, self.spent)
+        return "no inflection: the lowest curvature stayed positive along the push"
+
+    def climb_to_saddle(self) -> tuple:
+        """``(converged, reason)``: up the lowest mode and down all others."""
+        s = self.settings
+        fire = Fire(max_step=s.max_step)
+        unstable_mode, positive_steps = self.mode.copy(), 0
+        forces_seen, stalled = [], False
+        for step in range(s.max_steps + 1):
+            if self.curvature < 0.0 and max_atom_norm(self.forces) <= s.fmax:
+                return True, ""
+            if step == s.max_steps:
+                return False, "step limit"
+            if positive_steps >= s.max_positive_steps:
+                return False, (f"lost the negative curvature for {positive_steps} steps: "
+                               "fell back into the basin")
+            if self.curvature >= 0.0:
+                # fell back into the basin: push on along the last *unstable*
+                # mode, not the new lowest one, which may be any stiff direction
+                parallel = float(self.forces @ unstable_mode)
+                direction_sign = -np.sign(parallel) if parallel else 1.0
+                x = self.x + (direction_sign * s.push_step_A * unstable_mode
+                              / max_atom_norm(unstable_mode))
+                fire.reset()
+                positive_steps += 1
+            else:
+                x = fire.step(self.x, modified_force(self.forces, self.mode, self.curvature))
+                unstable_mode, positive_steps = self.mode.copy(), 0
+            self.move_to(x)
+            entry = self.measure_mode("convergence", step + 1)
+            logger.debug("ARTn convergence step %d: energy %+.5f eV from the minimum, fmax "
+                         "%.4f eV/A, curvature %.4f eV/A^2, %d force calls", step + 1,
+                         self.energy - self.start_energy, entry["fmax"], self.curvature,
+                         entry["force_calls"])
+            forces_seen.append(entry["fmax"])
+            window = s.stalling_steps
+            if (s.stalling != "off" and not stalled and len(forces_seen) > window
+                    and min(forces_seen[-window:])
+                    >= s.stalling_ratio * min(forces_seen[:-window])):
+                stalled = True
+                entry["stalling"] = True
+                if s.stalling == "stop":
+                    return False, (f"stalled: the force did not fall below {s.stalling_ratio} "
+                                   f"of its lowest in {window} steps")
+        return False, ""
+
+    def result(self, converged: bool, reason: str) -> SaddleResult:
+        return SaddleResult(
+            method="artn", x=self.x, energy_eV=self.energy, forces=self.forces,
+            curvature_eV_A2=float(self.curvature), mode=self.mode, converged=converged,
+            steps=len(self.history), force_calls=self.spent, reason=reason,
+            history=self.history, start_energy_eV=self.start_energy)
+
+
 def artn_search(objective, x_minimum, direction=None,
                 settings: ARTnSettings = ARTnSettings(), *, rigid: str = "none",
                 seed: int = 0) -> SaddleResult:
     """From a minimum, along ``direction`` (random if omitted), to a saddle."""
     obj = as_counted(objective, rigid)
-    start_calls = obj.calls
     x = np.asarray(x_minimum, float).ravel().copy()
     d = (np.asarray(direction, float).ravel() if direction is not None
          else random_direction(x.size, seed))
@@ -118,125 +235,13 @@ def artn_search(objective, x_minimum, direction=None,
     if np.linalg.norm(d) == 0.0:
         raise ValueError("the push direction is pure rigid motion")
     d = d / np.linalg.norm(d)
-    energy, forces = obj(x)
-    start_energy = energy
-    history = []
-    mode = d.copy()
-    curvature = np.inf
-    left_basin = False
-    previous, rises, stiffened = np.inf, 0, False
-
-    # -- activation -----------------------------------------------------------
-    perpendicular = Fire(max_step=settings.max_step)
-    for push in range(1, settings.max_pushes + 1):
-        x = x + settings.push_step_A * d / max_atom_norm(d)
-        energy, forces = obj(x)
-        perpendicular.reset()
-        for _ in range(settings.perpendicular_steps):
-            x = perpendicular.step(x, forces - float(forces @ d) * d)
-            energy, forces = obj(x)
-        lowest = lanczos_lowest(obj, x, forces, mode, h=settings.separation_A,
-                                max_iterations=settings.lanczos_iterations,
-                                tolerance=settings.lanczos_tolerance)
-        mode, curvature = lowest.vector, lowest.curvature_eV_A2
-        if mode @ d < 0.0:
-            mode = -mode
-        entry = dict(phase="activation", step=push, energy_eV=energy,
-                     fmax=max_atom_norm(forces), curvature_eV_A2=curvature,
-                     lanczos_calls=lowest.force_calls, force_calls=obj.calls - start_calls)
-        history.append(entry)
-        logger.debug("ARTn push %d: energy %+.5f eV from the minimum, lowest curvature "
-                     "%.4f eV/A^2, %d force calls", push, energy - start_energy, curvature,
-                     entry["force_calls"])
-        if curvature < settings.inflection_curvature_eV_A2:
-            left_basin = True
-            break
-        rises = (rises + 1 if curvature - previous > settings.stiffening_rise_eV_A2 else 0)
-        previous = curvature
-        if settings.stiffening != "off" and rises >= settings.stiffening_pushes and not stiffened:
-            stiffened = True
-            entry["stiffening"] = True
-            if settings.stiffening == "stop":
-                logger.info("ARTn stopped at push %d: the push stiffened, %d force calls",
-                            push, obj.calls - start_calls)
-                return SaddleResult(
-                    method="artn", x=x, energy_eV=energy, forces=forces,
-                    curvature_eV_A2=float(curvature), mode=mode, converged=False,
-                    steps=len(history), force_calls=obj.calls - start_calls,
-                    reason=f"stiffening: the lowest curvature rose for {rises} pushes "
-                           "in a row, away from any inflection",
-                    history=history, start_energy_eV=start_energy)
-    if not left_basin:
-        logger.info("ARTn found no inflection in %d pushes, %d force calls",
-                    settings.max_pushes, obj.calls - start_calls)
-        return SaddleResult(method="artn", x=x, energy_eV=energy, forces=forces,
-                            curvature_eV_A2=float(curvature), mode=mode,
-                            converged=False, steps=len(history),
-                            force_calls=obj.calls - start_calls,
-                            reason="no inflection: the lowest curvature stayed "
-                                   "positive along the push",
-                            history=history, start_energy_eV=start_energy)
-
-    # -- convergence ------------------------------------------------------------
-    fire = Fire(max_step=settings.max_step)
-    converged, reason = False, ""
-    unstable_mode = mode.copy()
-    positive_steps = 0
-    forces_seen, stalled = [], False
-    for step in range(settings.max_steps + 1):
-        fmax = max_atom_norm(forces)
-        if curvature < 0.0 and fmax <= settings.fmax:
-            converged = True
-            break
-        if step == settings.max_steps:
-            reason = "step limit"
-            break
-        if positive_steps >= settings.max_positive_steps:
-            reason = (f"lost the negative curvature for {positive_steps} steps: "
-                      "fell back into the basin")
-            break
-        if curvature >= 0.0:
-            # fell back into the basin: push on along the last *unstable*
-            # mode, not the new lowest one, which may be any stiff direction
-            parallel = float(forces @ unstable_mode)
-            direction_sign = -np.sign(parallel) if parallel else 1.0
-            x = x + (direction_sign * settings.push_step_A * unstable_mode
-                     / max_atom_norm(unstable_mode))
-            fire.reset()
-            positive_steps += 1
-        else:
-            x = fire.step(x, modified_force(forces, mode, curvature))
-            unstable_mode = mode.copy()
-            positive_steps = 0
-        energy, forces = obj(x)
-        lowest = lanczos_lowest(obj, x, forces, mode, h=settings.separation_A,
-                                max_iterations=settings.lanczos_iterations,
-                                tolerance=settings.lanczos_tolerance)
-        mode, curvature = lowest.vector, lowest.curvature_eV_A2
-        entry = dict(phase="convergence", step=step + 1, energy_eV=energy,
-                     fmax=max_atom_norm(forces), curvature_eV_A2=curvature,
-                     lanczos_calls=lowest.force_calls, force_calls=obj.calls - start_calls)
-        history.append(entry)
-        logger.debug("ARTn convergence step %d: energy %+.5f eV from the minimum, fmax "
-                     "%.4f eV/A, curvature %.4f eV/A^2, %d force calls", step + 1,
-                     energy - start_energy, entry["fmax"], curvature, entry["force_calls"])
-        forces_seen.append(entry["fmax"])
-        window = settings.stalling_steps
-        if (settings.stalling != "off" and not stalled and len(forces_seen) > window
-                and min(forces_seen[-window:])
-                >= settings.stalling_ratio * min(forces_seen[:-window])):
-            stalled = True
-            entry["stalling"] = True
-            if settings.stalling == "stop":
-                reason = (f"stalled: the force did not fall below {settings.stalling_ratio} "
-                          f"of its lowest in {window} steps")
-                break
+    search = _Search(obj, x, d, settings)
+    stopped = search.leave_basin(d)
+    if stopped:
+        return search.result(False, stopped)
+    converged, reason = search.climb_to_saddle()
     logger.info("ARTn %s: energy %+.5f eV from the minimum, curvature %.4f eV/A^2, "
                 "%d force calls%s", "converged on a saddle" if converged else "failed",
-                energy - start_energy, curvature, obj.calls - start_calls,
+                search.energy - search.start_energy, search.curvature, search.spent,
                 f" ({reason})" if reason else "")
-    return SaddleResult(method="artn", x=x, energy_eV=energy, forces=forces,
-                        curvature_eV_A2=float(curvature), mode=mode,
-                        converged=converged, steps=len(history),
-                        force_calls=obj.calls - start_calls, reason=reason,
-                        history=history, start_energy_eV=start_energy)
+    return search.result(converged, reason)

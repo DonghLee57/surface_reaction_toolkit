@@ -5,7 +5,8 @@ numbered like the first.
 when it is bound to it at both ends; ``match_endpoint`` renumbers the final
 structure onto the initial one, keeping every bond: by least motion
 (:mod:`srxnkit.graphs.relabeling`), then by the path the ligands need
-(:func:`srxnkit.paths.match_ligands`).
+(:func:`srxnkit.paths.match_ligands`).  :func:`prepared_final` and
+:func:`aligned_endpoints` do both for a search, across periodic boundaries.
 """
 
 from __future__ import annotations
@@ -25,10 +26,11 @@ from ..graphs.relabeling import (
     SAME_STATE_A,
     least_motion_relabeling,
 )
-from ..numerics import minimum_image
+from ..numerics import kabsch_align, minimum_image
 from ..paths.ligand_motion import match_ligands
+from .objective import largest_displacement, unwrap_to
 
-__all__ = ["match_endpoint", "molecule_atoms"]
+__all__ = ["aligned_endpoints", "match_endpoint", "molecule_atoms", "prepared_final"]
 
 
 def bonds_among(atoms, indices, scale):
@@ -160,3 +162,54 @@ def match_endpoint(initial, final, movable, *, scale: float = BOND_SCALE,
     out.pbc = final.pbc
     out.set_constraint(final.constraints)   # constraints index the fixed, unmoved atoms
     return out, record
+
+
+def prepared_final(initial, final, active, kind: str, relabel):
+    """``(final, movable, relabel_record)``: ``final`` unwrapped onto
+    ``initial`` (and, for a free molecule, rotated onto it), with -- as
+    ``relabel`` asks -- its equivalent atoms renumbered onto ``initial``'s;
+    ``movable`` the active atoms that are not substrate."""
+    movable = molecule_atoms(initial, final, active)
+
+    def aligned(atoms):
+        out = atoms.copy()
+        out.set_positions(unwrap_to(initial, atoms, movable))
+        if kind == "all":
+            out.set_positions(kabsch_align(initial.get_positions(), out.get_positions()))
+        return out
+
+    final_aligned = aligned(final)
+    if relabel is False or relabel is None:
+        return final_aligned, movable, None
+    if isinstance(relabel, str):
+        if relabel != "auto":
+            raise ValueError("relabel must be 'auto', True, False or atom indices")
+        allowed, keep = movable, True
+    else:
+        allowed = movable if relabel is True else sorted(
+            {int(i) for i in relabel} & {int(i) for i in active})
+        keep = False
+    relabeled, record = match_endpoint(initial, final_aligned, allowed,
+                                       keep_numbering=keep)
+    record["mode"] = "auto" if keep else "least_motion"
+    return aligned(relabeled), movable, record
+
+
+def aligned_endpoints(objective, kind: str, initial, final):
+    """``final`` unwrapped across periodic boundaries onto ``initial`` (and, for
+    a free molecule, rotated onto it), and both as coordinate vectors over
+    the active atoms.  Frozen atoms must be identical at the two ends."""
+    final_aligned = final.copy()
+    final_aligned.set_positions(unwrap_to(
+        initial, final, molecule_atoms(initial, final, objective.active)))
+    if kind == "all":
+        final_aligned.set_positions(kabsch_align(initial.get_positions(),
+                                                 final_aligned.get_positions()))
+    frozen_moved = largest_displacement(
+        np.delete(initial.get_positions(), objective.active, axis=0),
+        np.delete(final_aligned.get_positions(), objective.active, axis=0),
+    ) if objective.active.size < objective.natoms else 0.0
+    if frozen_moved > 1.0e-6:
+        raise ValueError(f"a frozen atom differs by {frozen_moved:.3g} A between "
+                         "the endpoints; frozen atoms must be identical")
+    return final_aligned, objective.x_of(initial), objective.x_of(final_aligned)
