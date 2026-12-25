@@ -55,7 +55,7 @@ Diisopropylaminosilane (25 atoms) on one isolated silanol of a 336-atom slab,
 |---|---|---|---|---|---|---|
 | F01 | step enumeration | AlH3 + H2O: 22 steps found, 25 by exhaustive search | found: an O already bonded to a metal through a lone pair was refused a further covalent bond | valence counts bonds to non-metals and to metals separately | `test_every_step_of_an_exhaustive_search_is_found` | fixed |
 | F02 | step enumeration | swapping like atoms between surface and molecule read as desorption | found: the held contact was dropped although the molecules were unchanged | such exchanges are skipped while a contact is held | `test_trading_like_atoms_does_not_undo_a_contact` | fixed |
-| F03 | step enumeration | a molecule that isomerizes and leaves is recorded as plain desorption | found: gas species were told apart by formula only | gas species carry their bond graph (`networks.gas_species`), which names them in states, ledgers and verdicts | `test_gas_species.py`: five pairs of isomers | fixed |
+| F03 | step enumeration | a molecule that isomerizes and leaves is recorded as plain desorption | found: gas species were told apart by formula only | gas species carry their bond graph (`reactions.gas_species`), which names them in states, ledgers and verdicts | `test_gas_species.py`: five pairs of isomers | fixed |
 | F04 | reactant from product | Si-H 1.48 -> 1.66 A, Si-Cl 2.05 -> 2.23 A, yet accepted | found: started from the product, the Si settled with its neighbors on the wrong side; the check allowed 20 % on a bond | each molecule is laid over in its own shape before embedding; `sound()` also needs bond lengths within 5 % and no inverted center | `test_the_ends_differ_by_the_step_only` | fixed |
 | F05 | product geometry | 6.9 eV/A on steps that make H2 | found: H-H set to twice the covalent radius, 0.62 A | H-H 0.62 -> 0.74 A; largest force over all 28 steps 6.9 -> 3.7 eV/A | `test_new_hydrogen_has_its_own_length` | fixed |
 | F06 | product geometry | after relaxation the bond check reported a changed bond | found: Si-O-Si built at 104 deg put Si...Si (2.78 A) on the bond threshold; the Si-O bond itself was intact | smallest angle at O or N between heavy atoms 104 -> 125 deg (two neighbors), 110 deg (three) | `test_a_new_siloxane_bridge_is_open` | fixed |
@@ -143,11 +143,11 @@ O in a hollow), from step enumeration to saddle.
 
 | No. | Where | Symptom | Cause | Change | Kept by | Status |
 |---|---|---|---|---|---|---|
-| F20 | step enumeration | CO + O on 7 Pt atoms: 1410 steps with two breaks and two forms, 2120 with four breaks, Pt-Pt formation among them | found: each metal atom an adsorbate touches was counted as a bond of its own, so moving between sites was chemistry | the metal is contracted to one partner, sites are chosen after (`networks.metal_surfaces`): 8 steps; CH4: 2 | `test_an_oxygen_leaves_its_hollow_in_one_change` | fixed |
+| F20 | step enumeration | CO + O on 7 Pt atoms: 1410 steps with two breaks and two forms, 2120 with four breaks, Pt-Pt formation among them | found: each metal atom an adsorbate touches was counted as a bond of its own, so moving between sites was chemistry | the metal is contracted to one partner, sites are chosen after (`reactions.metal_surfaces`): 8 steps; CH4: 2 | `test_an_oxygen_leaves_its_hollow_in_one_change` | fixed |
 | F21 | reaction pairs | none for CO + O -> CO2 | found: as F20, the steps tried left O bound to two or three Pt while it bonded to C | as F20; the pair is then found | as F20 | fixed |
 | F22 | band refinement | one CH4 path failed: the band was refined at images 5-6, while its top (1.3 eV) was image 3 | found: the H dropping into its hollow changed a bond order by 0.95, more than the step itself (0.90) | only jumps beside the top are entered; the others are reported in `ResolvedBand.jumps` | `test_the_jump_beside_the_top_is_entered_first` | fixed |
 | F23 | band refinement | the same path: a ripple of a few meV was taken for a top | found: any image above both neighbors counted | a top must rise 0.01 eV above the lowest image on each side (`LEAST_RISE_EV`) | `test_a_ripple_is_not_a_top` | fixed |
-| F24 | product geometry | 6.1 eV/A on the built CO2 | found: the new C=O was set to 1.24 A, CO2 has 1.16 A | new bonds, and those whose order changes, get double- and triple-bond radii (`networks.multiple_bonds`): 1.17 A | `test_multiple_bonds.py` | fixed |
+| F24 | product geometry | 6.1 eV/A on the built CO2 | found: the new C=O was set to 1.24 A, CO2 has 1.16 A | new bonds, and those whose order changes, get double- and triple-bond radii (`reactions.multiple_bonds`): 1.17 A | `test_multiple_bonds.py` | fixed |
 | F25 | potential | CO oxidation: reaction energy -0.32 eV with nano, -0.67 eV with omni; saddle C-O 1.80 and 1.95 A | found: the potentials differ | quoted from omni | none | not a code fault |
 
 Not a failure: no pair is returned for CH3 atop one Pt with H in a hollow of the
@@ -459,7 +459,7 @@ The site finders against `docs/BENCHMARKS.md`, tier 1.
 ## C11: templates against steps without templates
 
 Every product of the reaction templates, looked for among the products of
-`networks.BondChange` (`tests/networks/test_template_coverage.py`).  What one
+`reactions.BondChange` (`tests/reactions/test_template_coverage.py`).  What one
 side had and the other had not was a fault of either.
 
 ### Failures
@@ -516,10 +516,10 @@ before; the state keys are equal text for text.
 | Where | Cost found | Change |
 |---|---|---|
 | `networks.keys` | the colors of a state refined once for every symmetry operation | operations refined together (`graphs.identity.refined_colorings`), keys kept by the network |
-| `networks.bond_changes` | the electrons an atom is short of counted again at every use | once for each graph |
+| `reactions.bond_changes` | the electrons an atom is short of counted again at every use | once for each graph |
 | `paths.ligand_motion` | the overlap of each way with each neighbor on its own | all ways at once |
 | `symmetry.atom_permutation` | the shortest image of every pair of atoms | rounding, enough for an atom that lands on another |
-| `evidence.provenance.git_describe` | git started twice for every record, 0.14 to 0.37 s | asked at most once a minute for a folder |
+| `validation.provenance.git_describe` | git started twice for every record, 0.14 to 0.37 s | asked at most once a minute for a folder |
 
 The example took 137 s and takes about 35 s.
 
@@ -623,3 +623,27 @@ face; Fe-C-Fe in Fe2(CO)9, whose metals are bonded, 77.
   is left out unless `crowded="flag"`.
 - **The atom under a hollow of (100)** is as near to it as the four around it.
   It is no part of the site: only atoms short of two neighbors or more are.
+
+## C17: the pyrolysis of silane and disilane
+
+Steps found without being told, against a published mechanism
+(`docs/BENCHMARKS.md`, tier 2; `tests/networks/test_silane_benchmark.py`).  No
+potential was run: which steps there are, not how fast.
+
+### Failures
+
+| No. | Where | Symptom | Cause | Change | Kept by | Status |
+|---|---|---|---|---|---|---|
+| F90 | gas networks | SiH4 had no reaction at all, and Si2H6 only the loss of H2 to disilene by `BondChange` | found: silicon had to have four bonds, so SiH2, through which silanes decompose, was no state | `divalent=("Si",)`: atoms of these elements may keep two bonds and a lone pair; off by default | `tests/networks/test_silane_benchmark.py` | fixed |
+| F91 | structures of states | Si2H6 -> H2SiSiH2 + H2: the H2 stayed between the two Si, 3.1 A apart, six wrong bonds | found: a restart turned a free piece about its own center and never moved it | it is also moved aside, up to 3 A | `test_a_molecule_made_between_two_atoms_gets_out_of_their_way` | fixed |
+
+### Choices worth knowing
+
+- **`divalent` is asked for.**  With silylenes allowed everywhere, every silicon
+  precursor gets a branch that matters only when it is hot.
+- **An atom with a lone pair is not an atom with two radicals**: spin is not
+  followed.  Name an element only when its two-bonded form is a singlet, as for
+  Si and Ge; CH2 is a triplet.
+- **The families give 1,1-eliminations of H2 only**, as the mechanism does.
+  `BondChange` also gives the 1,2-elimination from disilane, which valence
+  allows; a barrier decides about it.

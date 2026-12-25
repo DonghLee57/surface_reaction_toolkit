@@ -74,7 +74,7 @@ The distinct sites of a surface, and the steps of a molecule with water:
 ```python
 from ase import Atoms
 from ase.build import fcc111, molecule
-from srxnkit.geometry import gas_phase_network
+from srxnkit.networks import gas_phase_network
 from srxnkit.surfaces import slab_sites
 
 distinct, every = slab_sites(fcc111("Cu", (3, 3, 4), vacuum=8.0))
@@ -94,16 +94,18 @@ three larger studies.
 ## Layers
 
 Each subpackage imports only the ones before it, which a test enforces. The
-arrows show the order; use any layer without the ones after it.
+arrows show the order; use any layer without the ones after it. Most work starts
+in `atoms` (a barrier), `surfaces` (sites and adsorbates) or `networks` (a whole
+reaction).
 
 ```mermaid
 flowchart TB
     subgraph plain["plain data"]
-        numerics --> evidence --> symmetry --> graphs --> networks
-        networks --> saddles --> paths
+        numerics --> validation --> symmetry --> graphs --> reactions
+        reactions --> saddles --> paths
     end
     subgraph structures["ASE structures and calculators"]
-        atoms --> surfaces --> geometry --> computed_networks
+        atoms --> surfaces --> geometry --> networks
     end
     paths --> atoms
 ```
@@ -111,18 +113,18 @@ flowchart TB
 | Layer | Holds |
 |---|---|
 | `numerics` | shortest periodic images, rotations, units |
-| `evidence` | verdicts, judgments of paths and saddles, vibrational modes, provenance |
+| `validation` | can a result be trusted: verdicts, checks of saddles and paths, vibrational modes, provenance |
 | `symmetry` | space, layer and molecular point groups, orbits |
 | `graphs` | bond graphs, element tables, contact distances, relabeling |
-| `networks` | states, reaction families, steps from valence alone, enumeration |
+| `reactions` | states as bond graphs, reaction families, steps from valence alone |
 | `saddles` | dimer, ARTn, eigenvector following, minimization |
 | `paths` | first images, elastic bands, strings, numbering of ligands |
 | `atoms` | minima, saddles and paths of ASE structures, with their checks; comparison |
 | `surfaces` | slabs, sites, coordination, dangling bonds, reactive groups, placements, coverage |
-| `geometry` | networks from structures, structures from graphs |
-| `computed_networks` | networks relaxed, pruned and given barriers; drawings |
+| `geometry` | structures from bond graphs |
+| `networks` | reaction networks: generated, relaxed, pruned, given barriers, drawn |
 
-## Evidence
+## Validation
 
 A converged search is a point with small forces, no more. Each saddle is
 therefore checked apart from the search that found it: its modes are computed

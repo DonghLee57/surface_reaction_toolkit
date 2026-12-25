@@ -44,8 +44,8 @@ from ..graphs.elements import (
     TRIPLE_BOND_RADIUS_A,
     is_metal,
 )
-from ..networks import multiple_bonds
 from ..numerics import check_positions, minimum_image
+from ..reactions import multiple_bonds
 
 __all__ = ["APART_SCALE", "Embedding", "embed_graph"]
 
@@ -55,6 +55,8 @@ APART_SCALE = 1.3
 
 #: H2, A: twice the covalent radius of H is too short by a sixth
 _H2_A = 0.74
+#: A, the farthest a free piece is moved to try again: past an atom beside it
+_FREE_SHIFT_A = 3.0
 _POLAR = frozenset({"N", "O", "F"})
 
 
@@ -129,7 +131,7 @@ def embed_graph(positions, symbols, bonds: Iterable, mobile: Iterable, *,
     its neighbors.  With ``restarts``, a result that is not
     :meth:`~Embedding.sound` is tried again that many times, each mobile piece
     of the graph turned at random (from ``seed``) about the held atoms it is
-    bonded to, and the best result is kept: fewest wrong bonds and inverted
+    bonded to, or moved aside when it is bonded to none, and the best result is kept: fewest wrong bonds and inverted
     centers, then the farthest closest contact.
     """
     from scipy.optimize import minimize
@@ -373,7 +375,10 @@ def _rank(e: Embedding) -> tuple:
 
 def _turned(x, pieces, nb, is_mobile, image, rng):
     """``x`` with each mobile piece turned at random about the held atoms it
-    is bonded to (about its own center when it is bonded to none)."""
+    is bonded to.  One bonded to none is turned about its own center and moved
+    up to :data:`_FREE_SHIFT_A`: made between two atoms that bond when it
+    leaves (the H2 of ``H3Si-SiH3 -> H2Si=SiH2 + H2``), it keeps them apart
+    however it is turned."""
     from scipy.spatial.transform import Rotation
     y = x.copy()
     for piece in pieces:
@@ -386,6 +391,9 @@ def _turned(x, pieces, nb, is_mobile, image, rng):
             center = x[rows[0]] + image(x[rows] - x[rows[0]]).mean(axis=0)
         turn = Rotation.random(random_state=rng).as_matrix()
         y[rows] = center + image(x[rows] - center) @ turn.T
+        if not anchors:
+            aside = rng.normal(size=3)
+            y[rows] += rng.uniform(0, _FREE_SHIFT_A) * aside / np.linalg.norm(aside)
     return y
 
 

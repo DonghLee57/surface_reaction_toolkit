@@ -27,11 +27,11 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from ..evidence.verdicts import GuardReport, Severity, Verdict
 from ..graphs.contacts import contact_distance
 from ..numerics import check_positions, check_settings, minimum_image
 from ..symmetry import surface_operations
 from ..symmetry.site_lattice import SurfaceLattice, distinct_arrangements
+from ..validation.verdicts import GuardReport, Severity, Verdict
 from .adsorption_sites import slab_layers
 from .placement import METAL_SITE_KINDS, place_molecule, slab_sites, slab_with
 

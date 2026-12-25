@@ -9,7 +9,7 @@ import pytest
 pytest.importorskip("scipy")
 
 from srxnkit.geometry import embed_graph
-from srxnkit.networks import multiple_bonds
+from srxnkit.reactions import multiple_bonds
 
 #: symbols, bonds, and the measured length of the multiple ones, A
 #: (NIST Computational Chemistry Comparison and Benchmark Database)

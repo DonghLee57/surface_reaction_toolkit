@@ -35,9 +35,9 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from ..evidence.verdicts import GuardReport, Severity, Verdict
 from ..numerics import check_cell, check_positions, check_settings, reduced_lattice
 from ..symmetry import crystal_operations, crystal_symmetry, face_exchange_operations
+from ..validation.verdicts import GuardReport, Severity, Verdict
 
 __all__ = ["SlabTermination", "generate_slabs"]
 

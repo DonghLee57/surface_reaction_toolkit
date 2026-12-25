@@ -24,8 +24,6 @@ from dataclasses import asdict, replace
 
 import numpy as np
 
-from ..evidence import transitions as transition_guards
-from ..evidence.verdicts import GuardReport, Severity, Verdict
 from ..graphs.bonds import molecule_bonds
 from ..numerics import kabsch_align
 from ..paths import (
@@ -47,6 +45,8 @@ from ..saddles import (
 )
 from ..saddles.objective import CountedObjective, RigidProjector
 from ..saddles.results import SaddleResult
+from ..validation import transition_checks as transition_guards
+from ..validation.verdicts import GuardReport, Severity, Verdict
 from .artifacts import (
     SADDLE_SETTINGS,
     artifact_record,
@@ -364,7 +364,7 @@ def band_start_images(initial, final, n_images: int, movable, *,
     """``(images, record)``: the band's first images, both ends included.
 
     ``prefer="idpp"`` keeps the IDPP images when they pass
-    :func:`~srxnkit.evidence.transitions.band_start_sound`, and otherwise
+    :func:`~srxnkit.validation.transition_checks.band_start_sound`, and otherwise
     takes the images from the bond graph (:mod:`.band_start`), polished by IDPP
     when that keeps them sound.  ``prefer="fragments"`` starts from the
     images from the bond graph.  The record names what was used and why, with the

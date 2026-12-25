@@ -294,7 +294,7 @@ def test_an_adsorbate_is_carried_to_a_wider_thicker_scaled_cell_at_its_site():
 
 
 def test_a_stretched_molecule_is_whole_a_split_one_in_pieces_across_the_cell_edge():
-    from srxnkit.surfaces.endpoints import _pieces
+    from srxnkit.surfaces.relaxation import _pieces
 
     cell = np.diag([5.0, 5.0, 20.0])
     pbc = (True, True, False)

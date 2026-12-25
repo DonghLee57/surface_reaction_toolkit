@@ -17,7 +17,8 @@ from collections import Counter
 
 import pytest
 
-from srxnkit.networks import BondMetathesis, NetworkState, enumerate_gas_network
+from srxnkit.networks import enumerate_gas_network
+from srxnkit.reactions import BondMetathesis, NetworkState
 
 METALS = {"Ti", "Al", "Zr", "Pd"}
 BONDS = {"H": 1, "Cl": 1, "O": 2, "C": 4}

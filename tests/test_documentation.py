@@ -50,3 +50,26 @@ def test_every_name_of_the_library_exists(name):
                     break
             found, where = getattr(found, part), f"{where}.{part}"
     assert not missing
+
+
+def test_every_reference_in_the_docstrings_exists():
+    """``:func:`srxnkit.layer.name``` in full, or, after a dot, the end of the
+    path of any module, function, class or attribute of the library."""
+    import importlib
+    known = set()
+    for path in (ROOT / "srxnkit").rglob("*.py"):
+        parts = path.relative_to(ROOT).with_suffix("").parts
+        where = ".".join(parts[:-1] if parts[-1] == "__init__" else parts)
+        module = importlib.import_module(where)
+        known.add(where)
+        for name, thing in vars(module).items():
+            known.add(f"{where}.{name}")
+            if isinstance(thing, type):
+                known |= {f"{where}.{name}.{k}" for k in
+                          [*dir(thing), *getattr(thing, "__dataclass_fields__", ())]}
+    ends = {name[i:] for name in known for i, c in enumerate(name) if c == "."}
+    missing = [f"{path.name}: {name}" for path in sorted((ROOT / "srxnkit").rglob("*.py"))
+               for name in re.findall(r":\w+:`~?((?:srxnkit)?\.[\w.]+)`",
+                                      path.read_text(encoding="utf-8"))
+               if name not in known and name not in ends]
+    assert not missing

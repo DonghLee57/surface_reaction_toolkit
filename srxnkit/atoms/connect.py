@@ -46,9 +46,6 @@ from pathlib import Path
 
 import numpy as np
 
-from ..evidence import transitions as transition_guards
-from ..evidence.files import file_stem
-from ..evidence.verdicts import GuardReport, Severity, Verdict
 from ..graphs.bonds import molecule_bonds
 from ..numerics import kabsch_align, minimum_image
 from ..paths import NEBSettings
@@ -57,6 +54,9 @@ from ..saddles import ARTnSettings
 from ..saddles.artn import artn_search, random_direction
 from ..saddles.push_design import PushDesign, soft_directions
 from ..saddles.results import SaddleResult
+from ..validation import transition_checks as transition_guards
+from ..validation.records import file_stem
+from ..validation.verdicts import GuardReport, Severity, Verdict
 from .artifacts import (
     SADDLE_SETTINGS,
     artifact_record,
@@ -91,7 +91,7 @@ def _metrics(objective, kind: str, permutation_invariant: bool = False):
     alignment of two coordinate vectors. All three work across periodic
     boundaries, and for a free molecule after rotating one onto the other.
     With ``permutation_invariant``, like atoms are first reordered onto the
-    reference (:func:`~.atoms.permuted_onto`)."""
+    reference (:func:`~.objective.permuted_onto`)."""
     cell = np.asarray(objective.atoms.cell.array, float)
     pbc = np.asarray(objective.atoms.pbc, bool)
     align = kind == "all"
@@ -318,7 +318,7 @@ def connected_path(initial, final, calculator=None, *, active=None, rigid: str =
     surface atom leaves the same state with two labels swapped. Bands are
     then run between minima relabeled onto each other, unless the
     relabeling would change which unlike atoms are bonded
-    (:func:`~.atoms.permuted_onto`): hydrogens handed from one carbon to
+    (:func:`~.objective.permuted_onto`): hydrogens handed from one carbon to
     another are a reaction the endpoints did not ask for.
     ``explore`` runs that many ARTn searches from each endpoint, pushing
     ``explore_atoms`` (all active atoms by default) in seeded random

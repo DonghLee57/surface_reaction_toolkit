@@ -3,18 +3,18 @@ displacement.
 
 For a structure ASE is already holding -- a relaxed molecule, a slab, a
 stationary point of a reaction.  The forces at each displaced structure go to
-:mod:`srxnkit.evidence.modes`, which is where the physics is, and the
-modes are judged by :mod:`srxnkit.evidence.mode_checks`.
+:mod:`srxnkit.validation.modes`, which is where the physics is, and the
+modes are judged by :mod:`srxnkit.validation.mode_checks`.
 """
 
 from __future__ import annotations
 
 import numpy as np
 
-from ..evidence import mode_checks as vibration_guards
-from ..evidence import modes as vib_est
-from ..evidence import reduction as vib_reduction
-from ..evidence.modes import DEFAULT_DELTA_A
+from ..validation import mode_checks as vibration_guards
+from ..validation import mode_reduction as vib_reduction
+from ..validation import modes as vib_est
+from ..validation.modes import DEFAULT_DELTA_A
 
 __all__ = ["modes_from_calculator"]
 
@@ -30,14 +30,14 @@ def modes_from_calculator(atoms, calculator=None, active=None,
     DFT or MLIP workflow.  The displacement loop is written out rather than
     delegated to ``ase.vibrations.Vibrations`` so that the modes, their
     conventions and their guards are the ones in
-    :mod:`srxnkit.evidence.modes`: ASE's own class keeps the **last**
+    :mod:`srxnkit.validation.modes`: ASE's own class keeps the **last**
     ``3N-6`` of whatever it is handed and returns Cartesian eigenvectors, both
     of which are exactly the details a caller gets wrong.
 
     ``operations`` -- symmetry operations of the structure, e.g.
     :func:`srxnkit.symmetry.layer_operations` -- displaces one
     atom per orbit along the directions its site symmetry does not already
-    supply, and rebuilds the rest (:mod:`srxnkit.evidence.reduction`).
+    supply, and rebuilds the rest (:mod:`srxnkit.validation.mode_reduction`).
     With ``verify_symmetry`` one omitted column is also computed directly and
     compared, two force calls that catch operations the relaxation broke.
 

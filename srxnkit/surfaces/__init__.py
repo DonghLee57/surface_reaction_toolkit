@@ -32,7 +32,7 @@ relaxed states read back.
     slab_size          :func:`scan_slab_size`, :func:`smallest_converged`: how
                        thick and wide a slab must be for a converged
                        adsorption energy, the vacuum against the cutoff
-    endpoints          :func:`relax_candidates`: candidates relaxed to true
+    relaxation         :func:`relax_candidates`: candidates relaxed to true
                        minima (:mod:`srxnkit.atoms`), read back and merged
                        when one minimum
     readback           a relaxed adsorbate's contacts, its geometry on the
@@ -53,12 +53,12 @@ from . import (
     coverage,
     dangling_bonds,
     dissociated,
-    endpoints,
     figures,
     functional_groups,
     orientations,
     placement,
     readback,
+    relaxation,
     sites,
     slab_size,
     slabs,
@@ -86,10 +86,10 @@ from .dissociated import (
     DissociatedCandidates,
     dissociated_candidates,
 )
-from .endpoints import RelaxedCandidate, relax_candidates, write_relaxed
 from .figures import plot_candidates, plot_sites, plot_structures
 from .functional_groups import ReactiveGroup, find_groups
 from .placement import nearest_site, place_molecule, slab_sites
+from .relaxation import RelaxedCandidate, relax_candidates, write_relaxed
 from .sites import Site, as_site, as_sites
 from .slab_size import carry_adsorbate, scan_slab_size, smallest_converged, vacuum_gap
 from .slabs import SlabTermination, generate_slabs
@@ -126,7 +126,6 @@ __all__ = [
     "dissociated",
     "dissociated_candidates",
     "donor_pairs",
-    "endpoints",
     "figures",
     "find_adsorption_sites",
     "find_dangling_bonds",
@@ -144,6 +143,7 @@ __all__ = [
     "plot_structures",
     "readback",
     "relax_candidates",
+    "relaxation",
     "scan_slab_size",
     "site_orbits",
     "sites",

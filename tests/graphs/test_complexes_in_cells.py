@@ -15,9 +15,10 @@ from ase import Atoms
 from srxnkit.graphs.bonds import bond_pairs, connected_pieces, haptic_donors
 from srxnkit.graphs.identity import graph_name
 from srxnkit.graphs.relabeling import whole_piece
-from srxnkit.networks import BondChange, NetworkState, enumerate_network
+from srxnkit.networks import enumerate_network
 from srxnkit.networks.keys import canonical_key
 from srxnkit.numerics import rotation_about
+from srxnkit.reactions import BondChange, NetworkState
 from srxnkit.symmetry import crystal_operations
 
 OCTAHEDRON = np.r_[np.eye(3), -np.eye(3)]

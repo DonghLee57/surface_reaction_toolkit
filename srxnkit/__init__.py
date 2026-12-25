@@ -1,10 +1,18 @@
 """srxnkit: reaction analysis on a potential energy surface, driven by bond graphs.
 
-Reaction networks generate the states of a reaction; each state's graph is
-turned into a structure; bands between two states start from the graph, so
-that a ligand turns about the metal holding it instead of passing through
-it; paths and saddles come with the evidence they are judged by.  Surfaces
-are one substrate among others.
+Where to start, by what is wanted:
+
+    a barrier, a minimum, a saddle       :mod:`srxnkit.atoms`
+    slabs, sites, adsorbed molecules     :mod:`srxnkit.surfaces`
+    a reaction network, generated,
+    computed and drawn                   :mod:`srxnkit.networks`
+    the structure of a bond graph        :mod:`srxnkit.geometry`
+    why a result is not trusted          :mod:`srxnkit.validation`
+
+The others are what these are built of, on plain arrays and graphs:
+:mod:`~srxnkit.numerics`, :mod:`~srxnkit.symmetry`, :mod:`~srxnkit.graphs`,
+:mod:`~srxnkit.reactions` (states and the rules by which they react),
+:mod:`~srxnkit.saddles`, :mod:`~srxnkit.paths`.
 
 The subpackages are layers: each imports only those before it in
 :data:`LAYERS` (``tests/test_layers.py``).
@@ -13,7 +21,7 @@ The subpackages are layers: each imports only those before it in
 __version__ = "0.0.1.dev0"
 
 #: the subpackages, lowest first: each may import only those before it
-LAYERS = ("numerics", "evidence", "symmetry", "graphs", "networks", "saddles",
-          "paths", "atoms", "surfaces", "geometry", "computed_networks")
+LAYERS = ("numerics", "validation", "symmetry", "graphs", "reactions", "saddles",
+          "paths", "atoms", "surfaces", "geometry", "networks")
 
 __all__ = ["LAYERS", "__version__"]

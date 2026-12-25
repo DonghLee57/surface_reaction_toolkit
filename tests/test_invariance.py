@@ -19,9 +19,10 @@ from ase.build import bulk, fcc111, fcc211
 from srxnkit.graphs.bonds import bond_pairs, connected_pieces
 from srxnkit.graphs.identity import graph_name
 from srxnkit.graphs.relabeling import whole_piece
-from srxnkit.networks import BondMetathesis, NetworkState, enumerate_gas_network
+from srxnkit.networks import enumerate_gas_network
 from srxnkit.numerics import kabsch_align, minimum_image, rotation_about
 from srxnkit.paths import image_report, ligand_images
+from srxnkit.reactions import BondMetathesis, NetworkState
 from srxnkit.surfaces import find_adsorption_sites, find_dangling_bonds, find_groups
 from srxnkit.symmetry import layer_operations
 

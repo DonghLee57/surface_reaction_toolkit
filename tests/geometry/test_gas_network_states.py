@@ -10,9 +10,9 @@ pytest.importorskip("ase")
 
 from ase import Atoms
 
-from srxnkit.evidence.verdicts import Severity
-from srxnkit.geometry import gas_phase_network
-from srxnkit.networks import Association
+from srxnkit.networks import gas_phase_network
+from srxnkit.reactions import Association
+from srxnkit.validation.verdicts import Severity
 
 D = 2.2 / np.sqrt(3)
 

@@ -4,7 +4,7 @@ Three kinds of place are found, by three modules, because they are found in
 three different ways:
 
 * a **top, bridge or hollow position** of a metal's outer layer
-  (:class:`.surface_sites.AdsorptionSite`, from the layer's geometry);
+  (:class:`.adsorption_sites.AdsorptionSite`, from the layer's geometry);
 * a **reactive group**, ``A-H`` (:class:`.functional_groups.ReactiveGroup`,
   from bonds);
 * a **dangling bond** of a covalent surface atom

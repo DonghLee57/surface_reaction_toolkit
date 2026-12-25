@@ -15,14 +15,8 @@ import pytest
 
 import srxnkit
 from srxnkit.atoms import match_structures
-from srxnkit.evidence.modes import (
-    displacement_plan,
-    modes_from_hessian,
-    region_above_height,
-    region_within_radius,
-)
 from srxnkit.graphs.bonds import bond_pairs
-from srxnkit.networks import NetworkState, enumerate_network
+from srxnkit.networks import enumerate_network
 from srxnkit.numerics import (
     kabsch_align,
     minimum_image,
@@ -37,6 +31,7 @@ from srxnkit.paths import (
     match_ligands,
     nudged_elastic_band,
 )
+from srxnkit.reactions import NetworkState
 from srxnkit.saddles import (
     ARTnSettings,
     DimerSettings,
@@ -53,6 +48,12 @@ from srxnkit.surfaces import (
 )
 from srxnkit.surfaces.dangling_bonds import vsepr_directions
 from srxnkit.symmetry import analyze_molecule, distinct_arrangements
+from srxnkit.validation.modes import (
+    displacement_plan,
+    modes_from_hessian,
+    region_above_height,
+    region_within_radius,
+)
 
 NAN, INF = float("nan"), float("inf")
 CELL, PERIODIC = np.eye(3) * 8.0, (True, True, True)

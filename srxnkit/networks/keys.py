@@ -3,9 +3,9 @@ or the symmetry operation it is seen through."""
 
 from __future__ import annotations
 
-from ..evidence.verdicts import Severity, Verdict
 from ..graphs.identity import digest, refined_colorings
-from .states import NetworkState
+from ..reactions.states import NetworkState
+from ..validation.verdicts import Severity, Verdict
 
 __all__ = ["canonical_key"]
 

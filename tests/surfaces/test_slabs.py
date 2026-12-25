@@ -11,10 +11,10 @@ pytest.importorskip("spglib")
 from ase.build import bulk
 from ase.spacegroup import crystal
 
-from srxnkit.evidence.verdicts import Severity
 from srxnkit.numerics import rotation_about
 from srxnkit.surfaces import find_dangling_bonds, generate_slabs, slab_sites
 from srxnkit.surfaces.slabs import _plane_basis
+from srxnkit.validation.verdicts import Severity
 
 SIZE = dict(min_thickness_A=8.0, vacuum_A=12.0)
 GAAS, MGO, TIO2 = {"Ga": 3, "As": -3}, {"Mg": 2, "O": -2}, {"Ti": 4, "O": -2}

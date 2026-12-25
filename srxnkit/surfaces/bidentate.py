@@ -32,7 +32,6 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from ..evidence.verdicts import GuardReport, Severity, Verdict
 from ..graphs.bonds import (
     BOND_SCALE,
     bond_graph_isomorphisms,
@@ -51,6 +50,7 @@ from ..numerics import (
 )
 from ..symmetry import surface_operations
 from ..symmetry.site_lattice import SurfaceLattice
+from ..validation.verdicts import GuardReport, Severity, Verdict
 from .orientations import same_arrangement, site_frame
 from .placement import (
     MAX_LIFT_A,

@@ -32,7 +32,6 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from ..evidence.verdicts import GuardReport, Severity, Verdict
 from ..graphs.bonds import bond_pairs, bonded_neighbors
 from ..numerics import (
     check_cell,
@@ -42,6 +41,7 @@ from ..numerics import (
     minimum_image,
     reduced_lattice,
 )
+from ..validation.verdicts import GuardReport, Severity, Verdict
 
 __all__ = ["StructureMatch", "match_structures"]
 

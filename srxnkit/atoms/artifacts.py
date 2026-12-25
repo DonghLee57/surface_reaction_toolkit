@@ -7,12 +7,12 @@ from pathlib import Path
 
 import numpy as np
 
-from ..evidence import provenance
-from ..evidence.files import file_stem, write_json
-from ..evidence.provenance import calculator_record, runtime_metadata
-from ..evidence.verdicts import GuardReport
 from ..saddles import ARTnSettings, DimerSettings, EigenvectorFollowingSettings
 from ..saddles.objective import CountedObjective, RigidProjector
+from ..validation import provenance
+from ..validation.provenance import calculator_record, runtime_metadata
+from ..validation.records import file_stem, write_json
+from ..validation.verdicts import GuardReport
 from .objective import AtomsObjective, rigid_kind
 from .verify import classify_stationary_point
 

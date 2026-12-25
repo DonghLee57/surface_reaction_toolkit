@@ -10,7 +10,8 @@ one marked as needing a reactive potential.
 - [4. Workflows](#4-workflows)
 - [5. The layers](#5-the-layers)
 - [6. Reading a result that is not trusted](#6-reading-a-result-that-is-not-trusted)
-- [7. Limits](#7-limits)
+- [7. Troubleshooting](#7-troubleshooting)
+- [8. Limits](#8-limits)
 
 ## 1. The problem
 
@@ -76,20 +77,20 @@ induces.
 | `graphs.bonds.BOND_SCALE` | 1.2 | bonded: closer than this times the sum of the covalent radii |
 | `graphs.contacts.CONTACT_SCALE` | 0.8 | nearest approach of atoms not bonded, over the van der Waals sum |
 | `geometry.APART_SCALE` | 1.3 | a built structure keeps pairs that are not bonded beyond this, clear of 1.2 |
-| `evidence.transitions.IMAGINARY_FLOOR_MEV` | 1.0 meV | an imaginary mode below it is not counted |
-| `evidence.modes.DEFAULT_DELTA_A` | 0.01 Å | displacement of a finite-difference Hessian |
+| `validation.transition_checks.IMAGINARY_FLOOR_MEV` | 1.0 meV | an imaginary mode below it is not counted |
+| `validation.modes.DEFAULT_DELTA_A` | 0.01 Å | displacement of a finite-difference Hessian |
 | `atoms.verify.MATCH_TOLERANCE_A` | 0.2 Å | two relaxed structures are the same minimum |
 | `layer_tol_A` | 0.5 Å | atoms of one layer in the site finder |
 | `site_tol_A` | 0.1 Å | two sites are one |
 
 **What a call returns.**  Functions on ASE structures (`atoms`,
-`computed_networks`) return a dictionary, the *artifact*: numbers, structures,
+`networks`) return a dictionary, the *artifact*: numbers, structures,
 the settings used, the versions of the packages and the verdicts.  Functions
 on plain data return arrays or small records.
 
 ## 3. Core data structures
 
-### Verdict and GuardReport (`srxnkit.evidence.verdicts`)
+### Verdict and GuardReport (`srxnkit.validation.verdicts`)
 
 A `Verdict` is the answer of one check: `id`, `severity`, `summary`, the `value`
 that was checked, what was `expected`, an `interpretation`, and `blind_to`, what
@@ -108,7 +109,7 @@ or `LAW`.  `absorb` takes on the report of a calculation this one is built from,
 without lowering any severity.
 
 ```python
-from srxnkit.evidence.verdicts import GuardReport, Severity, Verdict
+from srxnkit.validation.verdicts import GuardReport, Severity, Verdict
 
 relaxation = GuardReport("relaxation")
 relaxation.add(Verdict("example.converged", Severity.FAIL, "forces are still large",
@@ -318,7 +319,8 @@ TiCl4 on two hydroxyls, two steps deep.  No energy is computed:
 from ase import Atoms
 from ase.build import fcc111
 from ase.constraints import FixAtoms
-from srxnkit.geometry import half_reaction_network, network_structures
+from srxnkit.geometry import network_structures
+from srxnkit.networks import half_reaction_network
 
 surface = fcc111("Al", (3, 3, 2), vacuum=8.0)
 metal, x = len(surface), surface.positions.copy()
@@ -344,12 +346,26 @@ chlorides.  With `families="bond_change"` the steps come from valence alone,
 every way to break and form up to two bonds, instead of from templates.
 Molecules alone are given to `gas_phase_network`.
 
+Silicon and germanium also react through molecules in which they have two bonds
+and a lone pair, such as SiH2.  Name such elements in `divalent`; without it
+silane has no reaction:
+
+```python
+from ase.build import molecule
+from srxnkit.networks import gas_phase_network
+from srxnkit.reactions import molecules_of
+
+pyrolysis = gas_phase_network(molecule("Si2H6"), divalent=("Si",), max_depth=1)
+products = {molecules_of(state) for state in pyrolysis.states.values()}
+assert products == {("H6Si2",), ("H2", "H4Si2"), ("H2Si", "H4Si")}
+```
+
 The network is computed with a potential that describes the bonds that change.
 EMT does not; use a reactive potential or an electronic-structure code:
 
 <!-- not run: needs a reactive potential -->
 ```python
-from srxnkit.computed_networks import explore_network
+from srxnkit.networks import explore_network
 
 result = explore_network(network, surface, {"Cl4Ti": ticl4, "ClH": hcl}, calculator,
                          max_step_eV=1.0)
@@ -405,6 +421,16 @@ assert band.converged and abs(max(band.energies_eV) - 1.0) < 1e-3
 
 ## 5. The layers
 
+| To get | Start in |
+|---|---|
+| a barrier, a minimum, a saddle | `atoms` |
+| slabs, sites, adsorbed molecules | `surfaces` |
+| a reaction network, generated, computed and drawn | `networks` |
+| the structure of a bond graph | `geometry` |
+| the reason a result is not trusted | `validation` |
+
+The others are what these are built of, on plain arrays and graphs.
+
 Each imports only those above it in this list.  `docs/MODULE_MAP.md` says which
 function answers which question.
 
@@ -414,13 +440,13 @@ function answers which question.
 `check_positions`, `check_cell`, `check_settings` refuse bad input; `units` holds the
 CODATA 2018 constants and conversions.
 
-### evidence
-`verdicts`: `Verdict`, `GuardReport`.  `transitions`: whether a search converged,
+### validation
+`verdicts`: `Verdict`, `GuardReport`.  `transition_checks`: whether a search converged,
 the order of a stationary point, whether it connects its ends, whether a band
 started well.  `modes`: vibrational modes from a finite-displacement Hessian,
 whole or over an active region.  `mode_checks`: the verdicts on them.
-`reduction`: the displacements a symmetric structure needs.  `provenance`,
-`files`: versions, hashes, and records written without losing the previous one.
+`mode_reduction`: the displacements a symmetric structure needs.  `provenance`,
+`records`: versions, hashes, and records written without losing the previous one.
 
 ### symmetry
 `surface_operations`, `layer_group`, `crystal_operations` (through spglib),
@@ -433,11 +459,11 @@ holds a metal, isomorphisms.  `elements`: valences, electronegativities, radii.
 `contacts`: how close two atoms may come.  `identity`: one name for one graph.
 `relabeling`: the numbering of least motion that keeps every bond.
 
-### networks
-States, reaction families and `enumerate_network` / `enumerate_gas_network`.
+### reactions
+`NetworkState`, a state as a bond graph, and the rules by which it reacts.
 Families include adsorption, ligand exchange, hydrogen transfer, oxidative
 addition, reductive elimination, metathesis, homolysis and the change of
-hapticity.  `BondChange` needs no template.  `prune` drops what lies too high.
+hapticity.  `BondChange` needs no template.
 
 ### saddles
 `minimize`, `relax_with_mode_following` (to a true minimum), `dimer_search`,
@@ -462,14 +488,22 @@ any ASE structure and calculator, each with its checks and its artifact.
 `relax_candidates`, `scan_slab_size` with `smallest_converged`, and pictures.
 
 ### geometry
-`half_reaction_network`, `coreactant_network`, `coadsorbed_network`,
-`gas_phase_network`; `embed_graph`, `build_structure`, `network_structures`;
+`embed_graph`, `build_structure`, `network_structures`: structures from graphs;
 `state_of` reads a structure back; `reaction_pairs` builds both ends of one step.
 
-### computed_networks
-`explore_network` and `explore_gas_network`: every state relaxed, the network
+### networks
+A reaction network from beginning to end.
+
+1. Generated: `half_reaction_network`, `coreactant_network`, `coadsorbed_network`
+   and `gas_phase_network` from structures; `enumerate_network` and
+   `enumerate_gas_network` from bond graphs.
+2. Computed: `explore_network` and `explore_gas_network`, or stage by stage with
+   `realize_network`, `prune` and `network_bands`.
+3. Drawn: `drawings`.
+
+Computing means: every state relaxed, the network
 pruned, the steps that are left given bands, and minima the families did not
-generate looked for by ARTn.  `drawings` draws the states.
+generate looked for by ARTn.
 
 ## 6. Reading a result that is not trusted
 

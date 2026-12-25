@@ -16,9 +16,9 @@ from scipy.spatial.transform import Rotation
 from srxnkit.atoms.band_start import fragment_images, start_report, with_stored_ends
 from srxnkit.atoms.endpoints import match_endpoint, molecule_atoms
 from srxnkit.atoms.search import band_start_images, idpp_images
-from srxnkit.evidence.transitions import band_start_sound
-from srxnkit.evidence.verdicts import Severity
 from srxnkit.graphs.bonds import molecule_bonds
+from srxnkit.validation.transition_checks import band_start_sound
+from srxnkit.validation.verdicts import Severity
 
 LIGANDS = [[1, 2, 3, 4], [5, 6, 7, 8], [9, 10, 11, 12]]
 

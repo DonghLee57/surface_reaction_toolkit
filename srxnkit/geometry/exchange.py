@@ -37,8 +37,8 @@ from ..graphs.bonds import (
     molecule_bonds,
 )
 from ..graphs.elements import electronegativity
-from ..networks import hill_formula
 from ..numerics import minimum_image
+from ..reactions import hill_formula
 
 __all__ = [
     "LIFT_A",
