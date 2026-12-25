@@ -83,10 +83,12 @@ def test_an_isolated_atom_points_one_domain_out():
 
 
 @pytest.mark.parametrize("sign", [1.0, -1.0])
-def test_coplanar_bonds_leave_the_free_vertex_on_the_outward_side(sign):
+@pytest.mark.parametrize("off_plane", [0.0, 1e-11, -1e-11])
+def test_coplanar_bonds_leave_the_free_vertex_on_the_outward_side(sign, off_plane):
     """Three coplanar bonds fit a tetrahedron equally well with its free vertex
-    above or below the plane; only the outward one is a dangling bond."""
-    planar = np.array([[1.0, 0, 0], [-0.5, np.sqrt(3) / 2, 0], [-0.5, -np.sqrt(3) / 2, 0]])
+    above or below the plane; only the outward one is a dangling bond, whichever
+    side round-off prefers."""
+    planar = [0, 0, off_plane] + np.array([[1.0, 0, 0], [-0.5, np.sqrt(3) / 2, 0], [-0.5, -np.sqrt(3) / 2, 0]])
     fit = vsepr_directions(planar, 1, outward=(0, 0, sign))
     assert fit["directions"][0][2] * sign > 0.99
     assert fit["misfit_deg"] == pytest.approx(19.47, abs=0.01)
