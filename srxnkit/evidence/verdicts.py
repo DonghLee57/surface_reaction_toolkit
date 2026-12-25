@@ -116,7 +116,7 @@ class Verdict:
         if self.defect_class:
             lines.append(f"     see: defect class {self.defect_class}")
         if self.blind_to:
-            lines.append(f"     NOT affected by this defect: {self.blind_to}")
+            lines.append(f"     this does not see: {self.blind_to}")
         return "\n".join(lines)
 
 
