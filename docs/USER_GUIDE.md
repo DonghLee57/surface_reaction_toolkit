@@ -360,6 +360,11 @@ products = {molecules_of(state) for state in pyrolysis.states.values()}
 assert products == {("H6Si2",), ("H2", "H4Si2"), ("H2Si", "H4Si")}
 ```
 
+The second half goes the same way with `coreactant_network(slab, molecule)`, on a
+slab whose `center` atoms carry ligands: water exchanges them, and an oxidant
+such as O3 burns them.  `max_doses` is how many molecules may be used; a methyl
+takes three O3 to a formate, four to a bicarbonate.
+
 The network is computed with a potential that describes the bonds that change.
 EMT does not; use a reactive potential or an electronic-structure code:
 

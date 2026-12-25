@@ -19,6 +19,7 @@ The families on a surface:
     HydrogenTransfer        D-T + X  ->  D + T-X
     HapticityChange         M(eta-n L)  ->  M(eta-m L)         (ring slip, both ways)
     HydrogenBondAdsorption  X(g) + D-H*  ->  X...H-D*          (physisorption)
+    OxygenTransfer          A-B + O3(g)  ->  A-O-B + O2(g)     (ligand oxidation)
     ContactExchange         R-A...H-D*  ->  A-H(g) + R-D*
 
 A piece of the graph that no longer reaches the surface framework is released
@@ -54,7 +55,8 @@ The gas families are
 "Closed shell" knows pi bonds without bond orders: an atom short of its
 valence must be paired with a bonded neighbor short of its own (C=C, C=N,
 C=O; up to a triple bond), and an atom bonded to a metal is free -- its
-missing bonds are the metal's multiple or dative bonds (M=N-R, M<-O).
+missing bonds are the metal's multiple or dative bonds (M=N-R, M<-O).  Two end
+atoms may share the lone pair of the atom between them (O3, nitro, nitrate).
 
 **Without templates.**  :class:`BondChange` is a family that states no
 reaction: it applies every break and formation of bonds that valence, reach
@@ -75,6 +77,7 @@ from .families import (
     HydrogenTransfer,
     LigandExchange,
     MolecularAdsorption,
+    OxygenTransfer,
 )
 from .gas_families import (
     Addition12,
@@ -132,6 +135,7 @@ __all__ = [
     "Molecule",
     "NetworkState",
     "OxidativeAddition",
+    "OxygenTransfer",
     "ReductiveElimination",
     "SixCenterElimination",
     "bond_orders",
