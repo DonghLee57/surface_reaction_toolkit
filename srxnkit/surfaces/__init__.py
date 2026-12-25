@@ -1,6 +1,9 @@
-"""Surface states: the places a molecule binds on a slab, the molecule placed
-there in every symmetry-distinct arrangement, and the relaxed states read back.
+"""Surface states: a slab cut from its crystal, the places a molecule binds on
+it, the molecule placed there in every symmetry-distinct arrangement, and the
+relaxed states read back.
 
+    slabs              :func:`generate_slabs`: every distinct termination of a
+                       plane of a crystal, its composition, symmetry, polarity
     sites              one record for a place something binds, made from any
                        of the three kinds below
     adsorption_sites   top, bridge and hollow sites of any slab, grouped into
@@ -20,6 +23,12 @@ there in every symmetry-distinct arrangement, and the relaxed states read back.
                        how many arrangements of the cell each stands for
     dissociated        :func:`dissociated_candidates`: a molecule adsorbed in
                        pieces, every distinct placement with its multiplicity
+    bidentate          :func:`bidentate_candidates`: a molecule held by two of
+                       its atoms, on every pair of sites they reach
+    coverage           :func:`coverage_candidates`: several adsorbates in one
+                       cell, every distinct arrangement with its multiplicity
+    coordination       :func:`coordination_numbers`: of atoms and sites, plain
+                       and generalized
     slab_size          :func:`scan_slab_size`, :func:`smallest_converged`: how
                        thick and wide a slab must be for a converged
                        adsorption energy, the vacuum against the cutoff
@@ -38,7 +47,10 @@ from __future__ import annotations
 
 from . import (
     adsorption_sites,
+    bidentate,
     candidates,
+    coordination,
+    coverage,
     dangling_bonds,
     dissociated,
     endpoints,
@@ -49,15 +61,25 @@ from . import (
     readback,
     sites,
     slab_size,
+    slabs,
     starts,
 )
 from .adsorption_sites import AdsorptionSite, find_adsorption_sites, site_orbits
+from .bidentate import (
+    BidentateCandidate,
+    BidentateCandidates,
+    bidentate_candidates,
+    donor_pairs,
+    place_bidentate,
+)
 from .candidates import (
     AdsorptionCandidate,
     AdsorptionCandidates,
     adsorption_candidates,
     write_candidates,
 )
+from .coordination import CoordinationNumbers, coordination_numbers
+from .coverage import CoverageCandidate, CoverageCandidates, coverage_candidates
 from .dangling_bonds import DanglingBond, find_dangling_bonds, passivate
 from .dissociated import (
     DissociatedCandidate,
@@ -70,35 +92,51 @@ from .functional_groups import ReactiveGroup, find_groups
 from .placement import nearest_site, place_molecule, slab_sites
 from .sites import Site, as_site, as_sites
 from .slab_size import carry_adsorbate, scan_slab_size, smallest_converged, vacuum_gap
+from .slabs import SlabTermination, generate_slabs
 
 __all__ = [
     "AdsorptionCandidate",
     "AdsorptionCandidates",
     "AdsorptionSite",
+    "BidentateCandidate",
+    "BidentateCandidates",
+    "CoordinationNumbers",
+    "CoverageCandidate",
+    "CoverageCandidates",
     "DanglingBond",
     "DissociatedCandidate",
     "DissociatedCandidates",
     "ReactiveGroup",
     "RelaxedCandidate",
     "Site",
+    "SlabTermination",
     "adsorption_candidates",
     "adsorption_sites",
     "as_site",
     "as_sites",
+    "bidentate",
+    "bidentate_candidates",
     "candidates",
     "carry_adsorbate",
+    "coordination",
+    "coordination_numbers",
+    "coverage",
+    "coverage_candidates",
     "dangling_bonds",
     "dissociated",
     "dissociated_candidates",
+    "donor_pairs",
     "endpoints",
     "figures",
     "find_adsorption_sites",
     "find_dangling_bonds",
     "find_groups",
     "functional_groups",
+    "generate_slabs",
     "nearest_site",
     "orientations",
     "passivate",
+    "place_bidentate",
     "place_molecule",
     "placement",
     "plot_candidates",
@@ -111,6 +149,7 @@ __all__ = [
     "sites",
     "slab_sites",
     "slab_size",
+    "slabs",
     "smallest_converged",
     "starts",
     "vacuum_gap",

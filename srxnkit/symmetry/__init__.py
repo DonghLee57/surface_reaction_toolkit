@@ -8,7 +8,8 @@
     molecules   the point group and rotational symmetry number of a
                 molecule, from its coordinates (spglib has no molecules)
     site_lattice  the lattice of adsorption sites on a surface: pair
-                classes and supercell permutations under its operations
+                classes and supercell permutations under its operations,
+                and the distinct arrangements of adsorbates on it
 
 Every domain that needs symmetry -- equivalent sites, distinct adsorbate
 arrangements, the displacements a Hessian needs, the high-symmetry path of a
@@ -35,10 +36,10 @@ from .operations import (
     orbits,
     stabilizer,
 )
-from .site_lattice import PairClass, SurfaceLattice
+from .site_lattice import PairClass, SurfaceLattice, distinct_arrangements
 
 __all__ = ["CrystalSymmetry", "PairClass", "SurfaceLattice", "SymmetryOperation", "analyze_molecule",
            "atom_permutation", "crystal_operations", "crystal_symmetry",
-           "face_exchange_operations", "from_atoms", "in_plane_lattice",
+           "distinct_arrangements", "face_exchange_operations", "from_atoms", "in_plane_lattice",
            "layer_group", "layer_operations", "orbits", "stabilizer",
            "surface_operations"]
