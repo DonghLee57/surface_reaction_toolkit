@@ -1,7 +1,9 @@
 """States of a reaction and the elementary steps between them, as bond graphs.
 
     states         :class:`NetworkState`: a bond graph and what it has taken from
-                   and given to the gas; molecules, valence, bond orders, formulas
+                   and given to the gas; molecules, formulas, what is released
+    valence        closed shells, pi bonds and bond orders of a bond graph, the
+                   ways a pi system holds a metal
     families       reaction families on a surface: rules that break and form
                    bonds between atoms of stated elements
     gas_families   the same in the gas
@@ -96,18 +98,20 @@ from .states import (
     GasSpecies,
     Molecule,
     NetworkState,
-    bond_orders,
-    closed_shell,
-    dative_donor,
     gas_species,
     hill_formula,
     molecules_of,
-    multiple_bonds,
     named_ledger,
-    radical_shell,
     release,
-    slipped_donors,
     species_names,
+)
+from .valence import (
+    bond_orders,
+    closed_shell,
+    dative_donor,
+    multiple_bonds,
+    radical_shell,
+    slipped_donors,
 )
 
 __all__ = [

@@ -251,6 +251,124 @@ def _verdicts(slab: SlabTermination, unusual_cell: bool) -> GuardReport:
     return out
 
 
+class _Stacking:
+    """The atomic planes of a crystal along the normal of a surface.
+
+    ``planes`` are their heights in one ``period`` and ``labels`` the plane of
+    each atom of the primitive cell; ``a2`` spans the surface cell, ``normal``
+    is in the crystal's axes, ``step`` the repeat along the stacking in the
+    slab's."""
+
+    def __init__(self, bulk, miller, tol_A: float):
+        from ase import Atoms
+
+        self.tol_A = tol_A
+        lattice, x, self.numbers = _primitive(bulk, tol_A)
+        cell = np.asarray(bulk.get_cell(), float)
+        in_plane = _plane_basis(_indices(miller, cell, lattice)) @ lattice
+        if np.linalg.det(in_plane) < 0:                  # a1 x a2 along the stacking
+            in_plane[0] *= -1
+        normal = np.cross(in_plane[0], in_plane[1])
+        normal /= np.linalg.norm(normal)
+        self.normal, self.period = normal, float(in_plane[2] @ normal)
+        a = reduced_lattice(in_plane, (True, True, False))
+        if np.cross(a[0], a[1]) @ normal < 0:
+            a[1] *= -1
+        e1 = a[0] / np.linalg.norm(a[0])
+        turn = np.array([e1, np.cross(normal, e1), normal])     # rows: the new axes
+        self.a2 = (a[:2] @ turn.T)[:, :2]
+        self.area = float(abs(np.linalg.det(self.a2)))
+        self.labels, self.planes, self.unrolled = _atomic_planes(
+            x @ normal, self.period, tol_A)
+        self.operations = crystal_operations(x, lattice, self.numbers, tol_A=tol_A)
+        self.unusual = _off_axis_fourfold([op.rotation for op in self.operations], cell)
+        # each atom beside the others of its repeat: in the plane where it was, its
+        # height the one that puts the planes in order
+        whole = x + np.round((self.unrolled - x @ normal) / self.period)[:, None] * in_plane[2]
+        self._whole, self._step = whole @ turn.T, in_plane[2] @ turn.T
+        self.symbols = np.array(Atoms(numbers=self.numbers).get_chemical_symbols())
+
+    def cuts(self) -> list:
+        """The distinct planes a slab may end on at the top."""
+        return _distinct_cuts(self.operations, self.normal, self.planes, self.period,
+                              self.labels)
+
+    def order_below(self, top_plane: int) -> list:
+        """The planes of one period under a cut, from the bottom up."""
+        n = len(self.planes)
+        return [(top_plane + 1 + k) % n for k in range(n)]
+
+    def slab(self, top_plane: int, count: int, vacuum_A: float) -> tuple:
+        """``(slab, index, layer)``: ``count`` atomic planes down from
+        ``top_plane``, the atom of the primitive cell and the plane of each,
+        0 the lowest."""
+        from ase import Atoms
+
+        rows = []
+        for k in range(count):
+            repeat, plane = divmod(top_plane - k, len(self.planes))
+            rows += [(i, repeat, count - 1 - k) for i in np.flatnonzero(self.labels == plane)]
+        index, repeat, layer = np.array(rows).T
+        y = self._whole[index] + repeat[:, None] * self._step
+        z = y[:, 2]
+        height = z.max() - z.min() + vacuum_A
+        f = y[:, :2] @ np.linalg.inv(self.a2)
+        f -= np.floor(f + 1e-9)
+        y = np.column_stack([f @ self.a2, z - z.min() + vacuum_A / 2])
+        box = np.zeros((3, 3))
+        box[:2, :2], box[2, 2] = self.a2, height
+        return Atoms(numbers=self.numbers[index], positions=y, cell=box,
+                     pbc=(True, True, False)), index, layer
+
+    def faces_alike(self, slab) -> bool:
+        return bool(face_exchange_operations(slab.positions, slab.cell[:], slab.numbers,
+                                             tol_A=self.tol_A, first_only=True))
+
+    def thick_enough(self, top_plane: int, min_thickness_A: float, vacuum_A: float,
+                     equal_faces: bool) -> tuple:
+        """``(slab, index, layer, whether its faces are alike)``: whole repeats
+        down to ``min_thickness_A``, or with ``equal_faces`` the first number of
+        planes near it that makes the two faces alike."""
+        n, period = len(self.planes), self.period
+        unit = np.array([self.planes[p] + (period if p <= top_plane else 0.0)
+                         for p in self.order_below(top_plane)])
+        span = unit[-1] - unit[0]
+        repeats = max(1, math.ceil((min_thickness_A - span - _ROUND_OFF_A) / period) + 1)
+        whole = self.slab(top_plane, repeats * n, vacuum_A)
+        alike = self.faces_alike(whole[0])
+        if equal_faces and not alike:
+            for count in range(max(1, (repeats - 1) * n), (repeats + 1) * n):
+                trial = self.slab(top_plane, count, vacuum_A)
+                if (np.ptp(trial[0].positions[:, 2]) >= min_thickness_A - self.tol_A
+                        and self.faces_alike(trial[0])):
+                    return *trial, True
+        return *whole, alike
+
+    def termination(self, slab, index, layer, alike: bool, top_plane: int,
+                    miller) -> SlabTermination:
+        """The record of a slab cut at ``top_plane``, without its charges."""
+        planes, n, symbols = self.planes, len(self.planes), self.symbols
+        bulk_count, slab_count = Counter(symbols), Counter(symbols[index])
+        stoichiometric = len({slab_count[s] * len(symbols) - bulk_count[s] * len(index)
+                              for s in bulk_count} | {0}) == 1
+        above = planes[(top_plane + 1) % n]
+        return SlabTermination(
+            atoms=slab, miller=tuple(int(v) for v in miller),
+            shift=float(((planes[top_plane] + above
+                          + (self.period if top_plane == n - 1 else 0.0)) / 2
+                         / self.period) % 1.0),
+            thickness_A=float(np.ptp(slab.positions[:, 2])), area_A2=self.area,
+            top=_composition(symbols[index[layer == layer.max()]].tolist()),
+            bottom=_composition(symbols[index[layer == 0]].tolist()),
+            spacing_A=float((above - planes[top_plane]) % self.period or self.period),
+            stoichiometric=stoichiometric, symmetric=alike)
+
+    def tasker_type(self, charges, top_plane: int):
+        """Tasker's type of the stacking under a cut."""
+        heights = self.unrolled + np.where(self.labels <= top_plane, self.period, 0.0)
+        return _tasker(charges, heights, self.labels, self.order_below(top_plane), self.tol_A)
+
+
 def generate_slabs(bulk, miller, *, min_thickness_A: float, vacuum_A: float,
                    tol_A: float = 0.05, oxidation_states: dict | None = None,
                    max_terminations: int | None = None, equal_faces: bool = False,
@@ -278,7 +396,6 @@ def generate_slabs(bulk, miller, *, min_thickness_A: float, vacuum_A: float,
     come in the order nonpolar first, then the widest spacing at the cut, the
     one likeliest to open; ``max_terminations`` keeps the first ones.
     """
-    from ase import Atoms
     from ase.constraints import FixAtoms
 
     check_settings(positive=dict(min_thickness_A=min_thickness_A, vacuum_A=vacuum_A,
@@ -289,96 +406,19 @@ def generate_slabs(bulk, miller, *, min_thickness_A: float, vacuum_A: float,
         raise ValueError("max_terminations must be at least 1")
     if fixed_layers is not None and fixed_thickness_A is not None:
         raise ValueError("give fixed_layers or fixed_thickness_A, not both")
-    lattice, x, numbers = _primitive(bulk, tol_A)
-    cell = np.asarray(bulk.get_cell(), float)
-    indices = _indices(miller, cell, lattice)
-    in_plane = _plane_basis(indices) @ lattice
-    if np.linalg.det(in_plane) < 0:                  # a1 x a2 along the stacking
-        in_plane[0] *= -1
-    normal = np.cross(in_plane[0], in_plane[1])
-    normal /= np.linalg.norm(normal)
-    period = float(in_plane[2] @ normal)
-    a = reduced_lattice(in_plane, (True, True, False))
-    if np.cross(a[0], a[1]) @ normal < 0:
-        a[1] *= -1
-    e1 = a[0] / np.linalg.norm(a[0])
-    turn = np.array([e1, np.cross(normal, e1), normal])     # rows: the new axes
-    a2 = (a[:2] @ turn.T)[:, :2]
-    area = float(abs(np.linalg.det(a2)))
-
-    labels, planes, unrolled = _atomic_planes(x @ normal, period, tol_A)
-    operations = crystal_operations(x, lattice, numbers, tol_A=tol_A)
-    unusual = _off_axis_fourfold([op.rotation for op in operations], cell)
-    # each atom beside the others of its repeat: in the plane where it was, its
-    # height the one that puts the planes in order
-    whole = x + np.round((unrolled - x @ normal) / period)[:, None] * in_plane[2]
-    whole = whole @ turn.T
-    step = in_plane[2] @ turn.T
-    symbols = np.array(Atoms(numbers=numbers).get_chemical_symbols())
-    charges = None if oxidation_states is None else _charges(symbols, oxidation_states)
-    n = len(planes)
-
-    def stack(top_plane, count):
-        """``count`` atomic planes down from ``top_plane``: positions, atoms of
-        the primitive cell and the plane of each, 0 the lowest."""
-        rows = []
-        for k in range(count):
-            repeat, plane = divmod(top_plane - k, n)
-            rows += [(i, repeat, count - 1 - k) for i in np.flatnonzero(labels == plane)]
-        index, repeat, layer = np.array(rows).T
-        return whole[index] + repeat[:, None] * step, index, layer
-
-    def slab_of(top_plane, count):
-        y, index, layer = stack(top_plane, count)
-        z = y[:, 2]
-        height = z.max() - z.min() + vacuum_A
-        f = y[:, :2] @ np.linalg.inv(a2)
-        f -= np.floor(f + 1e-9)
-        y = np.column_stack([f @ a2, z - z.min() + vacuum_A / 2])
-        box = np.zeros((3, 3))
-        box[:2, :2], box[2, 2] = a2, height
-        return Atoms(numbers=numbers[index], positions=y, cell=box,
-                     pbc=(True, True, False)), index, layer
-
-    def faces_alike(slab) -> bool:
-        return bool(face_exchange_operations(slab.positions, slab.cell[:], slab.numbers,
-                                             tol_A=tol_A, first_only=True))
-
+    stacking = _Stacking(bulk, miller, tol_A)
+    charges = None if oxidation_states is None else _charges(stacking.symbols, oxidation_states)
     out = []
-    for top_plane in _distinct_cuts(operations, normal, planes, period, labels):
-        order = [(top_plane + 1 + k) % n for k in range(n)]      # from the bottom up
-        unit = np.array([planes[p] + (period if p <= top_plane else 0.0) for p in order])
-        span = unit[-1] - unit[0]
-        repeats = max(1, math.ceil((min_thickness_A - span - _ROUND_OFF_A) / period) + 1)
-        slab, index, layer = slab_of(top_plane, repeats * n)
-        alike = faces_alike(slab)
-        if equal_faces and not alike:
-            for count in range(max(1, (repeats - 1) * n), (repeats + 1) * n):
-                trial = slab_of(top_plane, count)
-                if (np.ptp(trial[0].positions[:, 2]) >= min_thickness_A - tol_A
-                        and faces_alike(trial[0])):
-                    (slab, index, layer), alike = trial, True
-                    break
+    for top_plane in stacking.cuts():
+        slab, index, layer, alike = stacking.thick_enough(
+            top_plane, min_thickness_A, vacuum_A, equal_faces)
+        record = stacking.termination(slab, index, layer, alike, top_plane, miller)
         z = slab.positions[:, 2]
-        bulk_count, slab_count = Counter(symbols), Counter(symbols[index])
-        stoichiometric = len({slab_count[s] * len(x) - bulk_count[s] * len(index)
-                              for s in bulk_count} | {0}) == 1
-        record = SlabTermination(
-            atoms=slab, miller=tuple(int(v) for v in miller),
-            shift=float(((planes[top_plane] + planes[(top_plane + 1) % n]
-                          + (period if top_plane == n - 1 else 0.0)) / 2 / period) % 1.0),
-            thickness_A=float(np.ptp(z)), area_A2=area,
-            top=_composition(symbols[index[layer == layer.max()]].tolist()),
-            bottom=_composition(symbols[index[layer == 0]].tolist()),
-            spacing_A=float((planes[(top_plane + 1) % n] - planes[top_plane]) % period
-                            or period),
-            stoichiometric=stoichiometric, symmetric=alike)
         if charges is not None:
             q = charges[index]
             record.charge_e = float(q.sum())
             record.dipole_eA = float(q @ (z - (z.max() + z.min()) / 2))
-            heights = unrolled + np.where(labels <= top_plane, period, 0.0)
-            record.tasker_type = _tasker(charges, heights, labels, order, tol_A)
+            record.tasker_type = stacking.tasker_type(charges, top_plane)
         held = np.zeros(len(slab), bool)
         if fixed_layers:
             held = layer < fixed_layers
@@ -386,7 +426,7 @@ def generate_slabs(bulk, miller, *, min_thickness_A: float, vacuum_A: float,
             held = z <= z.min() + fixed_thickness_A + _ROUND_OFF_A
         if held.any():
             slab.set_constraint(FixAtoms(np.flatnonzero(held)))
-        record.guards = _verdicts(record, unusual)
+        record.guards = _verdicts(record, stacking.unusual)
         out.append(record)
     out.sort(key=lambda s: (s.polar is True, -round(s.spacing_A, 6)))
     return out[:max_terminations]

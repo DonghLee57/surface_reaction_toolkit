@@ -188,6 +188,11 @@
   `BondChange`, `closed_shell` and `unpaired_electrons`: elements that may keep two
   bonds and a lone pair, so that silylenes and germylenes are states. Checked
   against the published pyrolysis of silane and disilane.
+- `numerics.neighbors_within`: every pair of atoms within a cutoff, all periodic
+  images included, in cells of any shape; `numerics.spanning_cell`.
+- `atoms.MinimumPathSettings` and `ConnectedPathSettings`: the settings of
+  `minimum_energy_path` and `connected_path` as one frozen record, given as
+  `options`.  The keywords stay, with the same names and defaults.
 
 ### Changed
 
@@ -213,6 +218,12 @@
 - State keys, step enumeration, the numbering of ligands and records are
   worked out several times faster, with the same results.
 - `validation.provenance.git_describe` asks git at most once a minute.
+- `geometry` comes right after `reactions` in `srxnkit.LAYERS`.
+- Large modules are divided by what they do, and every name can still be imported
+  from where it was: `paths.ligand_motion` (`ligand_numbering`, `ligand_ways`,
+  `image_checks`), `atoms.search` (`relaxation`, `saddle_search`, `band_search`,
+  `path_settings`), `atoms.connect` (`connection_database`), `reactions.states`
+  (`valence`), `validation.modes` (`active_regions`, `mode_localization`).
 
 ### Fixed
 

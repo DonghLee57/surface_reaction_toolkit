@@ -7,7 +7,9 @@ modes, and the record of how each number was made.
                        order of a stationary point, what it connects, a band's
                        shape
     modes              vibrational modes from a Hessian measured by finite
-                       displacement, partial or full; participation, overlap
+                       displacement, partial or full
+    active_regions     the atoms a partial Hessian displaces
+    mode_localization  how many atoms a mode moves; the overlap of two modes
     mode_reduction     the displacements a symmetric structure needs, and the
                        Hessian columns rebuilt from them
     mode_checks        the verdicts on a completed set of modes
@@ -18,7 +20,9 @@ modes, and the record of how each number was made.
 from __future__ import annotations
 
 from . import (
+    active_regions,
     mode_checks,
+    mode_localization,
     mode_reduction,
     modes,
     provenance,
@@ -27,5 +31,5 @@ from . import (
     verdicts,
 )
 
-__all__ = ["mode_checks", "mode_reduction", "modes", "provenance", "records",
-           "transition_checks", "verdicts"]
+__all__ = ["active_regions", "mode_checks", "mode_localization", "mode_reduction", "modes",
+           "provenance", "records", "transition_checks", "verdicts"]

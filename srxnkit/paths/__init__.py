@@ -5,8 +5,10 @@ function of a flat coordinate vector ``x`` (A) returning ``(energy eV,
 forces eV/A)`` -- and never an atoms object, a calculator or a file.  Where a
 band starts needs no objective, only symbols, positions and bonds.
 
-    ligand_motion  the numbering of two ends and the images between them, with
-               ligands going around their metal instead of through it
+    ligand_motion  the images between two ends, with ligands going around their
+               metal instead of through it; the numbering of the ends
+               (ligand_numbering), the ways a ligand may take (ligand_ways) and
+               what images do to the atoms (image_checks) are beside it
     neb        the nudged elastic band with the improved tangent and a
                climbing image, and the energy profile along it
     strings    freezing- and growing-string paths grown from both

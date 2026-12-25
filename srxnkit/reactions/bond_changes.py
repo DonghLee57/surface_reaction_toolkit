@@ -40,18 +40,14 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
+from functools import cache
 from itertools import combinations, permutations, product
 from math import inf
 
 from ..graphs.bonds import bonded_neighbors, haptic_donors
 from ..graphs.elements import STANDARD_VALENCE
-from .states import (
-    check_divalent,
-    doses_taken,
-    gas_species,
-    lone_pair_choices,
-    slipped_donors,
-)
+from .states import doses_taken, gas_species
+from .valence import check_divalent, lone_pair_choices, slipped_donors
 
 __all__ = [
     "LONE_PAIRS",
@@ -250,6 +246,69 @@ def _ring_size(i, j, neighbors, limit) -> float:
     return inf
 
 
+@dataclass(frozen=True)
+class _Room:
+    """Whether an atom can take one more bond: a non-metal its valence, a metal
+    its lone pairs as well, and any atom what it had ``before``."""
+
+    symbols: Mapping
+    before: Mapping
+    metal: frozenset
+    valence: Mapping
+    lone_pairs: Mapping
+    max_bonds: Mapping
+
+    def _covalent(self, nb) -> int:
+        return sum(self.symbols[j] in self.valence for j in nb)
+
+    def __call__(self, i, nb, to_metal: bool) -> bool:
+        """Atom ``i`` with neighbors ``nb``, for a bond to a metal or not."""
+        s = self.symbols[i]
+        if i in self.metal:
+            return len(nb) < self.max_bonds.get(s, inf)
+        most = max(self.valence[s], self.max_bonds.get(s, 0))
+        in_all = len(nb) < max(most, self.valence[s] + self.lone_pairs.get(s, 0),
+                               len(self.before[i]))
+        if to_metal:
+            return in_all
+        return self._covalent(nb) < max(most, self._covalent(self.before[i])) and in_all
+
+    def with_formed(self, formed, nb):
+        """The neighbors after the bonds ``formed``; ``None`` when there is no
+        room for one of them."""
+        after = dict(nb)
+        for i, j in formed:          # there is room for one bond each
+            if not ((after[i] is nb[i] or self(i, after[i], j in self.metal))
+                    and (after[j] is nb[j] or self(j, after[j], i in self.metal))):
+                return None
+            after[i], after[j] = after[i] | {j}, after[j] | {i}
+        return after
+
+
+def _breakable_units(symbols, before, metal, cuttable) -> list:
+    """What breaks as one: each bond of ``cuttable``, and each pi system with
+    all of its bonds to a metal."""
+    units = [(b,) for b in cuttable]
+    for m in sorted(metal):
+        for donors in sorted({haptic_donors(m, i, symbols, before) for i in before[m]},
+                             key=sorted):
+            held = tuple(sorted(_pair(m, i) for i in donors))
+            if len(held) > 1 and all(b in cuttable for b in held):
+                units.append(held)
+    return units
+
+
+def _joinable_pairs(joinable, nb, before, metal, room: _Room, near) -> list:
+    """Pairs of ``joinable`` atoms not bonded ``before`` that both have room
+    for a bond, given the neighbors ``nb``, and are ``near``."""
+    to_nonmetal = {i for i in joinable if room(i, nb[i], False)}
+    to_metal = {i for i in joinable if room(i, nb[i], True)}
+    return [(i, j) for i, j in combinations(sorted(to_nonmetal | to_metal), 2)
+            if i in (to_metal if j in metal else to_nonmetal)
+            and j in (to_metal if i in metal else to_nonmetal)
+            and j not in before[i] and near(i, j)]
+
+
 def enumerate_bond_edits(symbols: Mapping, bonds: Iterable, *,
                          breaks: int = 2, forms: int = 2,
                          active: Iterable | None = None,
@@ -281,49 +340,36 @@ def enumerate_bond_edits(symbols: Mapping, bonds: Iterable, *,
     lone = {i for i, s in symbols.items() if s in divalent}
     bonds = {_pair(i, j) for i, j in bonds}
     active = set(symbols) if active is None else set(active)
-    max_bonds = dict(max_bonds or {})
     before = bonded_neighbors(symbols, bonds)
     short = _Shortfalls(symbols, before, valence)
     lacking = {i for i in symbols if short[i] != (0, 0)}
     classes = _interchangeable(symbols, before, active, set(held))
     metal = {i for i in active if symbols[i] not in valence}
+    room = _Room(symbols, before, frozenset(metal), valence, lone_pairs, dict(max_bonds or {}))
 
-    def covalent(nb):
-        return sum(symbols[j] in valence for j in nb)
-
-    def room(i, nb, to_metal) -> bool:
-        """Whether atom ``i`` with neighbors ``nb`` can take one more: a
-        non-metal its valence, a metal its lone pairs as well."""
-        s = symbols[i]
-        if i in metal:
-            return len(nb) < max_bonds.get(s, inf)
-        most = max(valence[s], max_bonds.get(s, 0))
-        if to_metal:
-            return len(nb) < max(most, valence[s] + lone_pairs.get(s, 0),
-                                 len(before[i]))
-        return (covalent(nb) < max(most, covalent(before[i]))
-                and len(nb) < max(most, valence[s] + lone_pairs.get(s, 0),
-                                  len(before[i])))
-
+    @cache
     def near(i, j):
         return formable is None or any(
             formable(a, b) for a in classes.get(i, (i,)) for b in classes.get(j, (j,)))
+
+    seen = set()
+
+    def new_edit(broken, formed):
+        """The step, unless an equivalent one was seen."""
+        images = _images(broken, formed, classes)
+        first = min(images)
+        if first in seen:
+            return []
+        seen.add(first)
+        return [BondEdit(*first, multiplicity=len(images))]
 
     rank = {i: c.index(i) for i, c in classes.items()}
     cuttable = [(i, j) for i, j in sorted(bonds)
                 if i in active and j in active
                 and rank.get(i, 0) < breaks and rank.get(j, 0) < breaks
                 and (breakable is None or breakable(i, j))]
-    units = [(b,) for b in cuttable]
-    for m in sorted(metal):
-        for donors in sorted({haptic_donors(m, i, symbols, before) for i in before[m]},
-                             key=sorted):
-            held = tuple(sorted(_pair(m, i) for i in donors))
-            if len(held) > 1 and all(b in cuttable for b in held):
-                units.append(held)
+    units = _breakable_units(symbols, before, metal, cuttable)
     joinable = sorted(i for i in active if rank.get(i, 0) < breaks + forms)
-    near_cache: dict = {}
-    seen = set()
     for n in range(breaks + 1):
         for chosen in combinations(units, n):
             broken = tuple(sorted({b for unit in chosen for b in unit}))
@@ -332,53 +378,24 @@ def enumerate_bond_edits(symbols: Mapping, bonds: Iterable, *,
             nb = dict(before)
             for i, j in broken:
                 nb[i], nb[j] = nb[i] - {j}, nb[j] - {i}
-            to_nonmetal = {i for i in joinable if room(i, nb[i], False)}
-            to_metal = {i for i in joinable if room(i, nb[i], True)}
             # an atom left with nothing to share must be bonded again
             bare = ({i for b in broken for i in b if i not in metal and not nb[i]}
                     if extra_unpaired == 0 else set())
             if len(bare) > 2 * forms:
                 continue
-            pairs = []
-            for i, j in combinations(sorted(to_nonmetal | to_metal), 2):
-                if (i not in (to_metal if j in metal else to_nonmetal)
-                        or j not in (to_metal if i in metal else to_nonmetal)
-                        or j in before[i]):
-                    continue
-                if (i, j) not in near_cache:
-                    near_cache[i, j] = near(i, j)
-                if near_cache[i, j]:
-                    pairs.append((i, j))
-            for m in range(forms + 1):
-                if n + m == 0:
-                    continue
+            pairs = _joinable_pairs(joinable, nb, before, metal, room, near)
+            for m in range(0 if n else 1, forms + 1):
                 for formed in combinations(pairs, m):
                     if bare - {i for b in formed for i in b}:
                         continue
-                    after = dict(nb)
-                    fits = True
-                    for i, j in formed:          # there is room for one bond each
-                        fits = ((after[i] is nb[i] or room(i, after[i], j in metal))
-                                and (after[j] is nb[j] or room(j, after[j], i in metal)))
-                        if not fits:
-                            break
-                        after[i], after[j] = after[i] | {j}, after[j] | {i}
-                    if not fits or not _one_closed_step(
+                    after = room.with_formed(formed, nb)
+                    if after is not None and _one_closed_step(
                             broken, formed, before, after, short, lacking, metal,
                             extra_unpaired, min_ring, lone):
-                        continue
-                    images = _images(broken, formed, classes)
-                    first = min(images)
-                    if first not in seen:
-                        seen.add(first)
-                        yield BondEdit(*first, multiplicity=len(images))
+                        yield from new_edit(broken, formed)
     for broken, formed in _slips(symbols, before, metal, active, breakable,
                                  lambda i, j: room(i, before[i], j in metal) and near(i, j)):
-        images = _images(broken, formed, classes)
-        first = min(images)
-        if first not in seen:
-            seen.add(first)
-            yield BondEdit(*first, multiplicity=len(images))
+        yield from new_edit(broken, formed)
 
 
 def _slips(symbols, neighbors, metal, active, breakable, joinable) -> Iterator[tuple]:

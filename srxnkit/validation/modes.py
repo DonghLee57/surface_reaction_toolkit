@@ -66,8 +66,14 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from ..numerics import minimum_image
 from ..numerics.units import MEV, THZ_EV, mode_energy_eV
+from .active_regions import (
+    minimum_image_distances,
+    perpendicular_widths,
+    region_above_height,
+    region_within_radius,
+)
+from .mode_localization import inverse_participation_ratio, mac_matrix, participation
 from .verdicts import Severity, Verdict
 
 __all__ = [
@@ -474,50 +480,7 @@ def modes_from_hessian(hessian, masses_amu, plan: DisplacementPlan,
 
 
 # ---------------------------------------------------------------------------
-# localization and mode matching -- standalone, on mass-weighted vectors
-
-
-def participation(vector) -> np.ndarray:
-    """``P_j = sum_alpha |e_{j,alpha}|^2``, normalized to sum to 1.
-
-    The fraction of the mode's harmonic energy carried by each atom.  Defined
-    on the **mass-weighted** eigenvector: that is what makes it an energy
-    share, and why a Si-H stretch puts 0.97 of it on the hydrogen rather than
-    the 0.03 its displacement-squared share would suggest.
-    """
-    v = np.asarray(vector, float).reshape(-1, 3)
-    p = np.einsum("ja,ja->j", v, v)
-    total = float(p.sum())
-    return p / total if total > 0.0 else p
-
-
-def inverse_participation_ratio(p_j) -> float:
-    """``IPR = sum_j P_j^2``, in ``[1/n, 1]``.  ``1/IPR`` atoms participate."""
-    p = np.asarray(p_j, float)
-    return float(np.einsum("j,j->", p, p))
-
-
-def mac_matrix(a, b) -> np.ndarray:
-    """Modal Assurance Criterion, ``|<e_i, e_j>|^2 / (|e_i|^2 |e_j|^2)``.
-
-    ``a`` and ``b`` are mode sets of the same dimension -- pad a partial one
-    with :meth:`VibrationalModes.padded_vectors` first.  Matching by overlap
-    rather than by frequency order is the point: two Hessian truncations do not
-    order their modes the same way, and pairing the ``n``-th of one with the
-    ``n``-th of the other is how a comparison comes to compare different modes.
-    """
-    x = np.asarray(a, float).reshape(len(a), -1)
-    y = np.asarray(b, float).reshape(len(b), -1)
-    if x.shape[1] != y.shape[1]:
-        raise ValueError(f"mode sets have different dimensions: {x.shape[1]} "
-                         f"and {y.shape[1]}. Pad the partial one to the full "
-                         "atom count before comparing.")
-    na = np.einsum("id,id->i", x, x)
-    nb = np.einsum("jd,jd->j", y, y)
-    denom = np.outer(na, nb)
-    mac = np.where(denom > 0.0, (x @ y.T) ** 2 / np.where(denom > 0.0, denom, 1.0),
-                   0.0)
-    return np.clip(mac, 0.0, 1.0)
+# mode matching
 
 
 @dataclass
@@ -569,7 +532,7 @@ def match_modes(partial: VibrationalModes, full: VibrationalModes) -> list:
 
 
 # ---------------------------------------------------------------------------
-# guards
+# thresholds of the checks, and energies for a free energy
 
 
 #: A Hessian asymmetry worth this much in mode energy is worth knowing about.
@@ -580,82 +543,6 @@ ASYMMETRY_MEV = 1.0
 #: How well a partial mode must overlap its full counterpart before the partial
 #: Hessian is representing it rather than inventing it.
 MAC_GOOD = 0.6
-
-
-
-# ---------------------------------------------------------------------------
-# choosing the region: which atoms a partial Hessian displaces
-
-
-def perpendicular_widths(cell) -> np.ndarray:
-    """The three distances between opposite faces of a cell, in A.
-
-    Not the lattice-vector lengths: for a sheared cell those overstate how far
-    apart the periodic images are, which is the direction in which a
-    minimum-image distance quietly stops being the shortest one.
-    """
-    a = np.asarray(cell, float).reshape(3, 3)
-    v = abs(float(np.linalg.det(a)))
-    out = np.empty(3)
-    for i in range(3):
-        j, k = (i + 1) % 3, (i + 2) % 3
-        out[i] = v / float(np.linalg.norm(np.cross(a[j], a[k])))
-    return out
-
-
-def minimum_image_distances(positions, cell, centers,
-                            periodic: bool = True) -> np.ndarray:
-    """Distance from every atom to its nearest of ``centers``, in A."""
-    x = np.asarray(positions, float).reshape(-1, 3)
-    idx = np.asarray(list(centers), int)
-    if idx.size == 0:
-        raise ValueError("no center atoms given")
-    d = x[:, None, :] - x[idx][None, :, :]
-    if periodic:
-        d = minimum_image(d, np.asarray(cell, float).reshape(3, 3), (True, True, True))
-    return np.linalg.norm(d, axis=2).min(axis=1)
-
-
-def region_within_radius(positions, cell, centers, radius_A,
-                         periodic: bool = True) -> tuple:
-    """Every atom within ``radius_A`` of any center, the centers included.
-
-    The PHVA region for an adsorbate or a defect: the thing itself plus the
-    neighbors whose force constants it shares.  The minimum-image convention
-    gives the shortest distance only while the cutoff stays under half the
-    smallest perpendicular width, so that is checked rather than assumed -- a
-    thin slab is the usual case where it fails, and it fails by selecting atoms
-    that are not neighbors at all.
-    """
-    r = float(radius_A)
-    if r <= 0.0:
-        raise ValueError(f"radius {r:g} A must be positive")
-    if periodic:
-        w = perpendicular_widths(cell)
-        if r > 0.5 * float(w.min()):
-            raise ValueError(
-                f"radius {r:g} A exceeds half the smallest perpendicular width "
-                f"of the cell ({0.5 * w.min():.3f} A, widths "
-                f"{np.round(w, 3).tolist()}). The minimum image is then not the "
-                "nearest neighbor and the region would include atoms that are "
-                "not neighbors; use a larger cell or a smaller radius.")
-    d = minimum_image_distances(positions, cell, centers, periodic)
-    return tuple(sorted({int(i) for i in np.where(d <= r)[0]}
-                        | {int(i) for i in centers}))
-
-
-def region_above_height(positions, offset_A, axis: int = 2) -> tuple:
-    """Atoms at least ``offset_A`` above the lowest one along ``axis``.
-
-    The other way a slab's PHVA region is drawn: freeze the bottom layers and
-    let the surface move.  By height rather than by layer index, because a
-    relaxed or reconstructed surface has no exact layers to count.
-    """
-    x = np.asarray(positions, float).reshape(-1, 3)
-    if float(offset_A) < 0.0:
-        raise ValueError(f"offset {offset_A:g} A must not be negative")
-    lo = float(x[:, axis].min())
-    return tuple(int(i) for i in np.where(x[:, axis] >= lo + float(offset_A))[0])
 
 
 def zero_point_energy_eV(modes) -> float:

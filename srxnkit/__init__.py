@@ -21,7 +21,7 @@ The subpackages are layers: each imports only those before it in
 __version__ = "0.0.1.dev0"
 
 #: the subpackages, lowest first: each may import only those before it
-LAYERS = ("numerics", "validation", "symmetry", "graphs", "reactions", "saddles",
-          "paths", "atoms", "surfaces", "geometry", "networks")
+LAYERS = ("numerics", "validation", "symmetry", "graphs", "reactions", "geometry",
+          "saddles", "paths", "atoms", "surfaces", "networks")
 
 __all__ = ["LAYERS", "__version__"]
