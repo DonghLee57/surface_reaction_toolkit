@@ -17,7 +17,8 @@ applied about the frame the sites are given in -- act on it as data:
   translations: what reduces arrangements of adsorbates to orbits, each with
   its multiplicity.
 
-A lattice gas (energies, fits, Monte Carlo) is built on it, not here.
+:func:`distinct_arrangements` puts given numbers of adsorbates on the sites, one
+arrangement of every orbit.  A lattice gas (energies, fits, Monte Carlo) is built on it, not here.
 """
 
 from __future__ import annotations
@@ -28,7 +29,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-__all__ = ["PairClass", "SurfaceLattice"]
+__all__ = ["PairClass", "SurfaceLattice", "distinct_arrangements"]
 
 _TOL_A = 1e-3
 
@@ -224,6 +225,58 @@ class SurfaceLattice:
         _l1, l2 = size
         cell, b = divmod(int(s), self.n_basis)
         return cell // l2, cell % l2, b
+
+
+def distinct_arrangements(permutations, counts, *, allowed=None, apart=None,
+                          limit: int = 20000) -> list:
+    """``[(sites, multiplicity), ...]``: one arrangement of every orbit of the
+    ways to put ``counts[k]`` adsorbates of kind ``k`` on different sites.
+
+    ``permutations`` (group elements, sites) are the whole group, as
+    :meth:`SurfaceLattice.supercell_permutations` gives it; ``sites`` lists the
+    sites of kind 0, then of kind 1, ....  ``allowed[k]`` are the sites kind
+    ``k`` may take (default all) and ``apart[i, j]`` tells whether sites ``i``
+    and ``j`` may both be taken; both must be the same for equivalent sites.
+
+    One adsorbate is added at a time to one arrangement of every orbit, so the
+    work follows the number of orbits and not of arrangements.  An orbit has as
+    many members as the group over the operations that leave the arrangement
+    as it is, so the multiplicities add up to every arrangement there is.
+    More than ``limit`` orbits are refused.
+    """
+    perms = np.asarray(permutations, int)
+    order, n = perms.shape
+    counts = [int(c) for c in counts]
+    if min(counts, default=0) < 0 or sum(counts) < 1:
+        raise ValueError(f"numbers of adsorbates {counts}: one or more in all")
+    if sum(counts) > n:
+        raise ValueError(f"{sum(counts)} adsorbates for {n} sites")
+    allowed = [np.ones(n, bool) if a is None else np.isin(np.arange(n), list(a))
+               for a in (allowed or [None] * len(counts))]
+    apart = np.ones((n, n), bool) if apart is None else np.asarray(apart, bool)
+    kinds = [k for k, c in enumerate(counts) for _ in range(c)]
+    level = {(): 1}
+    for step, kind in enumerate(kinds):
+        found: dict = {}
+        mark = np.array(kinds[:step + 1]) * n
+        for sites in level:
+            free = allowed[kind].copy()
+            for s in sites:
+                free &= apart[s]
+                free[s] = False
+            for s in np.flatnonzero(free):
+                taken = np.array([*sites, s])
+                images = np.sort(perms[:, taken] + mark, axis=1)
+                first = np.lexsort(images.T[::-1])[0]
+                key = tuple((images[first] % n).tolist())
+                if key not in found:
+                    same = int((images == images[first]).all(axis=1).sum())
+                    found[key] = order // same
+            if len(found) > limit:
+                raise ValueError(f"more than {limit} distinct arrangements: fewer kinds of "
+                                 "sites or a distance to keep them apart would narrow them")
+        level = found
+    return sorted(level.items())
 
 
 class _Identity:

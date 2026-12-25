@@ -19,6 +19,8 @@
                 modes
     gas_phase   a gas molecule isolated in vacuum, relaxed to a true minimum,
                 its modes measured
+    structure_match  :func:`match_structures`: whether two structures are one,
+                moved, turned and renumbered, and if not, why
 
 The searches themselves are :mod:`srxnkit.saddles` and :mod:`srxnkit.paths`,
 on flat coordinates; the judgments are :mod:`srxnkit.evidence`.  ASE is
@@ -35,6 +37,7 @@ from . import (
     gas_phase,
     objective,
     search,
+    structure_match,
     verify,
     vibrations,
 )
@@ -42,6 +45,7 @@ from .connect import barrier_between, connected_path
 from .gas_phase import GAS_VACUUM_A, isolated, relaxed_molecule
 from .objective import AtomsObjective, resolve_active, rigid_kind, unwrap_to
 from .search import SADDLE_METHODS, find_saddle, minimum_energy_path, relax_to_minimum
+from .structure_match import StructureMatch, match_structures
 from .verify import classify_stationary_point, descend_and_match
 from .vibrations import modes_from_calculator
 
@@ -49,6 +53,7 @@ __all__ = [
     "GAS_VACUUM_A",
     "SADDLE_METHODS",
     "AtomsObjective",
+    "StructureMatch",
     "artifacts",
     "band_start",
     "barrier_between",
@@ -60,6 +65,7 @@ __all__ = [
     "find_saddle",
     "gas_phase",
     "isolated",
+    "match_structures",
     "minimum_energy_path",
     "modes_from_calculator",
     "objective",
@@ -68,6 +74,7 @@ __all__ = [
     "resolve_active",
     "rigid_kind",
     "search",
+    "structure_match",
     "unwrap_to",
     "verify",
     "vibrations",

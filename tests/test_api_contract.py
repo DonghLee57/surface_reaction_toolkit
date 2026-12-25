@@ -14,6 +14,7 @@ import numpy as np
 import pytest
 
 import srxnkit
+from srxnkit.atoms import match_structures
 from srxnkit.evidence.modes import (
     displacement_plan,
     modes_from_hessian,
@@ -44,8 +45,14 @@ from srxnkit.saddles import (
     eigenvector_following,
     minimize,
 )
+from srxnkit.surfaces import (
+    bidentate_candidates,
+    coordination_numbers,
+    coverage_candidates,
+    generate_slabs,
+)
 from srxnkit.surfaces.dangling_bonds import vsepr_directions
-from srxnkit.symmetry import analyze_molecule
+from srxnkit.symmetry import analyze_molecule, distinct_arrangements
 
 NAN, INF = float("nan"), float("inf")
 CELL, PERIODIC = np.eye(3) * 8.0, (True, True, True)
@@ -170,6 +177,55 @@ def _refuses(call):
 @pytest.mark.parametrize("what", REFUSED)
 def test_input_that_is_no_structure_is_refused(what):
     _refuses(REFUSED[what])
+
+
+def _crystal(hole=False):
+    from ase.build import bulk
+    atoms = bulk("Cu", cubic=True)
+    if hole:
+        atoms.positions[1, 0] = NAN
+    return atoms
+
+
+def _surface(hole=False):
+    from ase.build import fcc111
+    slab = fcc111("Cu", (2, 2, 3), vacuum=7.0)
+    if hole:
+        slab.positions[0, 0] = NAN
+    return slab
+
+
+THICK = dict(min_thickness_A=5.0, vacuum_A=8.0)
+REFUSED_ATOMS = {
+    "a slab of NaN": lambda: generate_slabs(_crystal(True), (1, 1, 1), **THICK),
+    "a plane of zeros": lambda: generate_slabs(_crystal(), (0, 0, 0), **THICK),
+    "a negative thickness": lambda: generate_slabs(_crystal(), (1, 1, 1),
+                                                   min_thickness_A=-1.0, vacuum_A=8.0),
+    "a crystal that is a slab": lambda: generate_slabs(_surface(), (1, 1, 1), **THICK),
+    "two donors on NaN": lambda: bidentate_candidates(_surface(True), _oxygen()),
+    "a donor that is not there": lambda: bidentate_candidates(_surface(), _oxygen(),
+                                                              donors=(0, 5)),
+    "coverage of NaN": lambda: coverage_candidates(_surface(True), [("O", 1)]),
+    "coverage by nothing": lambda: coverage_candidates(_surface(), []),
+    "coverage by a negative number": lambda: coverage_candidates(_surface(), [("O", -1)]),
+    "arrangements of too many": lambda: distinct_arrangements(np.arange(3)[None], [4]),
+    "neighbors of NaN": lambda: coordination_numbers(_surface(True)),
+    "neighbors within a negative distance": lambda: coordination_numbers(_surface(),
+                                                                         cutoff_A=-2.0),
+    "matching a slab of NaN": lambda: match_structures(_surface(), _surface(True)),
+    "matching within NaN": lambda: match_structures(_surface(), _surface(),
+                                                    max_tol_A=NAN),
+}
+
+
+def _oxygen():
+    from ase import Atoms
+    return Atoms("O2", [[0, 0, 0], [0, 0, 1.21]])
+
+
+@pytest.mark.parametrize("what", REFUSED_ATOMS)
+def test_atoms_that_are_no_structure_are_refused(what):
+    _refuses(REFUSED_ATOMS[what])
 
 
 def _on_slab(change):
