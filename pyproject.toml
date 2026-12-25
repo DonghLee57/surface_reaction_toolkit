@@ -19,7 +19,7 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Physics",
 ]
 dependencies = ["numpy>=1.24", "scipy>=1.10", "ase>=3.23", "spglib>=2.1",
-                "networkx>=3"]
+                "networkx>=2.8"]
 
 [project.optional-dependencies]
 draw = ["rdkit>=2023.9"]

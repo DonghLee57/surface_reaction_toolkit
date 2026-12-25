@@ -62,7 +62,8 @@ of code (24.1 k with docstrings and comments).  Look here before writing a helpe
 | is a saddle a point | `validation.transition_checks.stationary_order` and `no_flat_direction`, both in `atoms.verify.classify_stationary_point` | the number of imaginary modes alone |
 | both ends of one step | an edge of a network, relaxed: `networks.band_complexes`; several starts from bonds alone: `geometry.reaction_pairs` (see below) | |
 | minimum, saddle, band | `atoms.relax_to_minimum`, `find_saddle`, `minimum_energy_path` | |
-| the settings of a path search, kept together | `atoms.MinimumPathSettings`, `ConnectedPathSettings` | a dictionary of keywords |
+| the settings of a search or a network, kept together | `atoms.SaddleSearchSettings`, `MinimumPathSettings`, `ConnectedPathSettings`; `networks.network_settings` | a dictionary of keywords |
+| are two relaxed structures one minimum | `atoms.match_structures`; for candidates `surfaces.relax_candidates` does it | energy and site names alone |
 | a band whose bonds jump between two images | `atoms.minimum_energy_path` and `barrier_between` run the finer ones themselves; on plain data `paths.saddle_from_band.resolve_band` | more images over the whole path |
 | a band on each edge of a network | `networks.compute_shared.edge_bands`, given how an edge's two ends are built | |
 | a path through intermediates | `atoms.connected_path`, `barrier_between` | |
@@ -160,7 +161,10 @@ tens of times more moves.
 
 ## Checked and left alone
 
-* `bond_pairs` compares all pairs: 0.07 s for 576 atoms in a skewed cell.
+* `bond_pairs` compares all pairs.  On `numerics.neighbors_within` it finds the
+  same bonds, slower for what it is mostly asked, faster for large cells: 0.02
+  and 0.17 ms for 6 atoms, 0.5 and 0.7 ms for 36, 2.7 and 2.2 ms for 144, 42 and
+  8 ms for 576.
 * Three searches over periodic images are not `numerics.neighbors_within`:
   `bond_pairs` wants only the shortest image, `surfaces.coordination` the ratio to
   every pair's own distance in whole steps of the cell, and

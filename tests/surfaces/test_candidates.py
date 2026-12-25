@@ -320,3 +320,40 @@ def test_the_candidates_do_not_depend_on_the_size_of_the_cell(surface, metal):
     large = found(3)
     assert found(1) == large
     assert found(2) == large
+
+
+def test_states_that_share_sites_and_energy_are_one_only_if_they_lie_on_each_other(tmp_path):
+    """CO flat over an fcc and an hcp hollow of Pt(111), and the other way
+    round: the same sites and, set by hand, the same energy.  A copy one
+    lattice vector on, its mirror image and one with a soft tilt are the
+    first again."""
+    from ase.io import write
+
+    from srxnkit.surfaces import adsorption_candidates, relax_candidates, slab_sites
+    slab = fcc111("Pt", size=(3, 3, 3), a=3.94, vacuum=7.0)
+    result = adsorption_candidates(slab, molecule("CO"))
+    hollow = [s.position for s in slab_sites(slab)[0] if s.label.startswith("hollow")]
+    a, b = (np.array([*p[:2], slab.positions[:, 2].max() + 1.6]) for p in hollow[:2])
+    along = (b - a) / np.linalg.norm(b - a)
+    middle, half = (a + b) / 2, 0.6 * along
+
+    def flat(c, o):
+        return slab + Atoms("CO", positions=[c, o])
+
+    first = flat(middle - half, middle + half)
+    moved = flat(*(middle + slab.cell[0] / 3 + s * half for s in (-1, 1)))
+    tilted = flat(middle - half, middle + half + [0, 0, 0.1])
+    turned = flat(middle + half, middle - half)
+    for k, atoms in enumerate((first, moved, tilted, turned)):
+        atoms.info = dict(energy_eV=-1.0, converged=True, force_calls=1,
+                          escaped_saddles=0, imaginary_meV="none")
+        write(tmp_path / f"{k:02d}_{result.candidates[k].name}.extxyz", atoms)
+
+    def same(**settings):
+        records = relax_candidates(result, None, tmp_path, indices=range(4), **settings)
+        assert len({r.end_state for r in records}) == 1
+        return [r.same_as for r in records]
+
+    assert same() == [None, 0, 0, None]
+    assert same(same_displacement_A=None) == [None, 0, 0, 0]
+    assert same(same_displacement_A=0.05) == [None, 0, None, None]

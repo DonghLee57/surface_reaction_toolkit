@@ -225,7 +225,8 @@ print(len(starts.candidates), "of", starts.n_tried)
 ```
 
 `relax_candidates` relaxes the starts to true minima, says where each one ended
-and merges those that are the same:
+and merges those that are the same: end state, energy, and every atom in its place
+when one structure is laid on the other.
 
 ```python
 import tempfile
@@ -492,7 +493,9 @@ and saddles found so far with the next pair to join.
 any ASE structure and calculator, each with its checks and its artifact.
 The path searches take their settings as keywords, or as one record to keep and use
 again: `minimum_energy_path(a, b, calc, options=MinimumPathSettings(refine="eigenvector"))`,
-and `ConnectedPathSettings` for `connected_path`.
+`ConnectedPathSettings` for `connected_path`, and `SaddleSearchSettings` for
+`find_saddle`.  The functions of `networks` take theirs the same way
+(`networks.network_settings`).
 `match_structures`: are two structures one.
 
 ### surfaces

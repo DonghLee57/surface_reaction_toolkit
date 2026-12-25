@@ -52,6 +52,7 @@ from ..geometry.state_structures import (
     ids_of,
     state_of,
 )
+from ..numerics import settings_from
 from ..reactions import NetworkState, molecules_of
 from ..saddles import FollowingSettings
 from ..validation.verdicts import GuardReport, Severity, Verdict
@@ -65,6 +66,7 @@ from .compute_shared import (
     relaxed_copy,
 )
 from .keys import canonical_key
+from .network_settings import GasBandSettings, GasExplorationSettings
 
 __all__ = [
     "band_complexes",
@@ -307,31 +309,27 @@ def gas_network_bands(network, realized: dict, calculator, *, edges=None,
                       settings: FollowingSettings = FollowingSettings(),
                       rate=None,
                       separation_A: float = 1.5, separation_tries: int = 3,
-                      tag: str = "gas network") -> dict:
+                      tag: str = "gas network",
+                      options: GasBandSettings | None = None) -> dict:
     """Bands on ``edges`` (default: every edge of ``network``, which should be
     the pruned one) of ``families`` (default: all), between the reactant and
     product complexes of the molecules each move touches; an edge and its
     reverse are one band.  ``realized`` is what :func:`realize_gas_network`
-    returned.  When the product complex has several molecules, they are pushed
-    ``separation_A`` apart (further on each of ``separation_tries`` when they
-    react again on relaxation) -- the gas-phase counterpart of lifting a
-    by-product off a surface.  ``connect_intermediates`` joins an edge whose
-    band is not one elementary step through its intermediates
-    (:func:`~srxnkit.atoms.barrier_between`);
-    its barrier is then the chain's highest saddle and its record has the
-    ``steps``.  ``rate`` is how a step's rate is computed from its relaxed endpoints and
-    saddle: a function ``rate(initial, saddle, final, calculator, tag=...)``
-    returning an artifact with a ``model`` and verdicts (a harmonic
-    transition-state rate, its temperatures set by ``functools.partial``);
-    ``None`` computes none.
+    returned.  The other keywords are those of
+    :class:`~.network_settings.GasBandSettings`, which says what each does; given as
+    ``options``, they are not given here.
     Returns ``bands`` by ``(source, target)`` and the guards."""
+    opt = settings_from(GasBandSettings, options, dict(
+        families=families, neb_settings=neb_settings, refine=refine,
+        connect_intermediates=connect_intermediates, settings=settings, rate=rate,
+        separation_A=separation_A, separation_tries=separation_tries))
     mols = realized["molecules"]
 
     def ends(edge, source, move, name, report):
         src, after = network.states[edge.source], move[3]
-        two = band_complexes(source.atoms, src, after, calculator, settings=settings,
-                             separation_A=separation_A,
-                             separation_tries=separation_tries, tag=f"{tag} {name}")
+        two = band_complexes(source.atoms, src, after, calculator, settings=opt.settings,
+                             separation_A=opt.separation_A,
+                             separation_tries=opt.separation_tries, tag=f"{tag} {name}")
         report.absorb(two["runs"]["product"], f"{name} end")
         report.absorb(two["runs"]["reactant"], f"{name} start")
         touched = two["touched"]
@@ -369,8 +367,9 @@ def gas_network_bands(network, realized: dict, calculator, *, edges=None,
                          "gains or loses"))
 
     return edge_bands(network, realized["states"], ends, calculator, edges=edges,
-                      families=families, neb_settings=neb_settings, refine=refine,
-                      connect_intermediates=connect_intermediates, rate=rate, tag=tag)
+                      families=opt.families, neb_settings=opt.neb_settings,
+                      refine=opt.refine, connect_intermediates=opt.connect_intermediates,
+                      rate=opt.rate, tag=tag)
 
 
 #: fewest descents to new minima before the Good-Turing estimate may pass:
@@ -557,23 +556,32 @@ def explore_gas_network(network, molecules, calculator, *, max_step_eV: float = 
                         neb_settings=None, refine="dimer",
                         connect_intermediates: bool = False,
                         settings: FollowingSettings = FollowingSettings(),
-                        tag: str = "gas network") -> dict:
+                        tag: str = "gas network",
+                        options: GasExplorationSettings | None = None) -> dict:
     """All of it: realize, prune on the levels, bands on the kept edges, and
-    optional blind ARTn audits from ``artn_states`` (keys).  Returns every
-    intermediate result and one guard report."""
+    optional blind ARTn audits from ``artn_states`` (keys).  The other
+    keywords are those of :class:`~.network_settings.GasExplorationSettings`,
+    which says what each does; given as
+    ``options``, they are not given here.
+    Returns every intermediate result and one guard report."""
+    opt = settings_from(GasExplorationSettings, options, dict(
+        max_step_eV=max_step_eV, max_level_eV=max_level_eV, bands=bands, rate=rate,
+        artn_searches=artn_searches, artn_approach_A=artn_approach_A,
+        neb_settings=neb_settings, refine=refine,
+        connect_intermediates=connect_intermediates, settings=settings))
     def run_bands(kept, real):
-        return gas_network_bands(kept, real, calculator, neb_settings=neb_settings,
-                                 refine=refine,
-                                 connect_intermediates=connect_intermediates,
-                                 settings=settings, rate=rate, tag=tag)
+        return gas_network_bands(kept, real, calculator, neb_settings=opt.neb_settings,
+                                 refine=opt.refine,
+                                 connect_intermediates=opt.connect_intermediates,
+                                 settings=opt.settings, rate=opt.rate, tag=tag)
 
     return explored(
         network,
-        lambda: realize_gas_network(network, molecules, calculator, settings=settings,
-                                    tag=tag),
-        run_bands if bands else None,
+        lambda: realize_gas_network(network, molecules, calculator,
+                                    settings=opt.settings, tag=tag),
+        run_bands if opt.bands else None,
         lambda real, key: gas_artn_exploration(
-            network, real, key, calculator, searches=artn_searches,
-            approach_A=artn_approach_A, relax_settings=settings, tag=tag),
-        max_step_eV=max_step_eV, max_level_eV=max_level_eV, artn_states=artn_states,
-        tag=tag)
+            network, real, key, calculator, searches=opt.artn_searches,
+            approach_A=opt.artn_approach_A, relax_settings=opt.settings, tag=tag),
+        max_step_eV=opt.max_step_eV, max_level_eV=opt.max_level_eV,
+        artn_states=artn_states, tag=tag)

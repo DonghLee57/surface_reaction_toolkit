@@ -25,6 +25,7 @@ from .artifacts import (
     verified_order,
     write_artifact,
 )
+from .path_settings import SADDLE_METHODS, SaddleSearchSettings, settings_from
 from .verify import classify_stationary_point, descend_and_match
 
 __all__ = [
@@ -36,7 +37,6 @@ __all__ = [
     "saddle_record",
 ]
 
-SADDLE_METHODS = ("dimer", "artn", "eigenvector")
 #: the push along a soft extra mode, and the force the search from it meets
 SOFT_PUSH_A = 0.1
 SOFT_FMAX = 0.002
@@ -181,7 +181,8 @@ def find_saddle(atoms, calculator=None, *, method: str = "dimer", direction=None
                 identity: str = "positions", true_saddle: bool = True,
                 delta_A: float = 0.01,
                 floor_meV: float = transition_guards.IMAGINARY_FLOOR_MEV,
-                workdir=None, tag: str = "saddle", seed: int = 0) -> dict:
+                workdir=None, tag: str = "saddle", seed: int = 0,
+                options: SaddleSearchSettings | None = None) -> dict:
     """A first-order saddle from ``atoms``.
 
     ``method``: ``"dimer"`` (any start; ``direction`` is the initial dimer
@@ -192,39 +193,38 @@ def find_saddle(atoms, calculator=None, *, method: str = "dimer", direction=None
     atoms.  Without one, ``push_atoms`` (indices into ``atoms``) restricts the
     random start to those atoms -- ARTn's local push, the usual way to choose
     *where* an event starts.  ``initial``/``final`` are minima to check the
-    connection against; ``identity`` (``"positions"`` or ``"bond_graph"``) is
-    how the minima the descent reaches are compared with them
-    (:func:`~.verify.same_minimum`).  Each descent ends on a true minimum: a
-    stationary point with a negative curvature is left along it.
-    ``true_saddle``: a saddle whose vibrational analysis counts more than one
-    imaginary mode is pushed off the extra ones (:func:`first_order_saddle`)
-    -- a methyl torsion at the top of its rotation, beside the reaction.
+    connection against.  The other keywords are those of
+    :class:`~.path_settings.SaddleSearchSettings`, which says what each does;
+    given as ``options``, they are not given here.
     """
-    if method not in SADDLE_METHODS:
-        raise ValueError(f"method must be one of {list(SADDLE_METHODS)}")
-    settings = settings or SADDLE_SETTINGS[method]()
+    opt = settings_from(SaddleSearchSettings, options, dict(
+        method=method, settings=settings, verify=verify, descend=descend,
+        identity=identity, true_saddle=true_saddle, delta_A=delta_A,
+        floor_meV=floor_meV, seed=seed))
+    method, settings = opt.method, opt.settings or SADDLE_SETTINGS[opt.method]()
     objective, kind, counted = search_setup(atoms, calculator, active, rigid)
     if direction is None and push_atoms is not None:
-        direction = local_push(objective, push_atoms, seed)
+        direction = local_push(objective, push_atoms, opt.seed)
     saddle = run_saddle_search(method, counted, objective.x0(),
-                         over_active_atoms(objective, direction), settings,
-                         kind, seed)
+                               over_active_atoms(objective, direction), settings,
+                               kind, opt.seed)
     report = GuardReport(f"{tag} saddle search")
     endpoints = {name: a for name, a in (("initial", initial), ("final", final))
                  if a is not None}
     record, verification, descent, frames = saddle_record(
-        objective, saddle, kind, report, verify=verify, descend=descend,
-        endpoints=endpoints or None, delta_A=delta_A, floor_meV=floor_meV,
-        tag=tag, settings_fmax=settings.fmax, identity=identity,
-        true_saddle=true_saddle)
+        objective, saddle, kind, report, verify=opt.verify, descend=opt.descend,
+        endpoints=endpoints or None, delta_A=opt.delta_A, floor_meV=opt.floor_meV,
+        tag=tag, settings_fmax=settings.fmax, identity=opt.identity,
+        true_saddle=opt.true_saddle)
     endpoint_energies = {}
     for name, structure in endpoints.items():
         endpoint_energies[name] = objective(objective.x_of(structure))[0]
     artifact = artifact_record(
         "transition_state", tag, objective, kind,
-        dict(method=method, settings=asdict(settings), verify=verify, identity=identity,
-             true_saddle=true_saddle,
-             descend=descend, delta_A=delta_A, floor_meV=floor_meV, seed=seed,
+        dict(method=method, settings=asdict(settings), verify=opt.verify,
+             identity=opt.identity, true_saddle=opt.true_saddle,
+             descend=opt.descend, delta_A=opt.delta_A, floor_meV=opt.floor_meV,
+             seed=opt.seed,
              push_atoms=None if push_atoms is None else
              [int(i) for i in push_atoms],
              endpoints=sorted(endpoints)), report,

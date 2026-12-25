@@ -9,8 +9,8 @@
     relaxation, saddle_search, band_search
                 a minimum; a saddle from a point; a band relaxed, its top
                 resolved and refined
-    path_settings  :class:`MinimumPathSettings` and
-                :class:`ConnectedPathSettings`: the settings of the two path
+    path_settings  :class:`SaddleSearchSettings`, :class:`MinimumPathSettings`
+                and :class:`ConnectedPathSettings`: the settings of the
                 searches, which also take them as keywords
     verify      the independent evidence: imaginary-mode count from a
                 vibrational analysis, and the minima a descent from a saddle
@@ -51,7 +51,11 @@ from . import (
 from .connect import barrier_between, connected_path
 from .gas_phase import GAS_VACUUM_A, isolated, relaxed_molecule
 from .objective import AtomsObjective, resolve_active, rigid_kind, unwrap_to
-from .path_settings import ConnectedPathSettings, MinimumPathSettings
+from .path_settings import (
+    ConnectedPathSettings,
+    MinimumPathSettings,
+    SaddleSearchSettings,
+)
 from .search import SADDLE_METHODS, find_saddle, minimum_energy_path, relax_to_minimum
 from .structure_match import StructureMatch, match_structures
 from .verify import classify_stationary_point, descend_and_match
@@ -63,6 +67,7 @@ __all__ = [
     "AtomsObjective",
     "ConnectedPathSettings",
     "MinimumPathSettings",
+    "SaddleSearchSettings",
     "StructureMatch",
     "artifacts",
     "band_start",

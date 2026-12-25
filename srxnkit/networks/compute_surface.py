@@ -53,6 +53,7 @@ from ..geometry.state_structures import (
     taken_molecule,
 )
 from ..graphs.bonds import bond_pairs
+from ..numerics import settings_from
 from ..reactions import NetworkState, species_names
 from ..saddles import FollowingSettings
 from ..validation.verdicts import GuardReport, Severity, Verdict
@@ -65,6 +66,11 @@ from .compute_shared import (
     explored,
     relaxed_copy,
 )
+from .network_settings import (
+    DEFAULT_ACTIVATED_FAMILIES,
+    SurfaceBandSettings,
+    SurfaceExplorationSettings,
+)
 
 __all__ = [
     "DEFAULT_ACTIVATED_FAMILIES",
@@ -73,25 +79,6 @@ __all__ = [
     "network_bands",
     "realize_network",
 ]
-
-#: the reaction families whose steps :func:`network_bands` computes by
-#: default: those with an activation barrier (adsorption into a precursor
-#: state, a hydrogen bond and a dative bond have none to compute)
-DEFAULT_ACTIVATED_FAMILIES = (
-    "dissociative_adsorption",
-    "ligand_exchange",
-    "hydrogen_transfer",
-    "ligand_protonation",
-    "contact_exchange",
-    "bond_metathesis",
-    "addition_12",
-    "elimination_12",
-    "reductive_elimination",
-    "oxidative_addition",
-    "alpha_transfer",
-    "hapticity_change",
-    "bond_change",
-)
 
 
 def realize_network(network, slab, molecules: dict, calculator, *,
@@ -240,22 +227,20 @@ def network_bands(network, realized: dict, molecules: dict, calculator, *,
                   settings: FollowingSettings = FollowingSettings(),
                   rate=None,
                   normal: float = 1.0, lift_A: float = LIFT_A, lift_tries: int = 3,
-                  tag: str = "network") -> dict:
+                  tag: str = "network",
+                  options: SurfaceBandSettings | None = None) -> dict:
     """Bands on ``edges`` (default: every edge of ``network``, which should be
     the pruned one) of the activated ``families``; an edge and its reverse
-    are one band.  A by-product is lifted ``lift_A`` off the surface at the
-    band's end, up to ``lift_tries`` times further when it re-adsorbs.
-    ``connect_intermediates`` joins an edge whose band is not one elementary
-    step through its intermediates
-    (:func:`~srxnkit.atoms.barrier_between`);
-    its barrier is then the chain's highest saddle and its record has the
-    ``steps``.  ``rate`` is how a step's rate is computed from its relaxed endpoints and
-    saddle: a function ``rate(initial, saddle, final, calculator, tag=...)``
-    returning an artifact with a ``model`` and verdicts (a harmonic
-    transition-state rate, its temperatures set by ``functools.partial``);
-    ``None`` computes none.
+    are one band.  ``normal`` is 1.0 for
+    the top face, -1.0 for the bottom one.  The other keywords are those of
+    :class:`~.network_settings.SurfaceBandSettings`, which says what each does; given as
+    ``options``, they are not given here.
     Returns ``bands`` by ``(source, target)`` and the guards.
     """
+    opt = settings_from(SurfaceBandSettings, options, dict(
+        families=families, neb_settings=neb_settings, refine=refine,
+        connect_intermediates=connect_intermediates, settings=settings, rate=rate,
+        lift_A=lift_A, lift_tries=lift_tries))
     root = realized[network.root]
     fixed = {int(root.ids[i]) for i in fixed_ids(root.atoms)}
     building = dict(normal=normal, fixed_ids=fixed,
@@ -269,8 +254,8 @@ def network_bands(network, realized: dict, molecules: dict, calculator, *,
         if mol is not None:
             initial, _, _ = build_structure(
                 source.atoms, src, _with_molecule(src, mol, src.next_id),
-                network.framework, molecule=mol, lift_A=lift_A, **building)
-            initial, e_init, run = relaxed_copy(initial, calculator, settings,
+                network.framework, molecule=mol, lift_A=opt.lift_A, **building)
+            initial, e_init, run = relaxed_copy(initial, calculator, opt.settings,
                                                 f"{tag} {name} start")
             report.absorb(run, f"{name} start")
         else:
@@ -278,11 +263,12 @@ def network_bands(network, realized: dict, molecules: dict, calculator, *,
             initial.calc = calculator
         # the end: the by-product formed and lifted; lifted further when it
         # comes back to the surface on relaxation
-        for attempt in range(lift_tries):
+        for attempt in range(opt.lift_tries):
             final, ids, _ = build_structure(
                 source.atoms, src, before, network.framework, molecule=mol,
-                lift_A=lift_A * (attempt + 1), **building)
-            final, e_final, run = relaxed_copy(final, calculator, settings, f"{tag} {name} end")
+                lift_A=opt.lift_A * (attempt + 1), **building)
+            final, e_final, run = relaxed_copy(final, calculator, opt.settings,
+                                                f"{tag} {name} end")
             reached = network.key(state_of(
                 final, ids, before.ledger, network.framework,
                 allow_metal_surface_bonds=reads_metal_surface_bonds(network)))
@@ -309,9 +295,10 @@ def network_bands(network, realized: dict, molecules: dict, calculator, *,
                             f"{name}: {exchanged}; barrier only",
                             blind_to="the entropy the molecule gains or loses in the gas"))
 
-    return edge_bands(network, realized, ends, calculator, edges=edges, families=families,
-                      neb_settings=neb_settings, refine=refine,
-                      connect_intermediates=connect_intermediates, rate=rate, tag=tag)
+    return edge_bands(network, realized, ends, calculator, edges=edges,
+                      families=opt.families, neb_settings=opt.neb_settings,
+                      refine=opt.refine, connect_intermediates=opt.connect_intermediates,
+                      rate=opt.rate, tag=tag)
 
 
 def artn_exploration(network, realized: dict, key: str, calculator, *,
@@ -358,23 +345,30 @@ def explore_network(network, slab, molecules: dict, calculator, *,
                     artn_searches: int = 4, neb_settings=None, refine="dimer",
                     connect_intermediates: bool = False,
                     settings: FollowingSettings = FollowingSettings(),
-                    tag: str = "network") -> dict:
+                    tag: str = "network",
+                    options: SurfaceExplorationSettings | None = None) -> dict:
     """All of it: realize, prune on the levels, bands on the kept edges, ARTn
-    from ``artn_states`` (keys).  Returns every intermediate result and one
-    guard report."""
+    from ``artn_states`` (keys).  The other keywords are those of
+    :class:`~.network_settings.SurfaceExplorationSettings`, which says what
+    each does; given as ``options``, they are not given here.
+    Returns every intermediate result and one guard report."""
+    opt = settings_from(SurfaceExplorationSettings, options, dict(
+        max_step_eV=max_step_eV, max_level_eV=max_level_eV, bands=bands, rate=rate,
+        artn_searches=artn_searches, neb_settings=neb_settings, refine=refine,
+        connect_intermediates=connect_intermediates, settings=settings))
     def run_bands(kept, real):
         return network_bands(kept, real["states"], molecules, calculator,
-                             neb_settings=neb_settings, refine=refine,
-                             connect_intermediates=connect_intermediates,
-                             settings=settings, rate=rate, tag=tag)
+                             neb_settings=opt.neb_settings, refine=opt.refine,
+                             connect_intermediates=opt.connect_intermediates,
+                             settings=opt.settings, rate=opt.rate, tag=tag)
 
     return explored(
         network,
-        lambda: realize_network(network, slab, molecules, calculator, settings=settings,
-                                tag=tag),
-        run_bands if bands else None,
+        lambda: realize_network(network, slab, molecules, calculator,
+                                settings=opt.settings, tag=tag),
+        run_bands if opt.bands else None,
         lambda real, key: artn_exploration(
-            network, real["states"], key, calculator, searches=artn_searches,
-            relax_settings=settings, tag=tag),
-        max_step_eV=max_step_eV, max_level_eV=max_level_eV, artn_states=artn_states,
-        tag=tag)
+            network, real["states"], key, calculator, searches=opt.artn_searches,
+            relax_settings=opt.settings, tag=tag),
+        max_step_eV=opt.max_step_eV, max_level_eV=opt.max_level_eV,
+        artn_states=artn_states, tag=tag)
