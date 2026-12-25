@@ -28,6 +28,6 @@ body:
     attributes:
       label: Versions
       description: srxnkit, Python, numpy, ase, and the calculator (model and version)
-      placeholder: "srxnkit 0.0.1.dev0, Python 3.12, numpy 2.1, ase 3.24, EMT"
+      placeholder: "srxnkit 0.1.0, Python 3.12, numpy 2.1, ase 3.24, EMT"
     validations:
       required: true

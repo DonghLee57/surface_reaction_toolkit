@@ -8,6 +8,7 @@ from collections import Counter, deque
 from dataclasses import dataclass, field
 from functools import cached_property, partial
 
+from ..numerics import settings_from
 from ..reactions.gas_families import gas_valid, radical_valid
 from ..reactions.states import (
     DEFAULT_MAX_DEGREE,
@@ -18,6 +19,7 @@ from ..reactions.states import (
 )
 from ..validation.verdicts import Severity, Verdict
 from .keys import canonical_key, check_permutations, collision_verdict, resolved_key
+from .network_settings import EnumerationSettings
 
 __all__ = [
     "NetworkEdge",
@@ -293,7 +295,8 @@ def enumerate_network(root: NetworkState, templates, *, framework,
                       proximity=(), release: bool = True,
                       closed_shell_release: bool = True,
                       allow_metal_surface_bonds: bool = False,
-                      valid=None) -> ReactionNetwork:
+                      valid=None,
+                      options: EnumerationSettings | None = None) -> ReactionNetwork:
     """Apply ``templates`` breadth first from ``root`` to ``max_depth``.
 
     ``framework`` -- ids of the atoms that hold the surface in place (the
@@ -302,25 +305,20 @@ def enumerate_network(root: NetworkState, templates, *, framework,
     the slab's operations as atom permutations over the root's ids (ids
     beyond their length are left in place); each is checked to be a symmetry
     of the root.  ``reactive`` -- root ids allowed to take part in a move
-    (``None``: all); atoms from the gas always may.  ``beam`` -- keep at most
-    that many new states per depth, the lowest ``score(state)`` first (in
-    discovery order when ``score`` is ``None``); this is where a cheap
-    energy enters during the search.  ``max_states`` stops the search with a
-    WARN.  ``max_degree`` -- bond limits by element (:data:`DEFAULT_MAX_DEGREE`).
-    ``verify_keys`` checks every state that lands on a known key against that
-    key's representative with an exact labeled isomorphism test (networkx,
-    under every permutation): a Weisfeiler-Lehman collision would merge two
-    different states, and is reported as ``network.key_collision`` and kept
-    apart.  ``proximity`` -- pairs of root ids that count as one step for
-    every family's ``reach`` without being bonds (neighboring groups that are
-    close in space but far through the slab).  ``release=False`` keeps
-    every piece (the gas phase); with ``release=True`` and
-    ``closed_shell_release=True`` (the default), moves that would detach a
-    non-closed-shell fragment to the gas are dropped before release;
-    ``valid(state)`` drops a generated state that fails it.
+    (``None``: all); atoms from the gas always may.
+    ``proximity`` -- pairs of root ids that count as one step for every
+    family's ``reach`` without being bonds (neighboring groups that are close
+    in space but far through the slab).
+
+    The other keywords are those of
+    :class:`~.network_settings.EnumerationSettings`, which says what each does; given as
+    ``options``, they are not given here.
     """
-    if max_depth < 0:
-        raise ValueError(f"max_depth must not be negative, not {max_depth}")
+    opt = settings_from(EnumerationSettings, options, dict(
+        max_depth=max_depth, beam=beam, score=score, max_states=max_states,
+        max_degree=max_degree, verify_keys=verify_keys, release=release,
+        closed_shell_release=closed_shell_release,
+        allow_metal_surface_bonds=allow_metal_surface_bonds, valid=valid))
     framework = frozenset(int(i) for i in framework)
     near = _mutual_pairs(proximity, root)
     perms = [list(map(int, p)) for p in (permutations or [])]
@@ -329,10 +327,11 @@ def enumerate_network(root: NetworkState, templates, *, framework,
     ctx = MoveContext(framework=framework,
                       root_ids=frozenset(i for i, _ in root.atoms),
                       reactive=None if reactive is None else frozenset(reactive),
-                      max_degree=DEFAULT_MAX_DEGREE if max_degree is None else max_degree,
-                      proximity=near, release=release,
-                      closed_shell_release=closed_shell_release,
-                      allow_metal_surface_bonds=allow_metal_surface_bonds)
+                      max_degree=(DEFAULT_MAX_DEGREE if opt.max_degree is None
+                                  else opt.max_degree),
+                      proximity=near, release=opt.release,
+                      closed_shell_release=opt.closed_shell_release,
+                      allow_metal_surface_bonds=opt.allow_metal_surface_bonds)
 
     known: dict = {}
 
@@ -343,18 +342,18 @@ def enumerate_network(root: NetworkState, templates, *, framework,
 
     def verify(child, key, found):
         return (resolved_key(child, key, states, found, framework, perms)
-                if verify_keys else (key, 0))
+                if opt.verify_keys else (key, 0))
 
     k0 = key_of(root)
     states, depth, edges, parents = {k0: root}, {k0: 0}, [], {}
     verdicts, truncated, collisions = [], False, 0
     frontier = [k0]
-    for d in range(max_depth):
-        step = _one_step(frontier, states, templates, ctx, key_of=key_of, valid=valid,
-                         verify=verify)
+    for d in range(opt.max_depth):
+        step = _one_step(frontier, states, templates, ctx, key_of=key_of,
+                         valid=opt.valid, verify=verify)
         collisions += step.collisions
-        frontier, limits = _kept_states(step.found, len(states), d + 1, beam=beam,
-                                        score=score, max_states=max_states)
+        frontier, limits = _kept_states(step.found, len(states), d + 1, beam=opt.beam,
+                                        score=opt.score, max_states=opt.max_states)
         verdicts += limits
         truncated |= bool(limits)
         for k in frontier:
@@ -365,7 +364,7 @@ def enumerate_network(root: NetworkState, templates, *, framework,
                                          depth[src]))
         if not frontier:
             break
-    if verify_keys:
+    if opt.verify_keys:
         verdicts.append(collision_verdict(collisions, len(states)))
     verdicts.insert(0, atom_balance(states, root))
     return ReactionNetwork(k0, states, depth, edges, framework, verdicts, truncated,

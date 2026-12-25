@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.0
 
 ### Added
 
@@ -196,6 +196,11 @@
 - `atoms.MinimumPathSettings` and `ConnectedPathSettings`: the settings of
   `minimum_energy_path` and `connected_path` as one frozen record, given as
   `options`.  The keywords stay, with the same names and defaults.
+- The same for `find_saddle` (`atoms.SaddleSearchSettings`) and for the functions
+  that make and compute networks (`networks.network_settings`):
+  `EnumerationSettings`, `HalfReactionSettings`, `CoreactantSettings`,
+  `CoadsorptionSettings`, `SurfaceBandSettings`, `GasBandSettings`,
+  `SurfaceExplorationSettings`, `GasExplorationSettings`.
 
 ### Changed
 
@@ -221,6 +226,10 @@
 - State keys, step enumeration, the numbering of ligands and records are
   worked out several times faster, with the same results.
 - `validation.provenance.git_describe` asks git at most once a minute.
+- `surfaces.relax_candidates` counts two relaxed starts as one minimum only if they
+  also lie on each other, every atom within `same_displacement_A` (0.5 A) of its
+  partner; `None` gives the old rule, end state and energy alone.
+- networkx 2.8 is enough.
 - `geometry` comes right after `reactions` in `srxnkit.LAYERS`.
 - Large modules are divided by what they do, and every name can still be imported
   from where it was: `paths.ligand_motion` (`ligand_numbering`, `ligand_ways`,

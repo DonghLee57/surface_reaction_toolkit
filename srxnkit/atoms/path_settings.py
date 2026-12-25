@@ -1,4 +1,5 @@
-"""The settings of a path search, as records: :class:`MinimumPathSettings` of
+"""The settings of a search, as records: :class:`SaddleSearchSettings` of
+:func:`~.saddle_search.find_saddle`, :class:`MinimumPathSettings` of
 :func:`~.search.minimum_energy_path`, :class:`ConnectedPathSettings` of
 :func:`~.connect.connected_path`.
 
@@ -11,9 +12,10 @@ go -- is no setting and stays a keyword.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass, fields
+from dataclasses import dataclass
 from typing import Any
 
+from ..numerics import settings_from
 from ..paths.neb import NEBSettings
 from ..paths.strings import StringSettings
 from ..saddles import ARTnSettings
@@ -24,11 +26,14 @@ __all__ = [
     "INTERPOLATIONS",
     "MAX_BANDS",
     "REFINE_STARTS",
+    "SADDLE_METHODS",
     "ConnectedPathSettings",
     "MinimumPathSettings",
+    "SaddleSearchSettings",
     "settings_from",
 ]
 
+SADDLE_METHODS = ("dimer", "artn", "eigenvector")
 #: how a band's first images are made (see :class:`MinimumPathSettings`)
 INTERPOLATIONS = ("idpp", "linear", "fsm", "gsm", "fragments")
 #: where the refinement of a band maximum starts: the image, or the maximum
@@ -196,17 +201,37 @@ class ConnectedPathSettings:
             raise ValueError(f"identity must be one of {IDENTITIES}")
 
 
-def settings_from(kind, options, given: dict):
-    """The record of ``kind`` to use: ``options`` if there is one, or one of
-    the keywords ``given``.  A keyword that is not at its default beside
-    ``options`` is refused: which of the two was meant is not known."""
-    if options is None:
-        return kind(**given)
-    if not isinstance(options, kind):
-        raise TypeError(f"options must be a {kind.__name__}, not {type(options).__name__}")
-    default = {f.name: f.default for f in fields(kind)}
-    both = [n for n, v in given.items() if v is not default[n]
-            and (type(v) is not type(default[n]) or v != default[n])]
-    if both:
-        raise ValueError(f"{', '.join(both)}: give it in options or as a keyword, not both")
-    return options
+@dataclass(frozen=True)
+class SaddleSearchSettings:
+    """Settings of :func:`~.saddle_search.find_saddle`.
+
+    ``method``: ``"dimer"`` (any start), ``"artn"`` (the start should be a
+    minimum), or ``"eigenvector"`` (P-RFO with a finite-difference Hessian);
+    ``settings`` are that method's own.  ``seed`` is that of a random start.
+
+    ``verify`` counts the saddle's imaginary modes (displacements of
+    ``delta_A``, modes under ``floor_meV`` not counted).  ``true_saddle``: a
+    saddle with more than one is pushed off the extra ones
+    (:func:`~.saddle_search.first_order_saddle`) -- a methyl torsion at the top
+    of its rotation, beside the reaction.  ``descend`` goes down both sides;
+    each descent ends on a true minimum: a stationary point with a negative
+    curvature is left along it.  ``identity`` (``"positions"`` or
+    ``"bond_graph"``) is how the minima reached are compared with the ends given
+    (:func:`~.verify.same_minimum`).
+    """
+
+    method: str = "dimer"
+    settings: Any = None
+    verify: bool = True
+    descend: bool = True
+    identity: str = "positions"
+    true_saddle: bool = True
+    delta_A: float = 0.01
+    floor_meV: float = IMAGINARY_FLOOR_MEV
+    seed: int = 0
+
+    def __post_init__(self) -> None:
+        if self.method not in SADDLE_METHODS:
+            raise ValueError(f"method must be one of {list(SADDLE_METHODS)}")
+        if self.identity not in IDENTITIES:
+            raise ValueError(f"identity must be one of {IDENTITIES}")

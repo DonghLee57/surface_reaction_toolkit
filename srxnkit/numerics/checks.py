@@ -8,9 +8,11 @@ cell or settings to ask here first, and say what is wrong by name.
 
 from __future__ import annotations
 
+from dataclasses import fields
+
 import numpy as np
 
-__all__ = ["check_cell", "check_positions", "check_settings"]
+__all__ = ["check_cell", "check_positions", "check_settings", "settings_from"]
 
 
 def check_positions(positions, n_atoms: int | None = None, *, empty: bool = False,
@@ -55,3 +57,19 @@ def check_settings(positive: dict | None = None, not_negative: dict | None = Non
     for name, value in (not_negative or {}).items():
         if not value >= 0:
             raise ValueError(f"{name} must not be negative, not {value!r}")
+
+
+def settings_from(kind, options, given: dict):
+    """The record of ``kind`` to use: ``options`` if there is one, or one of
+    the keywords ``given``.  A keyword that is not at its default beside
+    ``options`` is refused: which of the two was meant is not known."""
+    if options is None:
+        return kind(**given)
+    if not isinstance(options, kind):
+        raise TypeError(f"options must be a {kind.__name__}, not {type(options).__name__}")
+    default = {f.name: f.default for f in fields(kind)}
+    both = [n for n, v in given.items() if v is not default[n]
+            and (type(v) is not type(default[n]) or v != default[n])]
+    if both:
+        raise ValueError(f"{', '.join(both)}: give it in options or as a keyword, not both")
+    return options

@@ -14,6 +14,9 @@
                  :func:`artn_exploration`, and their ``gas`` counterparts
                  (:mod:`.compute_surface`, :mod:`.compute_gas`; what they share is in
                  :mod:`.compute_shared`)
+
+                 The settings of these functions, as keywords or as one record
+                 given as ``options``: :mod:`.network_settings`
     3. draw      :mod:`.drawings`: structural formulas of states and of routes
                  (RDKit, imported when a drawing is made; the ``draw`` extra)
 
@@ -76,6 +79,7 @@ from . import (
     enumeration,
     from_structures,
     keys,
+    network_settings,
 )
 from .compute_gas import (
     band_complexes,
@@ -106,11 +110,29 @@ from .from_structures import (
     half_reaction_network,
 )
 from .keys import canonical_key
+from .network_settings import (
+    CoadsorptionSettings,
+    CoreactantSettings,
+    EnumerationSettings,
+    GasBandSettings,
+    GasExplorationSettings,
+    HalfReactionSettings,
+    SurfaceBandSettings,
+    SurfaceExplorationSettings,
+)
 
 __all__ = [
+    "CoadsorptionSettings",
+    "CoreactantSettings",
+    "EnumerationSettings",
+    "GasBandSettings",
+    "GasExplorationSettings",
+    "HalfReactionSettings",
     "NetworkEdge",
     "ReactionNetwork",
     "RealizedState",
+    "SurfaceBandSettings",
+    "SurfaceExplorationSettings",
     "artn_exploration",
     "atom_balance",
     "band_complexes",
@@ -133,6 +155,7 @@ __all__ = [
     "half_reaction_network",
     "keys",
     "network_bands",
+    "network_settings",
     "prune",
     "realize_gas_network",
     "realize_network",

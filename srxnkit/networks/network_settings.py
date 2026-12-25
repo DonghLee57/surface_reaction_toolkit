@@ -1,0 +1,260 @@
+"""The settings of the network functions, as records.
+
+Each function takes its settings as keywords or as one record, ``options``,
+with the same names and the same defaults:
+
+    :class:`EnumerationSettings`         :func:`~.enumeration.enumerate_network`
+    :class:`HalfReactionSettings`        :func:`~.from_structures.half_reaction_network`
+    :class:`CoreactantSettings`          :func:`~.from_structures.coreactant_network`
+    :class:`CoadsorptionSettings`        :func:`~.from_structures.coadsorbed_network`
+    :class:`SurfaceBandSettings`         :func:`~.compute_surface.network_bands`
+    :class:`GasBandSettings`             :func:`~.compute_gas.gas_network_bands`
+    :class:`SurfaceExplorationSettings`  :func:`~.compute_surface.explore_network`
+    :class:`GasExplorationSettings`      :func:`~.compute_gas.explore_gas_network`
+
+What belongs to the structures or the network at hand -- the calculator, atom
+indices, permutations, state keys, edges -- is no setting and stays a keyword.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+
+from ..geometry.exchange import LIFT_A
+from ..graphs.bonds import BOND_SCALE
+from ..saddles import FollowingSettings
+
+__all__ = [
+    "DEFAULT_ACTIVATED_FAMILIES",
+    "CoadsorptionSettings",
+    "CoreactantSettings",
+    "EnumerationSettings",
+    "GasBandSettings",
+    "GasExplorationSettings",
+    "HalfReactionSettings",
+    "NetworkBandSettings",
+    "NetworkExplorationSettings",
+    "SlabNetworkSettings",
+    "SurfaceBandSettings",
+    "SurfaceExplorationSettings",
+]
+
+#: the reaction families whose steps :func:`~.compute_surface.network_bands` computes by
+#: default: those with an activation barrier (adsorption into a precursor
+#: state, a hydrogen bond and a dative bond have none to compute)
+DEFAULT_ACTIVATED_FAMILIES = (
+    "dissociative_adsorption",
+    "ligand_exchange",
+    "hydrogen_transfer",
+    "ligand_protonation",
+    "contact_exchange",
+    "bond_metathesis",
+    "addition_12",
+    "elimination_12",
+    "reductive_elimination",
+    "oxidative_addition",
+    "alpha_transfer",
+    "hapticity_change",
+    "bond_change",
+)
+
+
+@dataclass(frozen=True)
+class EnumerationSettings:
+    """Settings of :func:`~.enumeration.enumerate_network`.
+
+    ``max_depth`` steps from the root are followed.  ``beam`` keeps at most
+    that many new states per depth, the lowest ``score(state)`` first (in
+    discovery order when ``score`` is ``None``); this is where a cheap energy
+    enters during the search.  ``max_states`` stops the search with a WARN.
+    ``max_degree`` -- bond limits by element
+    (:data:`~srxnkit.reactions.states.DEFAULT_MAX_DEGREE`).
+
+    ``verify_keys`` checks every state that lands on a known key against that
+    key's representative with an exact labeled isomorphism test (networkx,
+    under every permutation): a Weisfeiler-Lehman collision would merge two
+    different states, and is reported as ``network.key_collision`` and kept
+    apart.
+
+    ``release=False`` keeps every piece (the gas phase); with ``release=True``
+    and ``closed_shell_release=True`` (the default), moves that would detach a
+    non-closed-shell fragment to the gas are dropped before release.
+    ``allow_metal_surface_bonds`` -- a bare metal substrate: an adsorbate metal
+    touching a slab metal is bonded to it.  ``valid(state)`` drops a generated
+    state that fails it.
+    """
+
+    max_depth: int = 2
+    beam: int | None = None
+    score: Callable | None = None
+    max_states: int = 5000
+    max_degree: dict | None = None
+    verify_keys: bool = False
+    release: bool = True
+    closed_shell_release: bool = True
+    allow_metal_surface_bonds: bool = False
+    valid: Callable | None = None
+
+    def __post_init__(self) -> None:
+        if self.max_depth < 0:
+            raise ValueError(f"max_depth must not be negative, not {self.max_depth}")
+
+
+@dataclass(frozen=True)
+class SlabNetworkSettings:
+    """What the networks generated from a slab and molecules share.
+
+    ``side`` of the slab reacts, ``"top"`` or ``"bottom"``.  ``families``
+    replaces the default ones of the function
+    (:data:`~.from_structures.BOND_CHANGE`: no templates, and with
+    ``bimolecular`` also between atoms that no path joins).  ``max_depth`` steps
+    are followed, partners looked for within ``reach`` bonds, and at most
+    ``max_doses`` molecules taken from the gas.  ``reach_A`` -- groups within that
+    distance, angstrom, are one step apart for ``reach``
+    (:func:`~.from_structures.proximity_pairs`); ``None`` counts bonds only.
+    ``symmetry=False`` skips the layer operations (every placement its own
+    state).  ``scale`` is the bond rule's; ``beam``, ``score`` and
+    ``max_states`` as in :class:`EnumerationSettings`.
+    """
+
+    side: str = "top"
+    families: Any = None
+    max_depth: int = 2
+    reach: int = 3
+    max_doses: int | dict = 1
+    symmetry: bool = True
+    beam: int | None = None
+    score: Callable | None = None
+    max_states: int = 5000
+    scale: float = BOND_SCALE
+    reach_A: float | None = None
+    bimolecular: bool = False
+
+    def __post_init__(self) -> None:
+        if self.max_depth < 0:
+            raise ValueError(f"max_depth must not be negative, not {self.max_depth}")
+
+
+@dataclass(frozen=True)
+class HalfReactionSettings(SlabNetworkSettings):
+    """Settings of :func:`~.from_structures.half_reaction_network`: the
+    ``group`` that reacts, ``"parent-terminal"``, and those
+    of :class:`SlabNetworkSettings`."""
+
+    group: str = "O-H"
+
+
+@dataclass(frozen=True)
+class CoreactantSettings(SlabNetworkSettings):
+    """Settings of :func:`~.from_structures.coreactant_network`: the element
+    of the ``center`` atoms that carry the ligands, and those of
+    :class:`SlabNetworkSettings`."""
+
+    reach: int = 2
+    center: str = "Al"
+
+
+@dataclass(frozen=True)
+class CoadsorptionSettings(SlabNetworkSettings):
+    """Settings of :func:`~.from_structures.coadsorbed_network`: the ``group``
+    the molecules adsorb on, ``"parent-terminal"``; whether they decompose
+    (``include_decomposition``) and react with each other
+    (``include_coadsorbate_reactions``); ``allow_radicals`` lets pieces go to
+    the gas that are not closed shell; ``verify_keys`` and
+    ``allow_metal_surface_bonds`` as in :class:`EnumerationSettings`; and those
+    of :class:`SlabNetworkSettings`."""
+
+    max_depth: int = 3
+    reach: int = 4
+    reach_A: float | None = 4.0
+    group: str = "O-H"
+    include_decomposition: bool = True
+    include_coadsorbate_reactions: bool = True
+    allow_radicals: bool = False
+    allow_metal_surface_bonds: bool = False
+    verify_keys: bool = False
+
+
+@dataclass(frozen=True)
+class NetworkBandSettings:
+    """What the bands of a network share.
+
+    ``neb_settings`` are the band's, ``refine`` tightens its top
+    (``"dimer"``, ``"eigenvector"`` or ``None``), and ``settings`` are those of
+    the relaxations.  ``connect_intermediates`` joins an edge whose band is not one
+    elementary step through its intermediates
+    (:func:`~srxnkit.atoms.barrier_between`); its barrier is then the chain's
+    highest saddle and its record has the ``steps``.  ``rate`` is how a step's
+    rate is computed from its relaxed endpoints and saddle: a function
+    ``rate(initial, saddle, final, calculator, tag=...)`` returning an artifact
+    with a ``model`` and verdicts (a harmonic transition-state rate, its
+    temperatures set by ``functools.partial``); ``None`` computes none.
+    """
+
+    neb_settings: Any = None
+    refine: str | None = "dimer"
+    connect_intermediates: bool = False
+    settings: FollowingSettings = FollowingSettings()
+    rate: Callable | None = None
+
+    def __post_init__(self) -> None:
+        if self.refine not in (None, "dimer", "eigenvector"):
+            raise ValueError("refine must be None, dimer or eigenvector")
+
+
+@dataclass(frozen=True)
+class SurfaceBandSettings(NetworkBandSettings):
+    """Settings of :func:`~.compute_surface.network_bands`: bands are run for
+    steps of the activated ``families``; a by-product is lifted ``lift_A`` off
+    the surface at the band's end, up to ``lift_tries`` times further when it
+    re-adsorbs; and those of :class:`NetworkBandSettings`."""
+
+    families: Any = DEFAULT_ACTIVATED_FAMILIES
+    lift_A: float = LIFT_A
+    lift_tries: int = 3
+
+
+@dataclass(frozen=True)
+class GasBandSettings(NetworkBandSettings):
+    """Settings of :func:`~.compute_gas.gas_network_bands`: bands are run for
+    steps of ``families`` (``None``: all); the molecules of a product complex are
+    pushed ``separation_A`` apart, further on each of ``separation_tries`` when
+    they react again on relaxation; and those of :class:`NetworkBandSettings`."""
+
+    families: Any = None
+    separation_A: float = 1.5
+    separation_tries: int = 3
+
+
+@dataclass(frozen=True)
+class NetworkExplorationSettings(NetworkBandSettings):
+    """What exploring a network on a slab and in the gas share, beside
+    :class:`NetworkBandSettings`.
+
+    A step uphill by more than ``max_step_eV``, or a state more than
+    ``max_level_eV`` above the root, gets no band (:func:`~.enumeration.prune`);
+    ``bands=False`` runs none at all.  ``artn_searches`` are run from each state
+    looked around.
+    """
+
+    max_step_eV: float = 0.5
+    max_level_eV: float | None = None
+    bands: bool = True
+    artn_searches: int = 4
+
+
+@dataclass(frozen=True)
+class SurfaceExplorationSettings(NetworkExplorationSettings):
+    """Settings of :func:`~.compute_surface.explore_network`: those of
+    :class:`NetworkExplorationSettings`."""
+
+
+@dataclass(frozen=True)
+class GasExplorationSettings(NetworkExplorationSettings):
+    """Settings of :func:`~.compute_gas.explore_gas_network`; ``artn_approach_A``
+    as ``approach_A`` in :func:`~.compute_gas.gas_artn_exploration`, and
+    those of :class:`NetworkExplorationSettings`."""
+
+    artn_approach_A: float | None = None

@@ -683,3 +683,16 @@ potential was run.
 | No. | Where | What went wrong | Cause | What was done | Held by | State |
 |---|---|---|---|---|---|---|
 | F95 | chains of minima | with `permutation_invariant`, two corners of a tetrahedron exchanged were now and then two minima: 12 of 300 times with noise of 1e-15 A, and on some processors of the CI | found: like atoms were matched after the best rotation of the numbering as given, and for a reflection there is no single best one | when the interatomic distances agree and the atoms do not lie on each other, `match_structures` finds the rotation from three atoms. Trying the orientation as given was not enough: the ends reach the comparison already rotated | `test_an_exchange_that_is_a_reflection_is_seen_whatever_the_round_off` | fixed |
+
+## C20: two states of an adsorbate with the same sites and nearly the same energy
+
+Nine or ten starts each of split H2 on Cu(111), Cu(110) and Pd(100), split O2 on
+Pt(111), N2 on Ni(111) and CO on Pt(111), relaxed with EMT, a toy here.
+
+| No. | Where | What went wrong | Cause | What was done | Held by | State |
+|---|---|---|---|---|---|---|
+| F98 | `relax_candidates` | CO flat over an fcc and an hcp hollow of Pt(111), and CO turned end for end, were one minimum: 0.55 meV apart | found: the end state lists the sites, not which atom is on which, and the energies were within 10 meV | the two structures are laid on each other (`match_structures`), and no atom may be farther than 0.5 A from its partner | `test_states_that_share_sites_and_energy_are_one_only_if_they_lie_on_each_other` | fixed |
+
+- **The limit is 0.5 A, not 0.3 A.**  Two copies of one H pair on Cu(111) were 0.31 A
+  apart at fmax 0.02 eV/A, and 0.02 A at 0.002 eV/A: a flat potential, not another
+  state.  The two CO are 1.5 A apart.  The other five cases are merged as before.

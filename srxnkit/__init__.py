@@ -18,7 +18,7 @@ The subpackages are layers: each imports only those before it in
 :data:`LAYERS` (``tests/test_layers.py``).
 """
 
-__version__ = "0.0.1.dev0"
+__version__ = "0.1.0"
 
 #: the subpackages, lowest first: each may import only those before it
 LAYERS = ("numerics", "validation", "symmetry", "graphs", "reactions", "geometry",

@@ -18,8 +18,12 @@ states a transition-state search starts and ends at.
    graph -- whole (H2) or in pieces (H + H), cut at :data:`PIECE_BOND_SCALE`
    -- and how far apart the pieces are, and names the end state by them;
 5. marks a state reached before, by the same pieces on the same sites, the
-   pieces as far apart within :data:`SAME_SEPARATION_A`, and an energy
-   within :data:`SAME_ENERGY_EV`, as the same minimum.
+   pieces as far apart within :data:`SAME_SEPARATION_A`, an energy
+   within :data:`SAME_ENERGY_EV`, and every atom on one of the other within
+   :data:`SAME_DISPLACEMENT_A` once the two are laid on each other
+   (:func:`~srxnkit.atoms.match_structures`), as the same minimum.  Without the
+   last, a molecule turned about its own axis, or two sites given one name, whose
+   energies happen to be near would be one.
 
 Each relaxed structure is written under ``directory`` as it is done and
 read back on the next call, so a long run is resumed rather than repeated.
@@ -35,8 +39,8 @@ import numpy as np
 
 from .placement import nearest_site
 
-__all__ = ["PIECE_BOND_SCALE", "SAME_ENERGY_EV", "SAME_SEPARATION_A", "RelaxedCandidate",
-           "relax_candidates", "write_relaxed"]
+__all__ = ["PIECE_BOND_SCALE", "SAME_DISPLACEMENT_A", "SAME_ENERGY_EV",
+           "SAME_SEPARATION_A", "RelaxedCandidate", "relax_candidates", "write_relaxed"]
 
 #: two relaxed candidates with the same end state and energies this close are
 #: one minimum, eV.  Symmetry-equivalent copies of one state, reached from
@@ -47,6 +51,11 @@ __all__ = ["PIECE_BOND_SCALE", "SAME_ENERGY_EV", "SAME_SEPARATION_A", "RelaxedCa
 SAME_ENERGY_EV = 0.010
 #: ... and their pieces as far apart within this, A
 SAME_SEPARATION_A = 0.1
+#: ... and no atom farther from its partner than this, A, when one structure is
+#: laid on the other.  Copies of one state came out up to 0.31 A apart (H pairs on
+#: Cu(111), EMT, fmax 0.02 eV/A); CO flat over two hollows of Pt(111) and the same
+#: turned end for end, 0.6 meV apart, are 1.5 A apart
+SAME_DISPLACEMENT_A = 0.5
 #: the bond cut that tells a whole adsorbate from its pieces, in units of the
 #: covalent radii's sum: looser than the rule new bonds are built by
 #: (:data:`~srxnkit.graphs.bonds.BOND_SCALE`, 1.2), because an adsorbed
@@ -154,18 +163,21 @@ def _read_back(structure, n_adsorbate, sites, site_names,
 def relax_candidates(result, calculator, directory, *, scale: float = 1.0,
                      settings=None, site_names=None, floor_meV: float = 1.0,
                      indices=None, bond_scale: float = PIECE_BOND_SCALE,
-                     same_energy_eV: float = SAME_ENERGY_EV) -> list:
+                     same_energy_eV: float = SAME_ENERGY_EV,
+                     same_displacement_A: float | None = SAME_DISPLACEMENT_A) -> list:
     """Relax and read back the candidates of ``result``; see the module
     docstring.  ``directory`` keeps one ``NN_<name>.extxyz`` per relaxed
     candidate, reused when present; ``indices`` relaxes only those
     candidates; ``bond_scale`` is the cut of the read-back's pieces,
-    ``same_energy_eV`` the energy two equal end states may differ by.
+    ``same_energy_eV`` the energy two equal end states may differ by, and
+    ``same_displacement_A`` how far an atom may be from its partner in the
+    other (``None``: end state and energy alone decide).
     ``settings`` are the
     :class:`~srxnkit.saddles.FollowingSettings` of the relaxation.
     Returns the :class:`RelaxedCandidate` records in candidate order."""
     from ase.io import read, write
 
-    from ..atoms import relax_to_minimum
+    from ..atoms import match_structures, relax_to_minimum
     from ..saddles import FollowingSettings
 
     settings = settings or FollowingSettings(fmax=0.02, curvature_method="lanczos")
@@ -221,7 +233,10 @@ def relax_candidates(result, calculator, directory, *, scale: float = 1.0,
             if q.index >= r.index:
                 break
             if (q.same_as is None and q.same_state(r)
-                    and abs(q.energy_eV - r.energy_eV) < same_energy_eV):
+                    and abs(q.energy_eV - r.energy_eV) < same_energy_eV
+                    and (same_displacement_A is None
+                         or match_structures(q.structure, r.structure).max_disp_A
+                         <= same_displacement_A)):
                 r.same_as = q.index
                 break
     return records
