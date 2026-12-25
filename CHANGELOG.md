@@ -224,6 +224,8 @@
   an atom on a metal takes no more pi bonds than its valence allows.
 - The dangling bond of an atom in the plane of its three neighbors points out of
   the surface on every machine; round-off used to decide.
+- `embed_graph` with restarts keeps the result with the right bonds when another has
+  as many faults; round-off used to decide.
 - A molecule released between two atoms that then bond, as the H2 of
   `H3Si-SiH3 -> H2Si=SiH2 + H2`, no longer stays between them in the structure
   built for the products.

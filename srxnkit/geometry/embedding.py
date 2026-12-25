@@ -368,9 +368,11 @@ def embed_graph(positions, symbols, bonds: Iterable, mobile: Iterable, *,
 
 
 def _rank(e: Embedding) -> tuple:
-    """Smaller is better: wrong bonds and inverted centers, then crowding."""
-    return (len(e.missing) + len(e.extra) + len(e.inverted), -min(e.closest, 1.0),
-            e.stretch)
+    """Smaller is better: wrong bonds and inverted centers, of equally many the
+    fewer wrong bonds (an inverted center has the graph asked for), then
+    crowding."""
+    wrong = len(e.missing) + len(e.extra)
+    return (wrong + len(e.inverted), wrong, -min(e.closest, 1.0), e.stretch)
 
 
 def _turned(x, pieces, nb, is_mobile, image, rng):
