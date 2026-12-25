@@ -696,3 +696,18 @@ Pt(111), N2 on Ni(111) and CO on Pt(111), relaxed with EMT, a toy here.
 - **The limit is 0.5 A, not 0.3 A.**  Two copies of one H pair on Cu(111) were 0.31 A
   apart at fmax 0.02 eV/A, and 0.02 A at 0.002 eV/A: a flat potential, not another
   state.  The two CO are 1.5 A apart.  The other five cases are merged as before.
+
+## C21: work shared out over processes
+
+A half-reaction network of 33 states relaxed with EMT, a toy here, and the 92
+structures of one of TiCl4, in 1, 2, 4 and 8 processes.  Neither fault was in a release.
+
+| No. | Where | What went wrong | Cause | What was done | Held by | State |
+|---|---|---|---|---|---|---|
+| F99 | `realize_network`, bands, `explore_network` with `n_workers` | stopped with a `TypeError` for ASE's EMT, also for a new one | found: the clean surface and the gas are relaxed first, by the process that was started, and an EMT that has calculated does not pickle; nor does a structure it is attached to | that process calculates with a copy; structures travel without their calculator. A calculator that was used before the call is still refused, with the reason | `test_a_network_computed`, `test_a_structure_travels_without_its_calculator` | fixed |
+| F100 | `n_workers` | eight processes were slower than one: 8.6 s, and 3.3 s of it work | found: what is shared, 0.24 MB, was written to each process as it was started, which on Windows waits until that process reads it, a second later; they started one after another | it goes by a file; 2.5 s | `test_what_is_shared_does_not_travel_with_each_process` | fixed |
+
+- **One process is slower than it need be** when NumPy's linear algebra has all cores:
+  6.4 s for the 92 structures, 2.8 s with `OPENBLAS_NUM_THREADS=1`.  Processes that
+  are started always have one thread.  Not set by the library: a calculator may want
+  them.

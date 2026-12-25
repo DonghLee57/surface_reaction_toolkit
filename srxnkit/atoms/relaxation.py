@@ -3,20 +3,31 @@
 from __future__ import annotations
 
 from dataclasses import asdict
+from typing import TYPE_CHECKING
 
 from ..saddles import FollowingSettings, relax_with_mode_following
 from ..validation import transition_checks as transition_guards
 from ..validation.verdicts import GuardReport
+from .artifact_types import MinimumArtifact
 from .artifacts import artifact_record, search_setup, verified_order, write_artifact
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+    from pathlib import Path
+
+    from ase import Atoms
+    from ase.calculators.calculator import Calculator
 
 __all__ = ["relax_to_minimum"]
 
 
-def relax_to_minimum(atoms, calculator=None, *, active=None, rigid: str = "auto",
+def relax_to_minimum(atoms: Atoms, calculator: Calculator | None = None, *,
+                     active: Iterable[int] | None = None, rigid: str = "auto",
                      settings: FollowingSettings = FollowingSettings(),
                      verify: bool = True, delta_A: float = 0.01,
                      floor_meV: float = transition_guards.IMAGINARY_FLOOR_MEV,
-                     workdir=None, tag: str = "minimum", seed: int = 0) -> dict:
+                     workdir: str | Path | None = None, tag: str = "minimum",
+                     seed: int = 0) -> MinimumArtifact:
     """Relax ``atoms`` to a true minimum by eigenmode-following relaxation.
 
     Returns the artifact, with the relaxed structure under ``"atoms"`` (an

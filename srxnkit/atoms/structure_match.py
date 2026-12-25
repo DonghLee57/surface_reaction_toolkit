@@ -29,6 +29,7 @@ import itertools
 import math
 from collections import Counter
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 import numpy as np
 
@@ -42,6 +43,13 @@ from ..numerics import (
     reduced_lattice,
 )
 from ..validation.verdicts import GuardReport, Severity, Verdict
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+
+    from ase import Atoms
+
+    from ..symmetry.operations import SymmetryOperation
 
 __all__ = ["StructureMatch", "match_structures"]
 
@@ -285,9 +293,11 @@ def _difference(one: Counter, other: Counter) -> str:
                      if one[k] != other[k])
 
 
-def match_structures(first, second, *, operations=None, rmsd_tol_A: float = 0.1,
-                     max_tol_A: float = 0.3, cell_tolerance: float = 0.02,
-                     mirror: bool | None = None, turn_over: bool = False) -> StructureMatch:
+def match_structures(first: Atoms, second: Atoms, *,
+                     operations: Iterable[SymmetryOperation] | None = None,
+                     rmsd_tol_A: float = 0.1, max_tol_A: float = 0.3,
+                     cell_tolerance: float = 0.02, mirror: bool | None = None,
+                     turn_over: bool = False) -> StructureMatch:
     """Lay ``second`` on ``first`` (ASE ``Atoms``) as well as it goes, and say
     whether they are one structure, as :class:`StructureMatch`.
 

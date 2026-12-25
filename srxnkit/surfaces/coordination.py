@@ -23,14 +23,28 @@ smallest surface cell gives the numbers of the largest.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from ..graphs.bonds import radii_of
 from ..graphs.elements import is_metal
-from ..numerics import check_cell, check_positions, check_settings, reduced_lattice
+from ..numerics import (
+    check_cell,
+    check_positions,
+    check_settings,
+    neighbors_within,
+    reduced_lattice,
+)
 from .adsorption_sites import LEAST_LOST, NEAREST_SHELL
 from .sites import as_site
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+
+    from ase import Atoms
+
+    from .sites import Site
 
 __all__ = ["CoordinationNumbers", "coordination_numbers"]
 
@@ -55,7 +69,7 @@ class CoordinationNumbers:
     cell: np.ndarray             # reduced: the images in ``neighbors`` count these
     pbc: np.ndarray
 
-    def site_atoms(self, site, atoms=None) -> list:
+    def site_atoms(self, site: Site, atoms: Atoms | None = None) -> list:
         """``(atom, (i, j, k))`` of the atoms that make up ``site``: the exposed
         ones at the shortest distance from it, each in the periodic image that is
         there.  An atom is exposed when it has lost two neighbors or more, as in
@@ -75,7 +89,8 @@ class CoordinationNumbers:
         return [(int(counted[i]), tuple((base[i] + steps[k]).tolist()))
                 for i, k in zip(rows, images)]
 
-    def of_site(self, site, atoms=None, *, union_max: int | None = None) -> float:
+    def of_site(self, site: Site, atoms: Atoms | None = None, *,
+                union_max: int | None = None) -> float:
         """The generalized coordination number of a site
         (:mod:`srxnkit.surfaces.coordination` for how several atoms count).
 
@@ -114,8 +129,30 @@ def _images(cell, pbc, reach) -> np.ndarray:
     return np.array(np.meshgrid(*span, indexing="ij")).reshape(3, -1).T
 
 
-def coordination_numbers(atoms, *, cutoff_A: float | None = None, cn_max: int = 12,
-                         elements=None) -> CoordinationNumbers:
+def _nearest_shell(x, radius, cell, pbc) -> tuple:
+    """``(i, j, shift, whether they are nearest neighbors)`` of the pairs within
+    reach: nearer than :data:`~.adsorption_sites.NEAREST_SHELL` times the usual
+    shortest distance, in units of the radii of the two."""
+    widest = 2.0 * float(radius.max())
+    reach, everything = NEAREST_SHELL * widest, np.ptp(x, axis=0).sum() + np.abs(cell).sum()
+    while True:
+        i, j, shift = neighbors_within(x, reach, cell=cell, pbc=pbc)
+        ratio = np.linalg.norm(x[j] - x[i] + shift, axis=1) / (radius[i] + radius[j])
+        shortest = np.full(len(x), np.inf)
+        np.minimum.at(shortest, i, ratio)
+        np.minimum.at(shortest, j, ratio)
+        found = np.isfinite(shortest)
+        # further only while an atom has seen none, or the shell is wider than looked
+        limit = NEAREST_SHELL * np.median(shortest[found]) if found.any() else 0.0
+        needed = limit * widest if found.all() else 2.0 * reach
+        if needed <= reach or reach > everything:
+            return i, j, shift, ratio < limit
+        reach = needed
+
+
+def coordination_numbers(atoms: Atoms, *, cutoff_A: float | None = None,
+                         cn_max: int = 12,
+                         elements: Iterable[str] | None = None) -> CoordinationNumbers:
     """Plain and generalized coordination numbers of the atoms of a slab, a
     crystal or a cluster.
 
@@ -149,29 +186,23 @@ def coordination_numbers(atoms, *, cutoff_A: float | None = None, cn_max: int = 
     if not len(index):
         raise ValueError(f"no atom of {sorted(set(elements))} in the structure")
     radius = radii_of(symbols)[index]
-    scale = radius[:, None] + radius[None]
-    d = x[index][None] - x[index][:, None]
-    base = np.where(pbc, -np.round(d @ np.linalg.inv(cell)), 0.0).astype(int)
-    d = d + base @ cell
-    longest = 2.0 * NEAREST_SHELL * float(scale.max()) if cutoff_A is None else cutoff_A
-    steps = _images(cell, pbc, longest)
-    r = np.linalg.norm(d[:, :, None] + (steps @ cell)[None, None], axis=-1)
-    r[r < 1e-6] = np.inf
     if cutoff_A is None:
-        ratio = r / scale[..., None]
-        shortest = ratio.min(axis=(1, 2))
-        if not np.isfinite(shortest).any():
-            near = np.zeros(r.shape, bool)
-        else:
-            near = ratio < NEAREST_SHELL * np.median(shortest[np.isfinite(shortest)])
+        a, b, shift, near = _nearest_shell(x[index], radius, cell, pbc)
     else:
-        near = r < cutoff_A
-    cn = np.full(len(x), np.nan)
-    cn[index] = near.sum(axis=(1, 2))
+        a, b, shift = neighbors_within(x[index], cutoff_A, cell=cell, pbc=pbc)
+        near = np.linalg.norm(x[index][b] - x[index][a] + shift, axis=1) < cutoff_A
+    a, b, shift = a[near], b[near], shift[near]
+    # each pair once: here from either side
+    a, b, shift = np.r_[a, b], np.r_[b, a], np.r_[shift, -shift]
+    steps = np.where(pbc, np.round(shift @ np.linalg.inv(cell)), 0.0).astype(int)
+    order = np.lexsort((*steps.T[::-1], b, a))
+    a, b, steps = a[order], b[order], steps[order]
+    number = np.bincount(a, minlength=len(index))
+    cn, gcn = np.full(len(x), np.nan), np.full(len(x), np.nan)
+    cn[index] = number
+    gcn[index] = np.bincount(a, number[b], len(index)) / cn_max
     neighbors: list = [np.zeros((0, 4), int) for _ in range(len(x))]
-    gcn = np.full(len(x), np.nan)
-    for row, i in enumerate(index):
-        j, k = np.nonzero(near[row])
-        neighbors[i] = np.column_stack([index[j], base[row, j] + steps[k]])
-        gcn[i] = cn[index[j]].sum() / cn_max
+    for i, rows in zip(index, np.split(np.column_stack([index[b], steps]),
+                                       np.cumsum(number)[:-1])):
+        neighbors[i] = rows
     return CoordinationNumbers(cn, gcn, int(cn_max), neighbors, x, cell, pbc)

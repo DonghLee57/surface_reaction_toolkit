@@ -50,11 +50,26 @@ closed shell.  Needs ASE.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import numpy as np
 
 from ..geometry.exchange import molecule_center
-from ..graphs.bonds import BOND_SCALE, graph_data, layer_permutations, reached_atoms
+from ..graphs.bonds import (
+    BOND_SCALE,
+    connected_pieces,
+    graph_data,
+    layer_permutations,
+    reached_atoms,
+)
 from ..graphs.elements import STANDARD_VALENCE
+from ..graphs.roles import (
+    REACTIVE_ROLES,
+    AtomRole,
+    StructureRoles,
+    read_roles,
+    validate_roles,
+)
 from ..numerics import minimum_image, settings_from
 from ..reactions import (
     Addition12,
@@ -81,12 +96,17 @@ from ..reactions import (
     slipped_donors,
 )
 from ..surfaces.functional_groups import find_groups
-from .enumeration import enumerate_gas_network, enumerate_network
+from .enumeration import ReactionNetwork, enumerate_gas_network, enumerate_network
 from .network_settings import (
     CoadsorptionSettings,
     CoreactantSettings,
     HalfReactionSettings,
 )
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterable, Sequence
+
+    from ase import Atoms
 
 __all__ = [
     "BOND_CHANGE",
@@ -129,12 +149,12 @@ def _bond_changes(molecules=(), *, reach: int, max_doses=1, bimolecular=False,
             for m in molecules]
 
 
-def is_organic(molecule) -> bool:
+def is_organic(molecule: Atoms) -> bool:
     """No metal or metalloid: every element in :data:`ORGANIC_ELEMENTS`."""
     return set(molecule.get_chemical_symbols()) <= ORGANIC_ELEMENTS
 
 
-def proximity_pairs(atoms, ids, cutoff_A: float) -> list:
+def proximity_pairs(atoms: Atoms, ids: Iterable[int], cutoff_A: float) -> list:
     """Pairs of ``ids`` (indices of ``atoms``) within ``cutoff_A`` of each
     other at the shortest periodic image."""
     ids = sorted(int(i) for i in ids)
@@ -203,40 +223,68 @@ def organic_families(molecule: Molecule, *, parent: str, terminal: str = "H",
     ]
 
 
-def _group_surface(slab, group: str, side: str, scale: float):
+def _roles_and_symmetry(slab, roles, symmetry: bool) -> tuple:
+    """``(roles, permutations)``: those given or kept with the slab, and the
+    layer operations that keep them."""
+    roles = read_roles(slab) if roles is None else roles
+    perms = layer_permutations(slab) if symmetry else None
+    if roles is not None:
+        validate_roles(roles, len(slab))
+        perms = perms and [p for p in perms if roles.kept_by(p)]
+    return roles, perms
+
+
+def _group_surface(slab, group: str, side: str, scale: float, roles=None,
+                   reactive_roles=REACTIVE_ROLES):
     """The clean ``slab`` as a network root with ``group`` (``O-H``) groups
     on its ``side``: the root, the framework (everything but the groups'
     terminal atoms on both sides), and on ``side`` the groups' parent atoms,
     their terminal atoms and the framework atoms bonded to the parents (the
-    cations of an oxide)."""
+    cations of an oxide).
+
+    With ``roles`` the groups are those whose atoms may react, and what may react
+    and is no group -- a ligand on the surface, an inhibitor that was opened --
+    is not framework either."""
     groups = find_groups(slab, group, side=side, operations=())
+    closed = frozenset() if roles is None else roles.protected(reactive_roles)
+    groups = [g for g in groups if not closed & {g.parent, g.terminal}]
     if not groups:
         raise ValueError(f"no {group} groups on the {side} of the slab")
     all_terminals = {g.terminal for g in find_groups(slab, group, side="both", operations=())}
     graph = graph_data(slab, scale=scale)
-    root = NetworkState.from_graph(graph["symbols"], graph["bonds"])
-    framework = set(root.symbols) - all_terminals
+    root = NetworkState.from_graph(graph["symbols"], graph["bonds"], roles=roles)
+    framework = (set(root.symbols) - all_terminals) | closed
+    loose = set() if roles is None else set(root.symbols) - closed - roles.of(
+        AtomRole.REACTIVE_GROUP, AtomRole.SUBSTRATE)
+    framework -= loose
     parent_atoms = {g.parent for g in groups}
     cations = {j for a in parent_atoms for j in root.neighbors[a]
                if j in framework and j not in parent_atoms}
     terminals = {g.terminal for g in groups}
-    return root, framework, parent_atoms, terminals, cations
+    return root, framework, parent_atoms, terminals, cations, loose
 
 
-def half_reaction_network(slab, precursor, *, group: str = "O-H",
-                          side: str = "top", families=None, center=None,
-                          max_depth: int = 2, reach: int = 3, max_doses: int = 1,
-                          symmetry: bool = True, beam=None, score=None,
+def half_reaction_network(slab: Atoms | None, precursor: Atoms | None, *,
+                          group: str = "O-H", side: str = "top",
+                          families: Iterable | str | None = None,
+                          center: int | None = None, max_depth: int = 2, reach: int = 3,
+                          max_doses: int = 1, symmetry: bool = True,
+                          beam: int | None = None, score: Callable | None = None,
                           max_states: int = 5000, scale: float = BOND_SCALE,
                           reach_A: float | None = None, bimolecular: bool = False,
-                          options: HalfReactionSettings | None = None):
+                          reactive_roles: Iterable = REACTIVE_ROLES,
+                          roles: StructureRoles | None = None,
+                          options: HalfReactionSettings | None = None) -> ReactionNetwork:
     """The network of ``precursor`` (an ASE ``Atoms``) reacting with the
     ``group`` groups on the ``side`` of ``slab``, to ``max_depth`` steps.
 
     An organic ``precursor`` (:func:`is_organic`) gets
     :func:`organic_families`; anything else :func:`default_families`.
     ``center`` is the precursor's center index
-    (:func:`~srxnkit.geometry.exchange.molecule_center` otherwise).  The other
+    (:func:`~srxnkit.geometry.exchange.molecule_center` otherwise).  ``roles`` --
+    what the slab's atoms are there for (default: those kept with it,
+    :func:`~srxnkit.graphs.roles.read_roles`): inhibitors, spectators and the
+    substrate keep their bonds, a cation too unless it is a reactive group.  The other
     keywords are those of :class:`~.network_settings.HalfReactionSettings`,
     which says what each does; given as
     ``options``, they are not given here.  Returns the
@@ -246,13 +294,14 @@ def half_reaction_network(slab, precursor, *, group: str = "O-H",
     opt = settings_from(HalfReactionSettings, options, dict(
         group=group, side=side, families=families, max_depth=max_depth, reach=reach,
         max_doses=max_doses, symmetry=symmetry, beam=beam, score=score,
-        max_states=max_states, scale=scale, reach_A=reach_A, bimolecular=bimolecular))
+        max_states=max_states, scale=scale, reach_A=reach_A, bimolecular=bimolecular,
+        reactive_roles=reactive_roles))
     families = opt.families
     parent_el, terminal_el = (p.strip() for p in opt.group.split("-"))
-    perms = layer_permutations(slab) if opt.symmetry else None
-    root, framework, parent_atoms, terminals, cations = _group_surface(
-        slab, opt.group, opt.side, opt.scale)
-    reactive = parent_atoms | terminals | cations
+    roles, perms = _roles_and_symmetry(slab, roles, opt.symmetry)
+    root, framework, parent_atoms, terminals, cations, loose = _group_surface(
+        slab, opt.group, opt.side, opt.scale, roles, opt.reactive_roles)
+    reactive = parent_atoms | terminals | cations | loose
     k = int(molecule_center(precursor, center))
     molecule = Molecule.from_graph(graph_data(precursor, scale=opt.scale), k)
     if families == BOND_CHANGE:
@@ -270,10 +319,11 @@ def half_reaction_network(slab, precursor, *, group: str = "O-H",
     return enumerate_network(root, families, framework=framework,
                              permutations=perms, reactive=reactive,
                              max_depth=opt.max_depth, beam=opt.beam, score=opt.score,
-                             max_states=opt.max_states, proximity=near)
+                             max_states=opt.max_states, proximity=near,
+                             reactive_roles=opt.reactive_roles)
 
 
-def surface_ligands(slab, center: str, *, side: str = "top", max_atoms: int = 15,
+def surface_ligands(slab: Atoms, center: str, *, side: str = "top", max_atoms: int = 15,
                     scale: float = BOND_SCALE) -> dict:
     """``{center id: [ligand atom ids, ...]}``: the small pieces bonded to the
     ``center`` atoms on the ``side`` of the slab -- what is left on the
@@ -300,6 +350,21 @@ def surface_ligands(slab, center: str, *, side: str = "top", max_atoms: int = 15
         if pieces:
             out[m] = pieces
     return out
+
+
+def _ligands_by_role(slab, center: str, roles, reactive_roles, scale: float) -> dict:
+    """:func:`surface_ligands` of the atoms that ``roles`` call ligands (or
+    inhibitors, when they may react), whatever their size."""
+    g = graph_data(slab, scale=scale)
+    st = NetworkState.from_graph(g["symbols"], g["bonds"])
+    closed = roles.protected(reactive_roles)
+    held = roles.of(AtomRole.LIGAND, AtomRole.INHIBITOR, AtomRole.SPECTATOR) - closed
+    out: dict = {}
+    for piece in connected_pieces(held, g["bonds"]):
+        for m in {j for i in piece for j in st.neighbors[i]} - held - closed:
+            if st.symbols[m] == center:
+                out.setdefault(m, []).append(piece)
+    return dict(sorted(out.items()))
 
 
 def coreactant_families(molecule: Molecule, *, center: str, terminal: str = "H",
@@ -330,33 +395,42 @@ def coreactant_families(molecule: Molecule, *, center: str, terminal: str = "H",
     ]
 
 
-def coreactant_network(slab, coreactant, *, center: str = "Al", side: str = "top",
-                       families=None, max_depth: int = 2, reach: int = 2,
-                       max_doses: int = 1, symmetry: bool = True, beam=None,
-                       score=None, max_states: int = 5000,
-                       scale: float = BOND_SCALE, reach_A: float | None = None,
-                       bimolecular: bool = False,
-                       options: CoreactantSettings | None = None):
+def coreactant_network(slab: Atoms | None, coreactant: Atoms | None, *,
+                       center: str = "Al", side: str = "top",
+                       families: Iterable | str | None = None, max_depth: int = 2,
+                       reach: int = 2, max_doses: int = 1, symmetry: bool = True,
+                       beam: int | None = None, score: Callable | None = None,
+                       max_states: int = 5000, scale: float = BOND_SCALE,
+                       reach_A: float | None = None, bimolecular: bool = False,
+                       reactive_roles: Iterable = REACTIVE_ROLES,
+                       roles: StructureRoles | None = None,
+                       options: CoreactantSettings | None = None) -> ReactionNetwork:
     """The network of ``coreactant`` (ASE ``Atoms``, H2O) on a slab whose
     ``center`` atoms carry ligands (:func:`surface_ligands`): framework = the
     slab without the ligands, reactive = the ligand-bearing centers and their
-    ligands.  The keywords are those of
+    ligands.  ``roles`` -- what the slab's atoms are there for (default: those
+    kept with it): the ligands are then the atoms called so and any other that
+    may react, on whichever side and of whatever size, and their centers what
+    they are bonded to, the substrate excepted.  The keywords are those of
     :class:`~.network_settings.CoreactantSettings`, which says what each does; given as
     ``options``, they are not given here."""
     opt = settings_from(CoreactantSettings, options, dict(
         center=center, side=side, families=families, max_depth=max_depth, reach=reach,
         max_doses=max_doses, symmetry=symmetry, beam=beam, score=score,
-        max_states=max_states, scale=scale, reach_A=reach_A, bimolecular=bimolecular))
+        max_states=max_states, scale=scale, reach_A=reach_A, bimolecular=bimolecular,
+        reactive_roles=reactive_roles))
     families = opt.families
-    ligands = surface_ligands(slab, opt.center, side=opt.side, scale=opt.scale)
+    roles, perms = _roles_and_symmetry(slab, roles, opt.symmetry)
+    ligands = (surface_ligands(slab, opt.center, side=opt.side, scale=opt.scale)
+               if roles is None else
+               _ligands_by_role(slab, opt.center, roles, opt.reactive_roles, opt.scale))
     if not ligands:
         raise ValueError(f"no ligands on the {opt.center} atoms of the {opt.side} side")
     mobile = {i for pieces in ligands.values() for piece in pieces for i in piece}
     g = graph_data(slab, scale=opt.scale)
-    root = NetworkState.from_graph(g["symbols"], g["bonds"])
+    root = NetworkState.from_graph(g["symbols"], g["bonds"], roles=roles)
     framework = set(root.symbols) - mobile
     reactive = set(ligands) | mobile
-    perms = layer_permutations(slab) if opt.symmetry else None
     k = int(molecule_center(coreactant))
     molecule = Molecule.from_graph(graph_data(coreactant, scale=opt.scale), k)
     if families == BOND_CHANGE:
@@ -369,13 +443,13 @@ def coreactant_network(slab, coreactant, *, center: str = "Al", side: str = "top
     return enumerate_network(root, families, framework=framework,
                              permutations=perms, reactive=reactive,
                              max_depth=opt.max_depth, beam=opt.beam, score=opt.score,
-                             max_states=opt.max_states, proximity=near)
+                             max_states=opt.max_states, proximity=near,
+                             reactive_roles=opt.reactive_roles)
 
 
-def coadsorbed_families(molecules, *, parent: str, terminal: str = "H",
-                        acceptors: tuple = (), reach: int = 4,
-                        max_doses: int | dict = 1,
-                        include_decomposition: bool = True,
+def coadsorbed_families(molecules: Iterable[Molecule], *, parent: str,
+                        terminal: str = "H", acceptors: tuple = (), reach: int = 4,
+                        max_doses: int | dict = 1, include_decomposition: bool = True,
                         include_coadsorbate_reactions: bool = True,
                         allow_radicals: bool = False) -> list:
     """Reaction families for one or more gas ``molecules`` (:class:`Molecule`)
@@ -432,19 +506,21 @@ def coadsorbed_families(molecules, *, parent: str, terminal: str = "H",
     return out
 
 
-def coadsorbed_network(slab, molecules, *, group: str = "O-H",
-                       side: str = "top", families=None, centers=None,
-                       max_depth: int = 3, reach: int = 4,
-                       max_doses: int | dict = 1, symmetry: bool = True,
-                       beam=None, score=None, max_states: int = 5000,
-                       scale: float = BOND_SCALE,
-                       reach_A: float | None = 4.0,
-                       include_decomposition: bool = True,
+def coadsorbed_network(slab: Atoms | None, molecules: Sequence[Atoms] | None, *,
+                       group: str = "O-H", side: str = "top",
+                       families: Iterable | str | None = None,
+                       centers: Iterable[int] | None = None, max_depth: int = 3,
+                       reach: int = 4, max_doses: int | dict = 1, symmetry: bool = True,
+                       beam: int | None = None, score: Callable | None = None,
+                       max_states: int = 5000, scale: float = BOND_SCALE,
+                       reach_A: float | None = 4.0, include_decomposition: bool = True,
                        include_coadsorbate_reactions: bool = True,
                        allow_radicals: bool = False,
                        allow_metal_surface_bonds: bool = False,
                        verify_keys: bool = False, bimolecular: bool = False,
-                       options: CoadsorptionSettings | None = None):
+                       reactive_roles: Iterable = REACTIVE_ROLES,
+                       roles: StructureRoles | None = None,
+                       options: CoadsorptionSettings | None = None) -> ReactionNetwork:
     """Reaction network of multiple gas ``molecules`` (sequence of ASE
     ``Atoms``: e.g. precursor + inhibitor or precursor + co-reactant)
     co-adsorbing on ``slab``'s ``group`` sites, decomposing on the surface,
@@ -455,7 +531,8 @@ def coadsorbed_network(slab, molecules, *, group: str = "O-H",
     contacts plus spatial ``proximity_pairs`` so physisorbed neighbors are
     reachable for Langmuir-Hinshelwood steps.  With :data:`BOND_CHANGE`
     there are no hydrogen bonds, which change no bond.  ``centers`` are the
-    molecules' center indices.  The other keywords are those of
+    molecules' center indices, ``roles`` what the slab's atoms are there for, as in
+    :func:`half_reaction_network`.  The other keywords are those of
     :class:`~.network_settings.CoadsorptionSettings`, which says what each does; given as
     ``options``, they are not given here.
     """
@@ -467,16 +544,16 @@ def coadsorbed_network(slab, molecules, *, group: str = "O-H",
         include_coadsorbate_reactions=include_coadsorbate_reactions,
         allow_radicals=allow_radicals,
         allow_metal_surface_bonds=allow_metal_surface_bonds, verify_keys=verify_keys,
-        bimolecular=bimolecular))
+        bimolecular=bimolecular, reactive_roles=reactive_roles))
     families = opt.families
     mols_in = list(molecules)
     if not mols_in:
         raise ValueError("give at least one molecule")
     parent_el, terminal_el = (p.strip() for p in opt.group.split("-"))
-    perms = layer_permutations(slab) if opt.symmetry else None
-    root, framework, parent_atoms, terminals, cations = _group_surface(
-        slab, opt.group, opt.side, opt.scale)
-    reactive = parent_atoms | terminals | cations
+    roles, perms = _roles_and_symmetry(slab, roles, opt.symmetry)
+    root, framework, parent_atoms, terminals, cations, loose = _group_surface(
+        slab, opt.group, opt.side, opt.scale, roles, opt.reactive_roles)
+    reactive = parent_atoms | terminals | cations | loose
     mols = []
     for idx, m in enumerate(mols_in):
         c_arg = None if centers is None else centers[idx]
@@ -499,6 +576,7 @@ def coadsorbed_network(slab, molecules, *, group: str = "O-H",
                              permutations=perms, reactive=reactive,
                              max_depth=opt.max_depth, beam=opt.beam, score=opt.score,
                              max_states=opt.max_states, proximity=near,
+                             reactive_roles=opt.reactive_roles,
                              verify_keys=opt.verify_keys,
                              closed_shell_release=not opt.allow_radicals,
                              allow_metal_surface_bonds=opt.allow_metal_surface_bonds)
@@ -545,13 +623,13 @@ def gas_families(*, reach: int = 3, migrating: tuple = ("H",),
     return out
 
 
-def gas_phase_network(*molecules, families=None, max_depth: int = 2,
-                      reach: int = 3, beam=None, score=None,
-                      max_states: int = 5000, scale: float = BOND_SCALE,
-                      verify_keys: bool = False,
-                      allow_radicals: bool = False,
-                      self_bimolecular: bool = False, bimolecular: bool | None = None,
-                      divalent: tuple = ()):
+def gas_phase_network(*molecules, families: Iterable | str | None = None,
+                      max_depth: int = 2, reach: int = 3, beam: int | None = None,
+                      score: Callable | None = None, max_states: int = 5000,
+                      scale: float = BOND_SCALE, verify_keys: bool = False,
+                      allow_radicals: bool = False, self_bimolecular: bool = False,
+                      bimolecular: bool | None = None,
+                      divalent: tuple = ()) -> ReactionNetwork:
     """The gas-phase network of ``molecules`` (ASE ``Atoms``), alone or
     together: bond graphs from the structures, :func:`gas_families` unless
     ``families`` is given, ``max_depth`` steps.  With ``self_bimolecular=True``

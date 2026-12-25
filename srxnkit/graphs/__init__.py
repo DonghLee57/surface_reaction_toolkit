@@ -14,6 +14,8 @@ one structure's atoms onto another's without breaking a bond.
               isomers told apart
     relabeling  one structure's atoms renumbered onto another's by the least
               motion that keeps every bond
+    roles     what each atom is there for: substrate, precursor, ligand,
+              inhibitor; kept with a structure, or guessed
 
 Nothing here computes an energy: these graphs are the input of the reaction
 networks, the adsorption geometry and the band starts built on top.
@@ -21,6 +23,19 @@ networks, the adsorption geometry and the band starts built on top.
 
 from __future__ import annotations
 
-from . import bonds, contacts, elements, identity, relabeling
+from . import bonds, contacts, elements, identity, relabeling, roles
+from .roles import AtomRole, StructureRoles, attach_roles, infer_roles, read_roles
 
-__all__ = ["bonds", "contacts", "elements", "identity", "relabeling"]
+__all__ = [
+    "AtomRole",
+    "StructureRoles",
+    "attach_roles",
+    "bonds",
+    "contacts",
+    "elements",
+    "identity",
+    "infer_roles",
+    "read_roles",
+    "relabeling",
+    "roles",
+]

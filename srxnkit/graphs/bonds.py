@@ -28,10 +28,19 @@ one edge, which a graph of the cell cannot represent anyway.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from typing import TYPE_CHECKING
+
 import numpy as np
 
-from ..numerics import check_positions, check_settings, minimum_image
+from ..numerics import check_positions, check_settings, minimum_image, neighbors_within
 from .elements import STANDARD_VALENCE, is_metal
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Mapping, Sequence
+
+    from ase import Atoms
+    from numpy.typing import ArrayLike
 
 __all__ = [
     "BOND_SCALE",
@@ -73,7 +82,7 @@ def covalent_radius(symbol: str, radii: dict | None = None) -> float:
     return float(covalent_radii[atomic_numbers[symbol]])
 
 
-def radii_of(symbols, radii: dict | None = None) -> np.ndarray:
+def radii_of(symbols: Sequence[str], radii: dict | None = None) -> np.ndarray:
     """Covalent radii of ``symbols`` (element symbols or atomic numbers)."""
     from ase.data import chemical_symbols
     return np.array([covalent_radius(s if isinstance(s, str) else chemical_symbols[int(s)],
@@ -86,7 +95,13 @@ def covalent_distance(a: str, b: str, radii: dict | None = None) -> float:
     return covalent_radius(a, radii) + covalent_radius(b, radii)
 
 
-def bond_pairs(positions, symbols, cell=None, pbc=(False, False, False), *,
+#: from here on a search of what is near is quicker than comparing all pairs
+MANY_ATOMS = 64
+
+
+def bond_pairs(positions: ArrayLike, symbols: Sequence[str],
+               cell: ArrayLike | None = None,
+               pbc: Sequence[bool] = (False, False, False), *,
                scale: float = BOND_SCALE, radii: dict | None = None) -> list:
     """Sorted ``(i, j)``, ``i < j``, of the bonded pairs.
 
@@ -109,16 +124,19 @@ def bond_pairs(positions, symbols, cell=None, pbc=(False, False, False), *,
     x = check_positions(positions, len(symbols), empty=True)
     check_settings(positive=dict(scale=scale))
     r = radii_of(symbols, radii)
-    d = x[:, None, :] - x[None, :, :]
     pbc = np.asarray(pbc, bool)
-    if pbc.any():
-        if cell is None:
-            raise ValueError("a periodic structure needs its cell")
-        # the shortest image, not the rounded one (they differ in a skewed cell)
-        dist = np.linalg.norm(minimum_image(d, cell, pbc), axis=2)
+    if pbc.any() and cell is None:
+        raise ValueError("a periodic structure needs its cell")
+    if len(x) > MANY_ATOMS:
+        i, j, shift = neighbors_within(x, 2 * scale * r.max(), cell=cell, pbc=pbc)
+        near = np.linalg.norm(x[j] - x[i] + shift, axis=1) < scale * (r[i] + r[j])
+        bonded = np.zeros((len(x), len(x)), bool)
+        bonded[i[near], j[near]] = bonded[j[near], i[near]] = True
     else:
-        dist = np.linalg.norm(d, axis=2)
-    bonded = dist < scale * (r[:, None] + r[None, :])
+        # the shortest image, not the rounded one (they differ in a skewed cell)
+        d = x[:, None, :] - x[None, :, :]
+        dist = np.linalg.norm(minimum_image(d, cell, pbc) if pbc.any() else d, axis=2)
+        bonded = dist < scale * (r[:, None] + r[None, :])
     np.fill_diagonal(bonded, False)
     metal = np.array([is_metal(q) for q in symbols], bool)
     full = (np.array([q == "C" for q in symbols], bool)
@@ -172,8 +190,8 @@ def _periodic_axes(atoms) -> np.ndarray:
     return np.asarray(atoms.get_pbc(), bool) & (np.linalg.norm(cell, axis=1) > 1e-9)
 
 
-def molecule_bonds(atoms, indices=None, *, scale: float = BOND_SCALE,
-                   radii: dict | None = None) -> set:
+def molecule_bonds(atoms: Atoms, indices: Iterable[int] | None = None, *,
+                   scale: float = BOND_SCALE, radii: dict | None = None) -> set:
     """The bonded pairs among ``indices`` of ``atoms`` (all atoms when not
     given), numbered by position in ``indices``, nearest periodic image along
     the axes where ``atoms`` is periodic.
@@ -189,7 +207,7 @@ def molecule_bonds(atoms, indices=None, *, scale: float = BOND_SCALE,
                           scale=scale, radii=radii))
 
 
-def bonded_neighbors(members, bonds) -> dict:
+def bonded_neighbors(members: Iterable[int], bonds: Iterable[tuple]) -> dict:
     """``{atom: set of the atoms bonded to it}`` for every one of ``members``;
     a bond to an atom that is not one of them is a ``KeyError``."""
     neighbors = {i: set() for i in members}
@@ -199,7 +217,8 @@ def bonded_neighbors(members, bonds) -> dict:
     return neighbors
 
 
-def reached_atoms(start, neighbors, blocked=()) -> set:
+def reached_atoms(start: int, neighbors: Mapping[int, Iterable[int]],
+                  blocked: Iterable[int] = ()) -> set:
     """The atoms connected to ``start``, itself included, over ``neighbors``
     (:func:`bonded_neighbors`) without entering a ``blocked`` one."""
     reached, stack = {start}, [start]
@@ -211,7 +230,7 @@ def reached_atoms(start, neighbors, blocked=()) -> set:
     return reached
 
 
-def connected_pieces(members, bonds) -> list:
+def connected_pieces(members: Iterable[int], bonds: Iterable[tuple]) -> list:
     """The connected pieces of ``members`` over ``bonds`` (pairs of the same
     indices), each sorted, in the order of their first atoms; bonds to atoms
     outside ``members`` are ignored."""
@@ -228,7 +247,7 @@ def connected_pieces(members, bonds) -> list:
     return out
 
 
-def bridge_bonds(members, bonds) -> set:
+def bridge_bonds(members: Iterable[int], bonds: Iterable[tuple]) -> set:
     """The bonds among ``members`` whose removal disconnects them (Tarjan)."""
     neighbors = bonded_neighbors(members, bonds)
     order, low, out, clock = {}, {}, set(), 0
@@ -258,7 +277,7 @@ def bridge_bonds(members, bonds) -> set:
     return out
 
 
-def ligands_around(center, neighbors) -> list:
+def ligands_around(center: int, neighbors: Mapping[int, Iterable[int]]) -> list:
     """``(binding atom, atoms)`` of each piece left when ``center`` is taken
     out: a chelating ligand once, by the first of its binding atoms."""
     out, seen = [], set()
@@ -270,7 +289,8 @@ def ligands_around(center, neighbors) -> list:
     return out
 
 
-def haptic_donors(center, atom, symbols, neighbors) -> frozenset:
+def haptic_donors(center: int, atom: int, symbols: Mapping[int, str],
+                  neighbors: Mapping[int, Iterable[int]]) -> frozenset:
     """The atoms through which the pi system of a ligand holds the metal
     ``center``, ``atom`` among them: five for a cyclopentadienyl, three for an
     allyl, two for an alkene, one for a sigma or dative bond.
@@ -314,8 +334,9 @@ def _refined_colors(start_a, neighbors_a, start_b, neighbors_b):
         classes = count
 
 
-def bond_graph_isomorphisms(symbols, bonds, other_symbols, other_bonds, *,
-                            fixed=()):
+def bond_graph_isomorphisms(symbols: Sequence, bonds: Iterable[tuple],
+                            other_symbols: Sequence, other_bonds: Iterable[tuple], *,
+                            fixed: Iterable[int] = ()) -> Iterator:
     """Every map ``m`` that carries the first bond graph onto the second
     (atom ``i`` plays atom ``m[i]``: same element, every bond and every
     non-bond kept), as a generator, each atom tried on itself first.
@@ -388,8 +409,9 @@ def bond_graph_isomorphisms(symbols, bonds, other_symbols, other_bonds, *,
     yield from place(0)
 
 
-def bond_graph_mapping(symbols, bonds, other_symbols, other_bonds, *,
-                       fixed=()) -> list | None:
+def bond_graph_mapping(symbols: Sequence, bonds: Iterable[tuple],
+                       other_symbols: Sequence, other_bonds: Iterable[tuple], *,
+                       fixed: Iterable[int] = ()) -> list | None:
     """The atoms of the second bond graph that play the parts of the first's:
     ``m`` with atom ``i`` bonded as atom ``m[i]`` of the other and of the same
     element, or ``None`` when the graphs are not the same molecule(s).
@@ -418,7 +440,7 @@ def bond_graph_mapping(symbols, bonds, other_symbols, other_bonds, *,
                                         fixed=fixed), None)
 
 
-def graph_data(atoms, *, scale: float = BOND_SCALE, radii: dict | None = None,
+def graph_data(atoms: Atoms, *, scale: float = BOND_SCALE, radii: dict | None = None,
                offset: int = 0) -> dict:
     """``{"symbols": {id: symbol}, "bonds": [(id, id), ...]}`` of an ASE
     ``Atoms``, the atom ids shifted by ``offset`` -- what
@@ -431,7 +453,7 @@ def graph_data(atoms, *, scale: float = BOND_SCALE, radii: dict | None = None,
             "bonds": [(offset + i, offset + j) for i, j in pairs]}
 
 
-def layer_permutations(atoms, tol_A: float = 0.05) -> list:
+def layer_permutations(atoms: Atoms, tol_A: float = 0.05) -> list:
     """The atom permutations of the slab's layer operations
     (:func:`srxnkit.symmetry.layer_operations`), identity first: all the network
     enumeration needs to tell symmetry-equivalent states from distinct ones."""

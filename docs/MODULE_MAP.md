@@ -1,23 +1,23 @@
 # Module map
 
-What each module answers and which function to call: 100 modules, 15.6 k lines
-of code (24.1 k with docstrings and comments).  Look here before writing a helper; change the entry with the code.
+What each module answers and which function to call: 108 modules, 17.6 k lines
+of code (26.9 k with docstrings and comments), and 415 lines of C++.  Look here before writing a helper; change the entry with the code.
 
 ## Where things are
 
 | Layer | Code lines | Answers |
 |---|---|---|
-| `numerics` | 309 | shortest periodic image, neighbors within a cutoff, rotations, units |
-| `validation` | 1272 | can a result be trusted: verdicts, checks of saddles, modes, provenance, JSON records |
-| `symmetry` | 583 | operations as data, orbits, molecules, site lattices, distinct arrangements |
-| `graphs` | 635 | bonds, walks over them, element tables, contacts, relabeling |
-| `reactions` | 1799 | states as graphs, reaction families, template-free steps |
-| `geometry` | 854 | structures from graphs |
-| `saddles` | 1307 | dimer, ARTn, eigenvector following, push directions |
-| `paths` | 1498 | bands, strings, ligand images, numbering by path |
-| `atoms` | 2245 | all of the above on ASE structures, with artifacts; are two structures one |
-| `surfaces` | 3257 | slabs, sites, coordination, dangling bonds, placement, candidates, coverage |
-| `networks` | 1883 | a network generated, relaxed, pruned, banded, drawn |
+| `numerics` | 600 | shortest periodic image, neighbors within a cutoff, rotations, units; the compiled kernels and the processes |
+| `validation` | 1351 | can a result be trusted: verdicts, checks of saddles, modes, provenance, JSON records |
+| `symmetry` | 610 | operations as data, orbits, molecules, site lattices, distinct arrangements |
+| `graphs` | 955 | bonds, walks over them, element tables, contacts, relabeling, roles of atoms |
+| `reactions` | 1836 | states as graphs, reaction families, template-free steps |
+| `geometry` | 924 | structures from graphs |
+| `saddles` | 1355 | dimer, ARTn, eigenvector following, push directions |
+| `paths` | 1592 | bands, strings, ligand images, numbering by path |
+| `atoms` | 2516 | all of the above on ASE structures, with artifacts; are two structures one |
+| `surfaces` | 3481 | slabs, sites, coordination, dangling bonds, placement, candidates, coverage |
+| `networks` | 2356 | a network generated, relaxed, pruned, banded, drawn |
 
 ## One function for each question
 
@@ -25,6 +25,11 @@ of code (24.1 k with docstrings and comments).  Look here before writing a helpe
 |---|---|---|
 | shortest periodic displacement | `numerics.minimum_image`; `numerics.reduced_lattice` for the shortest vectors of a lattice | rounding fractional coordinates |
 | every image within a cutoff | `numerics.neighbors_within`; `numerics.spanning_cell` when some directions do not repeat | the shortest image, in a cell under twice the cutoff |
+| what an atom is there for, and what may react | `graphs.roles.StructureRoles`; `attach_roles`, `read_roles` with ASE atoms; `infer_roles` for a guess | the element, or whether it has carbon |
+| did what blocks the surface keep its bonds | `validation.role_checks.role_integrity` | |
+| the same function of many items on several cores | `numerics.parallel.parallel_map`; `parallel_tree` when one item grows from another | a pool of its own |
+| are the compiled kernels in use, on how many threads | `numerics.accel` | |
+| what a search or a network returns, key by key | `atoms.artifact_types`, `networks.artifact_types` | |
 | rotate, superimpose | `numerics.rotation_about`, `rotation_onto`, `kabsch_rotation`, `kabsch_align` | |
 | is it one line of atoms | `numerics.on_one_line` | the rank of the coordinates |
 | input that is no structure | `numerics.check_positions`, `check_cell`, `check_settings`, at the function a caller hands it to | a check of its own in each module |
@@ -161,16 +166,20 @@ tens of times more moves.
 
 ## Checked and left alone
 
-* `bond_pairs` compares all pairs.  On `numerics.neighbors_within` it finds the
-  same bonds, slower for what it is mostly asked, faster for large cells: 0.02
-  and 0.17 ms for 6 atoms, 0.5 and 0.7 ms for 36, 2.7 and 2.2 ms for 144, 42 and
-  8 ms for 576.
-* Three searches over periodic images are not `numerics.neighbors_within`:
-  `bond_pairs` wants only the shortest image, `surfaces.coordination` the ratio to
-  every pair's own distance in whole steps of the cell, and
-  `surfaces.dangling_bonds` the bonding rule on repeated cells.
+* `bond_pairs` compares all pairs up to 64 atoms and searches with
+  `numerics.neighbors_within` beyond, and finds the same bonds either way: 0.05 ms for
+  12 atoms, which the search would double, and 2 ms for 576, where all pairs took 14.
+  `surfaces.coordination` searches at every size.
+* One search over periodic images is not `numerics.neighbors_within`:
+  `surfaces.dangling_bonds` asks for the bonding rule, on repeated cells, and gains
+  with `bond_pairs`.
+* The compiled kernels say what the Python beside them says, operation by operation;
+  who changes one changes both (`tests/test_accel_parity.py`).
 * `geometry` depends on nothing above `reactions`, so it is placed right after it.
-* Importing a layer takes 0.1 to 0.4 s; ASE, SciPy's heavier parts, networkx and matplotlib load when used.
+* `atoms`, `surfaces` and `networks` load a module when a name of it is first asked for
+  (`srxnkit.loading`): 5 ms each, and 0.3 s for the first call of a network.  The
+  layers below load whole, 0.1 to 0.2 s, most of it NumPy.  ASE, SciPy, networkx and
+  matplotlib load when used.
 * `relabel` by least motion and `match_ligands` are two steps of one method.
 * The walks left in `atoms.endpoints` (bridges, the tree below an atom), `NetworkState.distances` and `bond_changes._pi_region` ask other questions.
 * Repeated `moves` methods are the interface of a reaction family.

@@ -29,12 +29,19 @@ pairs -- so a band's endpoints and an adsorbate's hops share it.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import numpy as np
 
 from srxnkit.numerics import minimum_image
 
 from .bonds import bond_graph_isomorphisms, bonded_neighbors, connected_pieces
 from .elements import is_metal
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterable, Sequence
+
+    from numpy.typing import ArrayLike
 
 __all__ = [
     "ISOMORPHISM_LIMIT",
@@ -56,7 +63,8 @@ ISOMORPHISM_LIMIT = 2000
 SAME_STATE_A = 0.2
 
 
-def unwrapped_piece(positions, piece, bonds, image) -> np.ndarray:
+def unwrapped_piece(positions: ArrayLike, piece: Iterable[int], bonds: Iterable[tuple],
+                    image: Callable) -> np.ndarray:
     """The positions of the connected ``piece``, each atom put bond by bond
     next to the one it is reached from, starting from the first atom where it
     stands.  ``image`` gives the shortest periodic image of a displacement.
@@ -79,7 +87,8 @@ def unwrapped_piece(positions, piece, bonds, image) -> np.ndarray:
     return np.array([placed[i] for i in piece])
 
 
-def whole_piece(positions, piece, bonds, cell, pbc) -> np.ndarray | None:
+def whole_piece(positions: ArrayLike, piece: Iterable[int], bonds: Iterable[tuple],
+                cell: ArrayLike, pbc: Sequence[bool]) -> np.ndarray | None:
     """The positions of the connected ``piece``, each atom on the lattice image
     its bonds put it on, starting from the first atom where it stands; ``None``
     when the piece is bonded to its own image (a chain or a layer through the
@@ -99,7 +108,8 @@ def whole_piece(positions, piece, bonds, cell, pbc) -> np.ndarray | None:
     return whole
 
 
-def metal_centers_and_fragments(symbols, movable, bonds):
+def metal_centers_and_fragments(symbols: Sequence[str], movable: Iterable[int],
+                                bonds: Iterable[tuple]) -> tuple:
     """``(centers, fragments)``: the metal atoms among ``movable``, and the
     connected pieces the rest of ``movable`` forms over ``bonds`` -- each
     ligand a center holds, each free molecule."""
@@ -118,7 +128,9 @@ def _hungarian(cost):
     return linear_sum_assignment(cost)
 
 
-def fragment_map(symbols, piece_a, piece_b, bonds_a, bonds_b, sq, limit):
+def fragment_map(symbols: Sequence, piece_a: Sequence[int], piece_b: Sequence[int],
+                 bonds_a: Iterable[tuple], bonds_b: Iterable[tuple], sq: Callable,
+                 limit: float) -> tuple | None:
     """The bond-preserving map of fragment ``piece_a`` onto ``piece_b`` with
     the least summed squared displacement: ``(cost, {a: b}, truncated)``,
     or ``None`` when the two are not the same graph."""
@@ -267,10 +279,14 @@ def _match_singly(perm, leftover_a, leftover_b, symbols, squared) -> None:
             perm[ia[r]] = ib[k]
 
 
-def least_motion_relabeling(symbols, x_reference, x_other, bonds_reference,
-                            bonds_other=None, *, movable=None, cell=None, pbc=None,
+def least_motion_relabeling(symbols: Sequence[str], x_reference: np.ndarray,
+                            x_other: np.ndarray, bonds_reference: Iterable[tuple],
+                            bonds_other: Iterable[tuple] | None = None, *,
+                            movable: Iterable[int] | None = None,
+                            cell: ArrayLike | None = None,
+                            pbc: Sequence[bool] | None = None,
                             limit: int = ISOMORPHISM_LIMIT,
-                            keep_numbering: bool = False):
+                            keep_numbering: bool = False) -> tuple:
     """``(perm, record)``: atom ``i`` of the reference is atom ``perm[i]`` of
     the other, chosen to the least summed squared displacement among the
     relabelings that keep every bond (see the module docstring).

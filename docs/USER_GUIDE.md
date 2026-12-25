@@ -8,10 +8,13 @@ one marked as needing a reactive potential.
 - [2. Conventions](#2-conventions)
 - [3. Core data structures](#3-core-data-structures)
 - [4. Workflows](#4-workflows)
+  - [4.6 What each atom is for: roles](#46-what-each-atom-is-for-roles)
 - [5. The layers](#5-the-layers)
 - [6. Reading a result that is not trusted](#6-reading-a-result-that-is-not-trusted)
 - [7. Troubleshooting](#7-troubleshooting)
 - [8. Limits](#8-limits)
+- [9. Settings on one page](#9-settings-on-one-page)
+- [10. Speed](#10-speed)
 
 ## 1. The problem
 
@@ -425,6 +428,93 @@ band = nudged_elastic_band(double_well, np.array([-1.0, 0, 0]), np.array([1.0, 0
 assert band.converged and abs(max(band.energies_eV) - 1.0) < 1e-3
 ```
 
+### 4.6 What each atom is for: roles
+
+A bond graph does not say which pieces are meant to react.  On a surface where an
+inhibitor keeps the precursor off, the inhibitor's own C-H and C-O bonds count like
+any others, and a third of the steps below take it apart.  `StructureRoles` says it: a role for each atom, groups that go
+together, and the atoms that do not move.
+
+| Role | What it is | Its bonds may change |
+|---|---|---|
+| `substrate` | the solid | no |
+| `reactive_group` | O-H, N-H, a dangling site | yes |
+| `precursor`, `ligand` | the center and what it holds | yes |
+| `coreactant` | water, ozone, ammonia | yes |
+| `inhibitor`, `spectator` | what blocks the surface, or only takes room | no |
+
+Methoxy on one of four sites, three hydroxyls, and TiCl<sub>4</sub> from the gas:
+
+```python
+import numpy as np
+from ase import Atoms
+from ase.build import fcc111
+from ase.constraints import FixAtoms
+from srxnkit.geometry import network_structures
+from srxnkit.graphs.bonds import graph_data, molecule_bonds
+from srxnkit.graphs.roles import StructureRoles, attach_roles, read_roles
+from srxnkit.networks import enumerate_network, half_reaction_network
+from srxnkit.reactions import BondChange, Molecule, NetworkState
+
+surface = fcc111("Pt", (2, 2, 2), a=4.8, vacuum=9.0)       # 0-7
+top = surface.positions[4:].copy()
+for k in range(3):                                         # 8-13: three O-H
+    surface += Atoms("OH", top[k] + [[0, 0, 2.0], [0.75, 0, 2.6]])
+surface += Atoms("OCH3", top[3] + [[0, 0, 2.0], [0, 0, 3.43], [1.03, 0, 3.8],
+                                   [-0.51, 0.89, 3.8], [-0.51, -0.89, 3.8]])   # 14-18
+surface.set_constraint(FixAtoms(range(4)))
+s = 2.17 / 3**0.5
+chloride = Atoms("TiCl4", [[0, 0, 0], [s, s, s], [-s, -s, s], [-s, s, -s], [s, -s, -s]])
+
+roles = StructureRoles.from_atoms(
+    {"substrate": range(8), "reactive_group": range(8, 14), "inhibitor": range(14, 19)},
+    groups={"methoxy": range(14, 19)}, frozen=range(4))
+state = NetworkState.from_graph(dict(enumerate(surface.symbols)), molecule_bonds(surface))
+steps = [BondChange(molecules=(Molecule.from_graph(graph_data(chloride), center=0),), reach=5)]
+anything = enumerate_network(state, steps, framework=range(8), max_depth=1)
+intended = enumerate_network(state, steps, framework=range(8), max_depth=1, roles=roles)
+print(len(anything.states), len(intended.states))          # 376 58
+
+methoxy = set(range(14, 19))
+
+
+def touched(network):
+    before = network.states[network.root].bonds
+    return sum(any(methoxy & set(bond) for bond in before ^ state.bonds)
+               for state in network.states.values())
+
+
+assert touched(anything) > 100 and touched(intended) == 0            # 118 and 0
+```
+
+The builders that start from a slab let only the chosen `group`, the bare metal atoms
+and loose molecules react; with roles it is what the roles say.  They read the roles
+from the slab.  The structures built from such a network keep the inhibitor where it was, move
+each ligand as one piece, and carry the roles of all their atoms, those of the
+molecule from the gas too:
+
+```python
+attach_roles(surface, roles)                               # in atoms.info; a file keeps them
+network = half_reaction_network(surface, chloride, max_depth=1, reach_A=4.0)
+built = network_structures(network, surface, {"Cl4Ti": chloride})
+adduct = next(b["atoms"] for b in built.values() if len(b["atoms"]) == len(surface) + 5)
+there = read_roles(adduct)
+print(sorted(there.of("precursor")), len(there.groups_of("ligand")))    # [19] 4
+assert np.allclose(adduct.positions[14:19], surface.positions[14:19])
+```
+
+- **No roles, no change.**  Every function works as before on a structure without them.
+- **To let the inhibitor react too**, name it:
+  `reactive_roles=(*REACTIVE_ROLES, "inhibitor")`, with `REACTIVE_ROLES` of
+  `graphs.roles`.
+- **`infer_roles`** guesses roles from bonds.  It never guesses an inhibitor, which
+  differs from a ligand in what it is for and not in its graph.
+- **`network.role_integrity`**, in the report of `realize_network`, fails when a
+  relaxation broke a bond that should have held: this potential takes the inhibitor
+  apart.
+- Atoms that the symmetry of the surface exchanges must have the same role;
+  otherwise the network is refused, and `symmetry=False` builds it.
+
 ## 5. The layers
 
 | To get | Start in |
@@ -445,7 +535,9 @@ function answers which question.
 `rotation_about`, `rotation_onto`,
 `kabsch_rotation`, `kabsch_align`, `unit_vector`, `on_one_line`, `trapezoid`;
 `check_positions`, `check_cell`, `check_settings` refuse bad input; `units` holds the
-CODATA 2018 constants and conversions.
+CODATA 2018 constants and conversions.  `accel`: whether the compiled kernels are in
+use, and on how many threads.  `parallel`: one function of many items in several
+processes ([10. Speed](#10-speed)).
 
 ### validation
 `verdicts`: `Verdict`, `GuardReport`.  `transition_checks`: whether a search converged,
@@ -455,6 +547,7 @@ whole or over an active region.  `active_regions`: the atoms to displace.
 `mode_localization`: how many atoms a mode moves.  `mode_checks`: the verdicts on modes.
 `mode_reduction`: the displacements a symmetric structure needs.  `provenance`,
 `records`: versions, hashes, and records written without losing the previous one.
+`role_checks`: did the atoms that should not react keep their bonds.
 
 ### symmetry
 `surface_operations`, `layer_group`, `crystal_operations` (through spglib),
@@ -466,6 +559,7 @@ whole or over an active region.  `active_regions`: the atoms to displace.
 holds a metal, isomorphisms.  `elements`: valences, electronegativities, radii.
 `contacts`: how close two atoms may come.  `identity`: one name for one graph.
 `relabeling`: the numbering of least motion that keeps every bond.
+`roles`: what each atom is there for ([4.6](#46-what-each-atom-is-for-roles)).
 
 ### reactions
 `NetworkState`, a state as a bond graph, and the rules by which it reacts.
@@ -496,7 +590,9 @@ again: `minimum_energy_path(a, b, calc, options=MinimumPathSettings(refine="eige
 `ConnectedPathSettings` for `connected_path`, and `SaddleSearchSettings` for
 `find_saddle`.  The functions of `networks` take theirs the same way
 (`networks.network_settings`).
-`match_structures`: are two structures one.
+`match_structures`: are two structures one.  `artifact_types`: the keys of each
+artifact as types (`MinimumArtifact`, `SaddleArtifact`, `PathArtifact`,
+`ConnectedPathArtifact`), which an editor completes and a type checker reads.
 
 ### surfaces
 `slab_sites`, `find_adsorption_sites`, `find_dangling_bonds`, `find_groups`,
@@ -516,7 +612,8 @@ A reaction network from beginning to end.
 
 Computing means: every state relaxed, the network
 pruned, the steps that are left given bands, and minima the families did not
-generate looked for by ARTn.
+generate looked for by ARTn.  `networks.artifact_types` names the keys of what comes
+back.
 
 ## 6. Reading a result that is not trusted
 
@@ -603,3 +700,109 @@ relaxation that blew up.  The message names the atoms; look at the step before.
 - A saddle that passes every check is a saddle of this step.  That none is
   lower is not shown; `connected_path(..., lower_routes=True)` looks for one.
 - `docs/CASE_LOG.md` lists every failure found so far and what became of it.
+
+## 9. Settings on one page
+
+Every search and network takes its settings as keywords, or as one frozen record,
+`options=`, which can be kept, printed, compared and used again.  Not both.
+`dataclasses.replace(options, fmax=...)` gives a changed copy.
+
+| Workflow | Function | Record | Most often changed |
+|---|---|---|---|
+| a minimum | `atoms.relax_to_minimum` | `saddles.FollowingSettings`, as `settings=` | `fmax`, `max_relax_steps` |
+| a saddle from a guess | `atoms.find_saddle` | `atoms.SaddleSearchSettings` | `method`, `settings`, `true_saddle` |
+| a barrier between two minima | `atoms.minimum_energy_path` | `atoms.MinimumPathSettings` | `settings`, `refine`, `max_bands` |
+| a path through intermediates | `atoms.connected_path` | `atoms.ConnectedPathSettings` | `max_cycles`, `explore`, `lower_routes` |
+| precursor on a surface | `networks.half_reaction_network` | `networks.HalfReactionSettings` | `group`, `max_depth`, `families`, `reactive_roles` |
+| co-reactant on what is left | `networks.coreactant_network` | `networks.CoreactantSettings` | `center`, `reach` |
+| two molecules on one surface | `networks.coadsorbed_network` | `networks.CoadsorptionSettings` | `reach_A`, `allow_radicals` |
+| a network from bare graphs | `networks.enumerate_network` | `networks.EnumerationSettings` | `max_states`, `beam`, `score` |
+| bands of a surface network | `networks.network_bands` | `networks.SurfaceBandSettings` | `neb_settings`, `n_workers` |
+| bands of a gas network | `networks.gas_network_bands` | `networks.GasBandSettings` | `separation_A`, `n_workers` |
+| all of a surface network | `networks.explore_network` | `networks.SurfaceExplorationSettings` | `max_step_eV`, `bands`, `n_workers` |
+| all of a gas network | `networks.explore_gas_network` | `networks.GasExplorationSettings` | `max_step_eV`, `artn_searches`, `n_workers` |
+
+The records of the methods go inside these:
+
+| Method | Record | Given as |
+|---|---|---|
+| elastic band | `paths.NEBSettings` | `settings` of a path, `neb_settings` of a network |
+| growing or freezing string | `paths.StringSettings` | `string_settings` |
+| dimer | `saddles.DimerSettings` | `refine_settings`; `settings` of `SaddleSearchSettings` |
+| eigenvector following | `saddles.EigenvectorFollowingSettings` | the same, with `refine` or `method="eigenvector"` |
+| ARTn | `saddles.ARTnSettings` | the same, with `"artn"`; `explore_settings` |
+
+```python
+from dataclasses import replace
+
+from srxnkit.atoms import MinimumPathSettings
+from srxnkit.networks import SurfaceExplorationSettings
+from srxnkit.paths import NEBSettings
+from srxnkit.saddles import DimerSettings
+
+quick = MinimumPathSettings(settings=NEBSettings(n_images=5, fmax=0.05))
+tight = replace(quick, refine_settings=DimerSettings(fmax=1e-3))
+survey = SurfaceExplorationSettings(max_step_eV=1.0, bands=False, n_workers=4)
+assert tight.settings is quick.settings and quick.refine_settings is None
+```
+
+## 10. Speed
+
+Three things, none of which changes a result.
+
+**The compiled kernels.**  Neighbors within a cutoff, shortest images, and the energy
+and forces by which a graph is embedded exist twice: in Python, and in C++ with
+OpenMP.  Nothing needs the second.  To build it, with a C++17 compiler on the path
+and the extra `accel` installed (`python -m pip install -e ".[accel]"`, which is
+pybind11):
+
+    python -m srxnkit.numerics.build_kernels
+
+It is then used by itself.  The two give the same numbers to 1e-11, in the same order,
+on any number of threads (`tests/test_accel_parity.py`).
+
+```python
+from srxnkit.numerics import accel
+
+print(accel.accel_available(), accel.threads())       # True 1, or False 1 without it
+with accel.accelerated(False):                        # as SRXNKIT_NO_ACCEL=1 for a program
+    assert not accel.accel_available()
+```
+
+| Work, one thread | Python, ms | Compiled, ms | |
+|---|---|---|---|
+| `neighbors_within`, 576 atoms, 3 Å | 5.2 | 0.29 | 18x |
+| `neighbors_within`, 2304 atoms, 6 Å | 63 | 3.9 | 16x |
+| energy and forces of an embedding, 349 atoms | 0.046 | 0.008 | 5.8x |
+| `minimum_image`, 100 000 vectors | 21 | 3.0 | 7x |
+
+`OMP_NUM_THREADS`, or `accel.set_threads(n)`, gives the kernels more threads.  It pays
+from some thousands of atoms, or 100 000 vectors, on; below that one is used.
+
+**Processes.**  `n_workers=4` shares out what is independent: the states of a network
+to build and relax, its bands, the starts of an adsorbed molecule, the restarts of an
+embedding.  The result is that of one process, in the same order.
+
+<!-- not run: starts processes, and needs a potential -->
+```python
+from srxnkit.networks import explore_network
+
+if __name__ == "__main__":                            # each process reads this file again
+    out = explore_network(network, surface, gas, calculator, n_workers=4)
+```
+
+- **Keep the program under `if __name__ == "__main__":`.**
+- **The calculator is copied to each process**, so it must pickle.  ASE's `EMT` does
+  until it has calculated once: give a new one.  One that writes files
+  needs a directory of its own in each, and one on a graphics card takes its memory
+  `n_workers` times.
+- **Processes take a second to start.**  They pay for relaxations and bands, not for a
+  search that takes a few seconds: 33 states relaxed with EMT took 15.5 s in one
+  process, 9.8 in two, 6.8 in four and 6.1 in eight, on 12 cores.
+- An error in one of them is raised in the program, and the others are stopped.
+
+**Threads of NumPy.**  The arrays here are small, and a linear algebra library that
+shares them out over all cores loses by it: building 92 structures took 6.4 s with the
+threads it chose and 2.8 s with one.  Set `OPENBLAS_NUM_THREADS=1` (or
+`MKL_NUM_THREADS=1`) before Python starts, unless the calculator needs them.  Worker
+processes always have one each.

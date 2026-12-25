@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 import numpy as np
 
@@ -34,6 +35,11 @@ from .dimer import modified_force
 from .objective import as_counted, max_atom_norm
 from .optimize import Fire
 from .results import SaddleResult
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterable
+
+    from numpy.typing import ArrayLike
 
 __all__ = ["ARTnSettings", "artn_search", "random_direction"]
 
@@ -88,7 +94,8 @@ class ARTnSettings:
                        not_negative=dict(fmax=self.fmax, max_steps=self.max_steps))
 
 
-def random_direction(size: int, seed: int = 0, atoms=None) -> np.ndarray:
+def random_direction(size: int, seed: int = 0,
+                     atoms: Iterable[int] | None = None) -> np.ndarray:
     """A random push, optionally restricted to some atoms (indices into ``x``/3).
 
     ARTn's usual initial push is local: a random displacement of one atom and
@@ -223,7 +230,8 @@ class _Search:
             history=self.history, start_energy_eV=self.start_energy)
 
 
-def artn_search(objective, x_minimum, direction=None,
+def artn_search(objective: Callable, x_minimum: np.ndarray,
+                direction: ArrayLike | None = None,
                 settings: ARTnSettings = ARTnSettings(), *, rigid: str = "none",
                 seed: int = 0) -> SaddleResult:
     """From a minimum, along ``direction`` (random if omitted), to a saddle."""

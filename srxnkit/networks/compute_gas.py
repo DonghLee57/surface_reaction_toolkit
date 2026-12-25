@@ -42,6 +42,8 @@ Needs ASE.
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 import numpy as np
 
@@ -56,6 +58,7 @@ from ..numerics import settings_from
 from ..reactions import NetworkState, molecules_of
 from ..saddles import FollowingSettings
 from ..validation.verdicts import GuardReport, Severity, Verdict
+from .artifact_types import BandsArtifact, NetworkArtifact, RealizedNetworkArtifact
 from .compute_shared import (
     BandEnds,
     RealizedState,
@@ -63,10 +66,21 @@ from .compute_shared import (
     artn_saddles,
     edge_bands,
     explored,
+    own_calculator,
     relaxed_copy,
 )
 from .keys import canonical_key
 from .network_settings import GasBandSettings, GasExplorationSettings
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterable, Sequence
+
+    from ase import Atoms
+    from ase.calculators.calculator import Calculator
+
+    from ..paths.neb import NEBSettings
+    from ..saddles.artn import ARTnSettings
+    from .enumeration import ReactionNetwork
 
 __all__ = [
     "band_complexes",
@@ -80,7 +94,7 @@ __all__ = [
 _NONE = frozenset()
 
 
-def reactant_structure(molecules, spacing_A: float = 8.0):
+def reactant_structure(molecules: Sequence[Atoms], spacing_A: float = 8.0) -> Atoms:
     """The molecules side by side along x, ``spacing_A`` between their
     extents: atom ``k`` is id ``k`` of :func:`srxnkit.networks.gas_phase_network`'s
     root (the molecules in the order given)."""
@@ -142,9 +156,11 @@ def _landed(network, source: NetworkState, touched, atoms, ids) -> str:
     return network.names[key] if key in network.states else "a graph outside the network"
 
 
-def realize_gas_network(network, molecules, calculator, *,
+def realize_gas_network(network: ReactionNetwork, molecules: Sequence[Atoms],
+                        calculator: Calculator, *,
                         settings: FollowingSettings = FollowingSettings(),
-                        spacing_A: float = 8.0, tag: str = "gas network") -> dict:
+                        spacing_A: float = 8.0,
+                        tag: str = "gas network") -> RealizedNetworkArtifact:
     """Relax every molecule of every state alone; levels relative to the
     reactants.
 
@@ -251,8 +267,9 @@ def _taking_part(source: NetworkState, target: NetworkState) -> tuple:
     return changed, {i for piece in source.components() if piece & changed for i in piece}
 
 
-def band_complexes(source_atoms, source: NetworkState, target: NetworkState,
-                   calculator, *, settings: FollowingSettings = FollowingSettings(),
+def band_complexes(source_atoms: Atoms, source: NetworkState, target: NetworkState,
+                   calculator: Calculator, *,
+                   settings: FollowingSettings = FollowingSettings(),
                    separation_A: float = 1.5, separation_tries: int = 3,
                    tag: str = "complexes") -> dict:
     """The two ends of the band of one move, ``source -> target``, relaxed.
@@ -303,29 +320,20 @@ def band_complexes(source_atoms, source: NetworkState, target: NetworkState,
                 runs=dict(reactant=run_start, product=run_end))
 
 
-def gas_network_bands(network, realized: dict, calculator, *, edges=None,
-                      families=None, neb_settings=None, refine: str | None = "dimer",
-                      connect_intermediates: bool = False,
-                      settings: FollowingSettings = FollowingSettings(),
-                      rate=None,
-                      separation_A: float = 1.5, separation_tries: int = 3,
-                      tag: str = "gas network",
-                      options: GasBandSettings | None = None) -> dict:
-    """Bands on ``edges`` (default: every edge of ``network``, which should be
-    the pruned one) of ``families`` (default: all), between the reactant and
-    product complexes of the molecules each move touches; an edge and its
-    reverse are one band.  ``realized`` is what :func:`realize_gas_network`
-    returned.  The other keywords are those of
-    :class:`~.network_settings.GasBandSettings`, which says what each does; given as
-    ``options``, they are not given here.
-    Returns ``bands`` by ``(source, target)`` and the guards."""
-    opt = settings_from(GasBandSettings, options, dict(
-        families=families, neb_settings=neb_settings, refine=refine,
-        connect_intermediates=connect_intermediates, settings=settings, rate=rate,
-        separation_A=separation_A, separation_tries=separation_tries))
-    mols = realized["molecules"]
+@dataclass(frozen=True)
+class _GasEnds:
+    """The two complexes of a step's band, as :func:`edge_bands` asks for them;
+    a class, for another process to be given."""
 
-    def ends(edge, source, move, name, report):
+    network: object
+    molecules: dict
+    calculator: object
+    settings: GasBandSettings
+    tag: str
+
+    def __call__(self, edge, source, move, name, report):
+        network, mols, calculator = self.network, self.molecules, self.calculator
+        opt, tag = self.settings, self.tag
         src, after = network.states[edge.source], move[3]
         two = band_complexes(source.atoms, src, after, calculator, settings=opt.settings,
                              separation_A=opt.separation_A,
@@ -366,10 +374,35 @@ def gas_network_bands(network, realized: dict, calculator, *, edges=None,
                 blind_to="the translational and rotational entropy the step "
                          "gains or loses"))
 
+
+def gas_network_bands(network: ReactionNetwork | None, realized: dict,
+                      calculator: Calculator | None, *, edges: Iterable | None = None,
+                      families: Iterable[str] | None = None,
+                      neb_settings: NEBSettings | None = None,
+                      refine: str | None = "dimer", connect_intermediates: bool = False,
+                      settings: FollowingSettings = FollowingSettings(),
+                      rate: Callable | None = None, separation_A: float = 1.5,
+                      separation_tries: int = 3, tag: str = "gas network",
+                      n_workers: int = 1,
+                      options: GasBandSettings | None = None) -> BandsArtifact:
+    """Bands on ``edges`` (default: every edge of ``network``, which should be
+    the pruned one) of ``families`` (default: all), between the reactant and
+    product complexes of the molecules each move touches; an edge and its
+    reverse are one band.  ``realized`` is what :func:`realize_gas_network`
+    returned.  The other keywords are those of
+    :class:`~.network_settings.GasBandSettings`, which says what each does; given as
+    ``options``, they are not given here.
+    Returns ``bands`` by ``(source, target)`` and the guards."""
+    opt = settings_from(GasBandSettings, options, dict(
+        families=families, neb_settings=neb_settings, refine=refine,
+        connect_intermediates=connect_intermediates, settings=settings, rate=rate,
+        separation_A=separation_A, separation_tries=separation_tries,
+        n_workers=n_workers))
+    ends = _GasEnds(network, realized["molecules"], calculator, opt, tag)
     return edge_bands(network, realized["states"], ends, calculator, edges=edges,
                       families=opt.families, neb_settings=opt.neb_settings,
                       refine=opt.refine, connect_intermediates=opt.connect_intermediates,
-                      rate=opt.rate, tag=tag)
+                      rate=opt.rate, tag=tag, n_workers=opt.n_workers)
 
 
 #: fewest descents to new minima before the Good-Turing estimate may pass:
@@ -443,11 +476,13 @@ def _saturation(name: str, hits: dict) -> Verdict | None:
                  "saddles to one minimum count as one")
 
 
-def gas_artn_exploration(network, realized: dict, key: str, calculator, *,
-                         searches: int = 4, settings=None,
+def gas_artn_exploration(network: ReactionNetwork, realized: dict, key: str,
+                         calculator: Calculator, *, searches: int = 4,
+                         settings: ARTnSettings | None = None,
                          displacement_A: float = 0.15,
                          relax_settings: FollowingSettings = FollowingSettings(),
-                         push_atoms=None, approach_A: float | None = None,
+                         push_atoms: Iterable[int] | None = None,
+                         approach_A: float | None = None,
                          tag: str = "gas network") -> dict:
     """Blind ARTn audit of a gas-phase state ``key``: random pushes find
     saddles, each saddle is descended both ways, and every minimum reached is
@@ -548,16 +583,18 @@ def _lower(a, b):
     return b if a is None else a if b is None else min(a, b)
 
 
-def explore_gas_network(network, molecules, calculator, *, max_step_eV: float = 0.5,
+def explore_gas_network(network: ReactionNetwork | None,
+                        molecules: Sequence[Atoms] | None,
+                        calculator: Calculator | None, *, max_step_eV: float = 0.5,
                         max_level_eV: float | None = None, bands: bool = True,
-                        rate=None, artn_states=(),
-                        artn_searches: int = 4,
-                        artn_approach_A: float | None = None,
-                        neb_settings=None, refine="dimer",
+                        rate: Callable | None = None, artn_states: Iterable[str] = (),
+                        artn_searches: int = 4, artn_approach_A: float | None = None,
+                        neb_settings: NEBSettings | None = None,
+                        refine: str | None = "dimer",
                         connect_intermediates: bool = False,
                         settings: FollowingSettings = FollowingSettings(),
-                        tag: str = "gas network",
-                        options: GasExplorationSettings | None = None) -> dict:
+                        tag: str = "gas network", n_workers: int = 1,
+                        options: GasExplorationSettings | None = None) -> NetworkArtifact:
     """All of it: realize, prune on the levels, bands on the kept edges, and
     optional blind ARTn audits from ``artn_states`` (keys).  The other
     keywords are those of :class:`~.network_settings.GasExplorationSettings`,
@@ -568,16 +605,19 @@ def explore_gas_network(network, molecules, calculator, *, max_step_eV: float = 
         max_step_eV=max_step_eV, max_level_eV=max_level_eV, bands=bands, rate=rate,
         artn_searches=artn_searches, artn_approach_A=artn_approach_A,
         neb_settings=neb_settings, refine=refine,
-        connect_intermediates=connect_intermediates, settings=settings))
+        connect_intermediates=connect_intermediates, settings=settings,
+        n_workers=n_workers))
     def run_bands(kept, real):
         return gas_network_bands(kept, real, calculator, neb_settings=opt.neb_settings,
                                  refine=opt.refine,
                                  connect_intermediates=opt.connect_intermediates,
-                                 settings=opt.settings, rate=opt.rate, tag=tag)
+                                 settings=opt.settings, rate=opt.rate, tag=tag,
+                                 n_workers=opt.n_workers)
 
     return explored(
         network,
-        lambda: realize_gas_network(network, molecules, calculator,
+        lambda: realize_gas_network(network, molecules,
+                                    own_calculator(calculator, opt.n_workers),
                                     settings=opt.settings, tag=tag),
         run_bands if opt.bands else None,
         lambda real, key: gas_artn_exploration(

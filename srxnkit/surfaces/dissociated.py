@@ -27,11 +27,19 @@ from __future__ import annotations
 
 import itertools
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from ..numerics import minimum_image
 from .placement import METAL_SITE_KINDS, binding_position, slab_sites
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Mapping, Sequence
+
+    from ase import Atoms
+
+    from ..symmetry.operations import SymmetryOperation
 
 __all__ = ["DissociatedCandidate", "DissociatedCandidates", "dissociated_candidates"]
 
@@ -49,7 +57,8 @@ class DissociatedCandidate:
     distances_A: tuple
     multiplicity: int
 
-    def record(self, site_names=None) -> dict:
+    def record(self, site_names: Mapping[str, str] | None = None) -> dict:
+        """The candidate as a row of a table; ``site_names`` -- ``{label: name}`` to show."""
         names = site_names or {}
         shown = [names.get(s.label, s.label) for s in self.sites]
         return dict(label=self.label, name=self.name,
@@ -83,7 +92,7 @@ class DissociatedCandidates:
         """Placements in the cell the candidates stand for."""
         return sum(c.multiplicity for c in self.candidates)
 
-    def table(self, site_names=None) -> str:
+    def table(self, site_names: Mapping[str, str] | None = None) -> str:
         """The candidates as a Markdown table."""
         names = site_names or {}
         kept = []
@@ -112,11 +121,13 @@ def _pair_distances(x, cell, pbc) -> tuple:
                  for i, j in itertools.combinations(range(len(x)), 2))
 
 
-def dissociated_candidates(slab, fragments, *, kinds=METAL_SITE_KINDS,
-                           operations=None, height_A: float | str = "bonded",
+def dissociated_candidates(slab: Atoms, fragments: Sequence[str], *,
+                           kinds: Iterable[str] = METAL_SITE_KINDS,
+                           operations: Iterable[SymmetryOperation] | None = None,
+                           height_A: float | str = "bonded",
                            min_distance_A: float | None = None,
                            max_distance_A: float | None = None,
-                           valences=None) -> DissociatedCandidates:
+                           valences: Mapping[str, int] | None = None) -> DissociatedCandidates:
     """Every symmetry-distinct placement of the atoms ``fragments`` (element
     symbols, ``("H", "H")`` for H2) on the sites of ``slab``, one atom per
     site.

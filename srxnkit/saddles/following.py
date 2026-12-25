@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, replace
+from typing import TYPE_CHECKING
 
 import numpy as np
 
@@ -43,6 +44,12 @@ from .curvature import DEFAULT_SEPARATION_A, finite_difference_hessian, lanczos_
 from .objective import as_counted, max_atom_norm
 from .optimize import minimize
 from .results import MinimizationResult, MinimumResult, SaddleResult
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from typing import Any
+
+    from numpy.typing import ArrayLike
 
 __all__ = [
     "EigenvectorFollowingSettings",
@@ -59,7 +66,8 @@ __all__ = [
 logger = logging.getLogger(__name__)
 
 
-def bofill_update(hessian, step, gradient_change) -> np.ndarray:
+def bofill_update(hessian: np.ndarray, step: np.ndarray,
+                  gradient_change: np.ndarray) -> np.ndarray:
     """Bofill's mixture of the symmetric-rank-one and Powell updates."""
     s = np.asarray(step, float)
     xi = np.asarray(gradient_change, float) - hessian @ s
@@ -73,7 +81,8 @@ def bofill_update(hessian, step, gradient_change) -> np.ndarray:
     return 0.5 * (updated + updated.T)
 
 
-def prfo_step(eigenvalues, gradient_components, followed: int | None) -> np.ndarray:
+def prfo_step(eigenvalues: ArrayLike, gradient_components: ArrayLike,
+              followed: int | None) -> np.ndarray:
     """The P-RFO step in the eigenbasis.
 
     ``followed`` is the index maximized along; ``None`` minimizes along all
@@ -141,7 +150,8 @@ class FollowingSettings:
                        not_negative=dict(fmax=self.fmax))
 
 
-def lowest_modes(obj, x, forces, settings: FollowingSettings, seed: int = 0):
+def lowest_modes(obj: Any, x: np.ndarray, forces: np.ndarray,
+                 settings: FollowingSettings, seed: int = 0) -> tuple:
     """``(curvatures, unit modes, method, force calls)``, lowest first.
 
     The Hessian route returns every eigenpair outside the rigid-motion space;
@@ -291,14 +301,15 @@ def _adapted_trust(trust: float, largest: float, change: float, predicted: float
     return trust
 
 
-def eigenvector_following(objective, x0, *, order: int = 1, mode_hint=None,
-                          hessian=None, initial_hessian=None,
-                          fmax: float = 0.01, max_steps: int = 200,
-                          trust_radius_A: float = 0.1, recompute_every: int = 0,
+def eigenvector_following(objective: Callable, x0: ArrayLike, *, order: int = 1,
+                          mode_hint: ArrayLike | None = None,
+                          hessian: ArrayLike | None = None,
+                          initial_hessian: np.ndarray | None = None, fmax: float = 0.01,
+                          max_steps: int = 200, trust_radius_A: float = 0.1,
+                          recompute_every: int = 0,
                           delta_A: float = DEFAULT_SEPARATION_A,
                           curvature_floor_eV_A2: float = 1.0e-3,
-                          max_energy_rise_eV: float = 5.0,
-                          max_refreshes: int = 5,
+                          max_energy_rise_eV: float = 5.0, max_refreshes: int = 5,
                           rigid: str = "none") -> SaddleResult:
     """Converge on a stationary point with ``order`` negative curvatures (0 or 1).
 
@@ -412,12 +423,13 @@ def eigenvector_following(objective, x0, *, order: int = 1, mode_hint=None,
         start_energy_eV=start_energy, hessian_refreshes=known.refreshes)
 
 
-def leave_extra_negative_modes(objective, x_saddle, mode, *, fmax: float = 0.005,
+def leave_extra_negative_modes(objective: Callable, x_saddle: np.ndarray,
+                               mode: ArrayLike | None, *, fmax: float = 0.005,
                                max_steps: int = 200, recompute_every: int = 10,
                                displacement_A: float = 0.05, max_cycles: int = 3,
                                delta_A: float = DEFAULT_SEPARATION_A,
                                curvature_floor_eV_A2: float = 1.0e-4,
-                               soft_direction=None,
+                               soft_direction: ArrayLike | None = None,
                                rigid: str = "none") -> SaddleResult:
     """The first-order saddle beside a higher-order one along its soft modes.
 
@@ -511,10 +523,9 @@ def leave_extra_negative_modes(objective, x_saddle, mode, *, fmax: float = 0.005
         escaped_modes=escaped)
 
 
-def relax_with_mode_following(objective, x0,
-                              settings: FollowingSettings = FollowingSettings(),
-                              *, rigid: str = "none", seed: int = 0,
-                              ) -> MinimumResult:
+def relax_with_mode_following(objective: Callable, x0: ArrayLike,
+                              settings: FollowingSettings = FollowingSettings(), *,
+                              rigid: str = "none", seed: int = 0) -> MinimumResult:
     """Relax to a stationary point, then leave it along any negative mode.
 
     Each cycle: minimize; find the lowest curvature; stop if it is above
@@ -578,11 +589,11 @@ def relax_with_mode_following(objective, x0,
                          cycles=cycles, reason=reason)
 
 
-def descend_from_saddle(objective, x_saddle, mode, *, displacement_A: float = 0.1,
-                        fmax: float = 0.01, max_steps: int = 5000,
-                        max_step: float = 0.2, rigid: str = "none",
-                        true_minima: FollowingSettings | None = None,
-                        ) -> dict[str, MinimizationResult]:
+def descend_from_saddle(objective: Callable, x_saddle: np.ndarray, mode: np.ndarray, *,
+                        displacement_A: float = 0.1, fmax: float = 0.01,
+                        max_steps: int = 5000, max_step: float = 0.2,
+                        rigid: str = "none",
+                        true_minima: FollowingSettings | None = None) -> dict[str, MinimizationResult]:
     """Relax from the saddle displaced each way along ``mode``.
 
     ``"plus"`` is the side ``+mode`` points to.  Started off the saddle along

@@ -20,7 +20,12 @@ pytest.importorskip("ase")
 from ase import Atoms
 from pair_morse import PairMorse
 
-from srxnkit.networks import gas_phase_network, prune
+from srxnkit.networks import (
+    NetworkArtifact,
+    RealizedNetworkArtifact,
+    gas_phase_network,
+    prune,
+)
 from srxnkit.networks.compute_gas import (
     MIN_SATURATION_EVENTS,
     _apart,
@@ -128,7 +133,8 @@ def test_pruned_network_gets_bands_between_complexes():
 def test_explore_gas_network_runs_end_to_end():
     out = explore_gas_network(network(), [TICL4, WATER], PairMorse(), max_step_eV=10.0,
                               bands=False, settings=RELAX)
-    assert set(out) >= {"network", "realized", "pruned", "bands", "guards"}
+    assert set(out) == NetworkArtifact.__required_keys__
+    assert set(out["realized"]) <= set(RealizedNetworkArtifact.__annotations__)
     assert out["guards"].verdicts[0].id == "law.atom_balance"
     assert out["guards"].verdicts[0].severity == Severity.PASS
 

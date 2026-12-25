@@ -24,6 +24,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from functools import cache
 from itertools import product
+from typing import TYPE_CHECKING
 
 import numpy as np
 
@@ -31,6 +32,7 @@ from ..graphs.bonds import bonded_neighbors, bridge_bonds, connected_pieces
 from ..graphs.contacts import contact_distance
 from ..graphs.elements import is_metal
 from ..graphs.relabeling import metal_centers_and_fragments, unwrapped_piece
+from ..graphs.roles import AtomRole, StructureRoles
 from ..numerics import (
     check_positions,
     kabsch_rotation,
@@ -39,6 +41,13 @@ from ..numerics import (
     rotation_onto,
     unit_vector,
 )
+from ..numerics.accel import compiled, threads
+from ..numerics.primitives import compiled_lattice
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterable, Sequence
+
+    from numpy.typing import ArrayLike
 
 __all__ = [
     "Piece",
@@ -82,7 +91,7 @@ PAIRS_AT_ONCE = 500_000
 BOWS_A = (1.5, 3.0, 4.5, 6.0)
 
 
-def bond_set(bonds) -> set:
+def bond_set(bonds: Iterable[tuple]) -> set:
     """``bonds`` as pairs of integers, the lower first."""
     return {(min(int(i), int(j)), max(int(i), int(j))) for i, j in bonds}
 
@@ -117,7 +126,7 @@ def _angle_about(axis, a, b) -> float:
     return float(np.arctan2(turned, kept))
 
 
-def rotations_between(u, v) -> list:
+def rotations_between(u: np.ndarray, v: np.ndarray) -> list:
     """``(axis, angle)`` of rotations taking direction ``u`` to ``v``."""
     cos = float(np.clip(u @ v, -1.0, 1.0))
     if cos > np.cos(np.deg2rad(15.0)):
@@ -204,10 +213,35 @@ def _joints(atoms, bonds, roots) -> tuple[tuple, tuple]:
                        for k, rows in carried.items() if rows)
 
 
-def split_pieces(symbols, shared, mobile) -> list[Piece]:
+def _centers_and_ligands(symbols, mobile, shared, roles) -> tuple[list, list]:
+    """:func:`~srxnkit.graphs.relabeling.metal_centers_and_fragments`, but where
+    ``roles`` call an atom a ligand's, it is one, a metal or not, and a precursor's
+    atom that holds a ligand is a center, a metal or not.  A group is a ligand of
+    its own when a center holds it, whatever else it is bonded to."""
+    if roles is None or not roles.of(AtomRole.LIGAND):
+        return metal_centers_and_fragments(symbols, mobile, shared)
+    of_ligand, named = roles.of(AtomRole.LIGAND), roles.group_of
+    precursor = roles.of(AtomRole.PRECURSOR)
+    near = bonded_neighbors(range(len(symbols)), shared)
+    centers = [i for i in mobile if i not in of_ligand and (
+        is_metal(symbols[i]) or i in precursor and near[i] & of_ligand)]
+    rest, held = [i for i in mobile if i not in centers], set(centers)
+
+    def alike(i, j):
+        """Whether a bond joins atoms of one piece."""
+        return named.get(i) == named.get(j) or not (i in named and j in named)
+
+    pieces = connected_pieces(rest, [b for b in shared if alike(*b)])
+    loose = {i for p in pieces if not any(near[i] & held for i in p) for i in p}
+    return centers, connected_pieces(
+        rest, [b for b in shared if alike(*b) or loose & set(b)])
+
+
+def split_pieces(symbols: Sequence[str], shared: Iterable[tuple], mobile: Iterable[int],
+                 roles: StructureRoles | None = None) -> list[Piece]:
     """The mobile atoms that are no metal, as the pieces the bonds ``shared``
-    by both ends hold together."""
-    centers, fragments = metal_centers_and_fragments(symbols, mobile, shared)
+    by both ends hold together, or as ``roles`` say."""
+    centers, fragments = _centers_and_ligands(symbols, mobile, shared, roles)
     out = []
     for atoms in fragments:
         inside = set(atoms)
@@ -280,10 +314,20 @@ class _Contacts:
         reach = size[:, None] + floor.max(axis=0, initial=0.0)
         near = _length(seen).min(axis=1) < reach
         some, atoms = np.flatnonzero(near.any(axis=1)), np.flatnonzero(near.any(axis=0))
+        # no other image of an atom can touch a piece small in the cell
+        whole = not len(some) or reach[some][:, atoms].max(initial=0.0) < self.image.half
+        if compiled() is not None:
+            shape = (len(some), len(y), len(atoms), 3)
+            out[some] = compiled().worst_overlap(
+                seen[some][:, :, atoms] if whole
+                else np.broadcast_to(y[:, atoms], shape),
+                around[some] if whole else ways[some], floor[:, atoms],
+                None if whole else compiled_lattice(self.image.cell, self.image.pbc),
+                threads())
+            return out
         # a few at a time: a slab has many atoms
         many = max(1, PAIRS_AT_ONCE // max(1, ways.shape[1] * ways.shape[2] * len(atoms)))
         for few in (some[k:k + many] for k in range(0, len(some), many)):
-            # no other image of an atom can touch a piece small in the cell
             d = (seen[few][:, :, None, atoms] - around[few][:, :, :, None]
                  if reach[few][:, atoms].max() < self.image.half
                  else self.image(y[None, :, None, atoms] - ways[few][:, :, :, None]))
@@ -378,6 +422,12 @@ def _ways(piece, a, b, frame, center, times, passing) -> tuple[np.ndarray, np.nd
     return np.array(out), np.zeros(len(out))
 
 
+def _least(price) -> int:
+    """The first of the ways that cost the least: mirror images cost the same
+    but for the last digits, which are not to choose."""
+    return int(np.argmin(np.round(price, 9)))
+
+
 def _chosen(alone, against, far) -> tuple[float, list]:
     """``(price, way for each piece)``, least in total: ``alone[p][w]`` the
     price of way ``w`` of piece ``p``, ``against(p, q, v)`` those of all ways
@@ -386,14 +436,14 @@ def _chosen(alone, against, far) -> tuple[float, list]:
     overlaps."""
     n = len(alone)
     best = (np.inf, [])
-    starts = [[int(np.argmin(v)) for v in alone]]
+    starts = [[_least(v) for v in alone]]
     starts += [[w % len(v) for v in alone] for w in range(max(map(len, alone), default=0))]
     for pick in starts:
         for _ in range(20):
             before = list(pick)
             for p in range(n):
                 price = alone[p] + sum(against(p, q, pick[q]) for q in range(n) if q != p)
-                pick[p] = int(np.argmin(price))
+                pick[p] = _least(price)
             if pick == before:
                 break
         total = sum(alone[p][pick[p]] for p in range(n)) + sum(
@@ -405,10 +455,14 @@ def _chosen(alone, against, far) -> tuple[float, list]:
     return best
 
 
-def cheapest_motion(symbols, a, b, shared, mobile, image, times) -> tuple[float, np.ndarray]:
+def cheapest_motion(symbols: Sequence[str], a: np.ndarray, b: np.ndarray,
+                    shared: Iterable[tuple], mobile: Iterable[int], image: Callable,
+                    times: np.ndarray,
+                    roles: StructureRoles | None = None) -> tuple[float, np.ndarray]:
     """``(price, positions at times)`` of the least-priced motion."""
-    pieces = split_pieces(symbols, shared, mobile)
-    metals = [i for i in mobile if is_metal(symbols[i])]
+    pieces = split_pieces(symbols, shared, mobile, roles)
+    inside = {i for p in pieces for i in p.atoms}
+    metals = [i for i in mobile if i not in inside]
     molecules = _molecules(metals, pieces, shared)
     home = {m: k for k, some in enumerate(molecules) for m in some}
     contacts = _Contacts(symbols, a, b, image)
@@ -500,9 +554,11 @@ def cheapest_motion(symbols, a, b, shared, mobile, image, times) -> tuple[float,
     return best[:2]
 
 
-def checked_ends(positions, final, symbols, held, cell, pbc) -> tuple:
+def checked_ends(positions: ArrayLike, final: ArrayLike, symbols: Sequence[str],
+                 held: Iterable[int], cell: ArrayLike | None, pbc: Sequence[bool],
+                 roles: StructureRoles | None = None) -> tuple:
     """``(initial, final, mobile atoms, shortest periodic image)`` of two ends
-    that describe the same atoms."""
+    that describe the same atoms; the obstacles among ``roles`` are held too."""
     a, b = np.array(positions, float), np.array(final, float)
     if a.shape != b.shape or len(a) != len(symbols):
         raise ValueError("the ends and the symbols must describe the same atoms")
@@ -512,11 +568,12 @@ def checked_ends(positions, final, symbols, held, cell, pbc) -> tuple:
     cell = np.eye(3) if cell is None else np.asarray(cell, float)
 
     image = _Image(cell, pbc)
-    held = set(held)
+    held = set(held) if roles is None else set(held) | roles.obstacles
     return a, b, [i for i in range(len(a)) if i not in held], image
 
 
-def unwrapped_onto(a, b, bonds, mobile, image) -> np.ndarray:
+def unwrapped_onto(a: np.ndarray, b: np.ndarray, bonds: Iterable[tuple],
+                   mobile: Iterable[int], image: Callable) -> np.ndarray:
     """``b`` with every mobile piece whole and in the image nearest ``a``."""
     b = b.copy()
     for piece in connected_pieces(mobile, bonds):

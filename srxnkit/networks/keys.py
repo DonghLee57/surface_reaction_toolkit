@@ -3,9 +3,14 @@ or the symmetry operation it is seen through."""
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from ..graphs.identity import digest, refined_colorings
 from ..reactions.states import NetworkState
 from ..validation.verdicts import Severity, Verdict
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Mapping, Sequence
 
 __all__ = ["canonical_key"]
 
@@ -30,7 +35,8 @@ def _wl_keys(state: NetworkState, framework, perms) -> list:
     return [digest(";".join(names) + "#" + ledger) for names in refined]
 
 
-def canonical_key(state: NetworkState, framework, permutations=None) -> str:
+def canonical_key(state: NetworkState, framework: Iterable[int],
+                  permutations: Iterable[Sequence[int]] | None = None) -> str:
     """The state's key: Weisfeiler-Lehman colors with framework atoms
     labeled by site, minimized over the slab's atom ``permutations``
     (identity when none are given)."""
@@ -39,7 +45,11 @@ def canonical_key(state: NetworkState, framework, permutations=None) -> str:
     return min(_wl_keys(state, framework, perms))
 
 
-def check_permutations(root: NetworkState, framework, permutations):
+def check_permutations(root: NetworkState, framework: Iterable[int],
+                       permutations: Iterable[Sequence[int]]) -> None:
+    """Refuse a permutation that does not carry ``root`` and its framework onto
+    themselves: it would give two different states one key.
+    """
     sym = root.symbols
     keys = _wl_keys(root, framework, [None, *permutations])
     for k, p in enumerate(permutations):
@@ -85,7 +95,9 @@ def _isomorphic(a: NetworkState, b: NetworkState, framework, permutations) -> bo
     return False
 
 
-def resolved_key(child, key, states, found, framework, perms) -> tuple:
+def resolved_key(child: NetworkState, key: str, states: Mapping[str, NetworkState],
+                 found: dict, framework: Iterable[int],
+                 perms: Iterable[Sequence[int]] | None) -> tuple:
     """The key of ``child`` among ``key``, ``key~1``, ``key~2`` ...: the first
     variant whose representative it is isomorphic to, else a new variant;
     and whether that new variant is a collision."""
@@ -101,6 +113,7 @@ def resolved_key(child, key, states, found, framework, perms) -> tuple:
 
 
 def collision_verdict(collisions: int, n_states: int) -> Verdict:
+    """How many states that share a key an exact test told apart."""
     if not collisions:
         return Verdict("network.key_collision", Severity.PASS,
                        f"every merge of {n_states} states confirmed by an exact "

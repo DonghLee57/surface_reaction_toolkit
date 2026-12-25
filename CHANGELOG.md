@@ -1,5 +1,35 @@
 # Changelog
 
+## Unreleased (0.2.0)
+
+### Added
+
+- `srxnkit.graphs.roles`: what each atom is there for (`StructureRoles`, `AtomRole`),
+  with groups and frozen atoms, kept in `Atoms.info` and through a file. Networks,
+  embedding, ligand matching and first images take `roles` and read them from the
+  structures: no step breaks or forms a bond of a protected atom, and ligands turn as
+  one piece. `validation.role_checks`, and the verdict `network.role_integrity`.
+  Without roles nothing changes.
+- Optional kernels in C++ with OpenMP (`python -m srxnkit.numerics.build_kernels`, extra
+  `accel`) for `neighbors_within`, `minimum_image`, the energy of an embedding and the
+  checks of images: 6 to 18 times faster on one thread, equal to the Python to 1e-11.
+  `numerics.accel` switches them; `SRXNKIT_NO_ACCEL=1` leaves them out.
+- `n_workers` for `embed_graph`, `network_structures`, `realize_network`, the bands and
+  `explore_*` functions of `networks`, and the candidates of `surfaces`; the result is
+  that of one process. `numerics.parallel`.
+- The keys of every artifact as types: `atoms.artifact_types`,
+  `networks.artifact_types`.
+- User guide: roles, all settings on one page, speed.
+
+### Changed
+
+- `surfaces.coordination_numbers` and, above 64 atoms, `bond_pairs` search by cells: with the kernels 20
+  and 7 times faster for 256 and 576 atoms. The result is the same.
+- `atoms`, `surfaces` and `networks` load their modules on demand: 5 ms to import
+  instead of 300 to 540.
+- Every public function has a docstring and types for its arguments and result, which a
+  test holds.
+
 ## 0.1.0
 
 ### Added

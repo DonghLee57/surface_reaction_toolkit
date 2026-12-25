@@ -11,6 +11,11 @@ import json
 import re
 import shutil
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from typing import Any
 
 __all__ = ["file_stem", "write_json", "write_json_preserving"]
 
@@ -35,12 +40,14 @@ def file_stem(name: str) -> str:
     return _NOT_IN_FILE_NAMES.sub("_", str(name))
 
 
-def write_json_preserving(path, value, *, indent=2, default=str) -> Path:
+def write_json_preserving(path: str | Path, value: Any, *, indent: int = 2,
+                          default: Callable = str) -> Path:
     """Atomically write JSON, preserving a different previous revision."""
     return write_json(path, value, preserve=True, indent=indent, default=default)
 
 
-def write_json(path, value, *, preserve: bool, indent=2, default=str) -> Path:
+def write_json(path: str | Path, value: Any, *, preserve: bool, indent: int = 2,
+               default: Callable = str) -> Path:
     """Atomically write JSON.  A different record already there is kept under
     ``.history/`` with ``preserve``, and replaced without."""
     path = Path(path)

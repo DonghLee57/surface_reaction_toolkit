@@ -32,12 +32,17 @@ from __future__ import annotations
 import math
 from collections import Counter
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from ..numerics import check_cell, check_positions, check_settings, reduced_lattice
 from ..symmetry import crystal_operations, crystal_symmetry, face_exchange_operations
 from ..validation.verdicts import GuardReport, Severity, Verdict
+
+if TYPE_CHECKING:
+    from ase import Atoms
+    from numpy.typing import ArrayLike
 
 __all__ = ["SlabTermination", "generate_slabs"]
 
@@ -369,8 +374,9 @@ class _Stacking:
         return _tasker(charges, heights, self.labels, self.order_below(top_plane), self.tol_A)
 
 
-def generate_slabs(bulk, miller, *, min_thickness_A: float, vacuum_A: float,
-                   tol_A: float = 0.05, oxidation_states: dict | None = None,
+def generate_slabs(bulk: Atoms, miller: ArrayLike, *, min_thickness_A: float,
+                   vacuum_A: float, tol_A: float = 0.05,
+                   oxidation_states: dict | None = None,
                    max_terminations: int | None = None, equal_faces: bool = False,
                    fixed_layers: int | None = None,
                    fixed_thickness_A: float | None = None) -> list:

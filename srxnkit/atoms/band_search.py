@@ -4,6 +4,7 @@ jumps, and the saddle at a maximum refined."""
 from __future__ import annotations
 
 from dataclasses import replace
+from typing import TYPE_CHECKING
 
 import numpy as np
 
@@ -23,16 +24,29 @@ from .objective import largest_displacement
 from .path_settings import MAX_BANDS, REFINE_STARTS
 from .saddle_search import run_saddle_search
 
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+    from typing import Any
+
+    from ase import Atoms
+    from numpy.typing import ArrayLike
+
+    from ..saddles.objective import CountedObjective
+    from ..saddles.results import NEBResult
+    from .objective import AtomsObjective
+
 __all__ = ["refine_band_maximum", "relaxed_band", "resolved_top"]
 
 #: how often a refinement that ran out of steps starts again
 MAX_RESTARTS = 2
 
 
-def relaxed_band(objective, counted, kind: str, x_initial, x_final, start,
-                 settings: NEBSettings, report: GuardReport, *, tag: str,
-                 interpolation: str = "idpp", string_record=None,
-                 start_record=None) -> tuple:
+def relaxed_band(objective: AtomsObjective, counted: CountedObjective, kind: str,
+                 x_initial: np.ndarray, x_final: np.ndarray,
+                 start: Sequence[ArrayLike] | None, settings: NEBSettings,
+                 report: GuardReport, *, tag: str, interpolation: str = "idpp",
+                 string_record: dict | None = None,
+                 start_record: dict | None = None) -> tuple:
     """The climbing-image band, its three verdicts added to ``report``.
 
     Returns the :class:`~srxnkit.saddles.results.NEBResult`, the band's
@@ -88,7 +102,8 @@ def relaxed_band(objective, counted, kind: str, x_initial, x_final, start,
     return band, record, frames
 
 
-def resolved_top(objective, counted, kind: str, initial, final, band, index: int,
+def resolved_top(objective: AtomsObjective, counted: CountedObjective, kind: str,
+                 initial: Atoms, final: Atoms, band: NEBResult, index: int,
                  settings: NEBSettings, report: GuardReport, *,
                  max_bands: int = MAX_BANDS, tag: str = "path") -> tuple:
     """``(band, index, record, frames)``: the band and image to refine the
@@ -169,9 +184,10 @@ def _restarted(method, counted, x0, tangent, settings, kind, seed) -> SaddleResu
         reason=f"{best.reason}; {again}" if best.reason else again)
 
 
-def refine_band_maximum(refine: str, counted, kind: str, band, index: int,
-                        refine_settings, report: GuardReport, *, tag: str,
-                        seed: int = 0, start: str = "spline") -> SaddleResult:
+def refine_band_maximum(refine: str, counted: CountedObjective, kind: str,
+                        band: NEBResult, index: int, refine_settings: Any,
+                        report: GuardReport, *, tag: str, seed: int = 0,
+                        start: str = "spline") -> SaddleResult:
     """The saddle near image ``index`` of ``band``, by ``"dimer"`` or
     ``"eigenvector"`` following; the verdict on how far it moved from where
     it started is added to ``report``.

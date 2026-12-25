@@ -28,7 +28,9 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from functools import partial
 from itertools import combinations
+from typing import TYPE_CHECKING
 
 import numpy as np
 
@@ -45,8 +47,21 @@ from ..graphs.elements import (
     TRIPLE_BOND_RADIUS_A,
     is_metal,
 )
-from ..numerics import check_positions, minimum_image, neighbors_within, spanning_cell
+from ..graphs.roles import AtomRole, StructureRoles
+from ..numerics import (
+    check_positions,
+    minimum_image,
+    neighbors_within,
+    parallel_map,
+    spanning_cell,
+)
+from ..numerics.accel import compiled, threads
 from ..reactions import multiple_bonds
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from numpy.typing import ArrayLike
 
 __all__ = ["APART_SCALE", "Embedding", "embed_graph"]
 
@@ -309,7 +324,6 @@ class _Crowding:
 def _minimized(step: _Step, springs: tuple, crowding: _Crowding, x, repulsion, iterations):
     """``x`` with the mobile atoms where the springs, ``(pairs, target,
     stiffness, only a lower bound)``, and the crowding of ``x`` pull them."""
-    from scipy.optimize import minimize
     pairs, target, stiff, lower = springs
     n, mobile = step.n, step.mobile
     i, j, shift, low = crowding.pairs(x, 1.5)
@@ -319,8 +333,12 @@ def _minimized(step: _Step, springs: tuple, crowding: _Crowding, x, repulsion, i
     moved = np.r_[fixed_image, shift]
     d0, k = np.r_[target, low], np.r_[stiff, np.full(len(low), repulsion)]
     one_sided = np.r_[lower, np.ones(len(low), bool)]
+    if compiled() is not None:
+        at = compiled().Springs(x, mobile, a, b, moved, d0, k, one_sided)
+        return _descended(lambda v: at.energy(v, threads()), x, mobile, iterations)
     # by component, and all ends in one sum: called tens of thousands of times
     y, moved, twice = x.T.copy(), moved.T, 2 * k
+    all_one = np.zeros(len(a), int)
     ends = (np.concatenate([b, a]) + n * np.arange(3)[:, None]).ravel()
 
     def energy(v):
@@ -331,8 +349,16 @@ def _minimized(step: _Step, springs: tuple, crowding: _Crowding, x, repulsion, i
         off[one_sided & (off > 0)] = 0.0
         g = twice * off / r * d
         grad = np.bincount(ends, np.concatenate([g, -g], axis=1).ravel(), 3 * n)
-        return float(k @ off**2), grad.reshape(3, n)[:, mobile].T.ravel()
+        # added in turn, as the gradient is: a library's product rounds its own way
+        return (float(np.bincount(all_one, k * off**2, 1)[0]),
+                grad.reshape(3, n)[:, mobile].T.ravel())
 
+    return _descended(energy, x, mobile, iterations)
+
+
+def _descended(energy, x, mobile, iterations):
+    """``x`` with ``mobile`` at a minimum of ``energy(flat positions)``."""
+    from scipy.optimize import minimize
     out = minimize(energy, x[mobile].ravel(), jac=True, method="L-BFGS-B",
                    options=dict(maxiter=iterations))
     placed = x.copy()
@@ -373,12 +399,13 @@ def _judged(step: _Step, crowding: _Crowding, lengths_wanted: dict, x) -> Embedd
                      closest, pair, stretch, tuple(_inverted(step, x)))
 
 
-def embed_graph(positions, symbols, bonds: Iterable, mobile: Iterable, *,
-                cell=None, pbc=(False, False, False),
-                reference=None, known_bonds: Iterable | None = None,
-                contacts: Mapping | None = None,
-                max_iterations: int = 300, restarts: int = 0,
-                seed: int = 0) -> Embedding:
+def embed_graph(positions: ArrayLike, symbols: Sequence[str], bonds: Iterable,
+                mobile: Iterable, *, cell: ArrayLike | None = None,
+                pbc: Sequence[bool] = (False, False, False),
+                reference: np.ndarray | None = None,
+                known_bonds: Iterable | None = None, contacts: Mapping | None = None,
+                roles: StructureRoles | None = None, max_iterations: int = 300,
+                restarts: int = 0, seed: int = 0, n_workers: int = 1) -> Embedding:
     """Move the ``mobile`` atoms so that the structure has the graph ``bonds``.
 
     ``positions`` are the start.  ``reference`` (default: the start) is a
@@ -386,16 +413,24 @@ def embed_graph(positions, symbols, bonds: Iterable, mobile: Iterable, *,
     it shows): what the two graphs share keeps its lengths and angles.
     ``contacts`` -- ``{(i, j): distance}`` of pairs to hold near each other
     without a bond.  Indices throughout; everything not mobile is held.
+    ``roles`` -- what the atoms are there for: a substrate, an inhibitor, a
+    spectator and a frozen atom are held even when ``mobile`` names them, and
+    keep the others off; with ``restarts`` each group of ligand atoms turns by
+    itself, whatever else it is bonded to.
 
     The springs have local minima: an atom can be held on the wrong side of
     its neighbors.  With ``restarts``, a result that is not
     :meth:`~Embedding.sound` is tried again that many times, each mobile piece
     of the graph turned at random (from ``seed``) about the held atoms it is
-    bonded to, or moved aside when it is bonded to none, and the best result is kept: fewest wrong bonds and inverted
-    centers, then the farthest closest contact.
+    bonded to, or moved aside when it is bonded to none, and the best result is
+    kept: fewest wrong bonds and inverted centers, then the farthest closest
+    contact.  ``n_workers`` processes try them side by side, to the same result;
+    starting them takes a second or so, a small structure a few hundredths.
     """
     symbols = list(symbols)
     start = check_positions(positions, len(symbols)).copy()
+    if roles is not None:
+        mobile = {int(i) for i in mobile} - roles.obstacles
     known_at = start if reference is None else check_positions(
         reference, len(symbols), what="the reference positions").copy()
     step = _Step(start, symbols, bonds, mobile, cell, pbc, known_at, known_bonds)
@@ -412,25 +447,42 @@ def embed_graph(positions, symbols, bonds: Iterable, mobile: Iterable, *,
                np.array([v[1] for v in springs.values()]),
                np.array([v[2] for v in springs.values()], bool))
 
-    def solved(x):
-        for repulsion in (0.5, 5.0, 5.0, 5.0):       # soft first, to pass by
-            last = x
-            x = _minimized(step, held_by, crowding, x, repulsion, max_iterations)
-            if np.abs(x - last).max() < 0.01:
-                break
-        return _judged(step, crowding, lengths_wanted, x)
-
-    best = solved(start.copy())
+    given = step, held_by, crowding, lengths_wanted, max_iterations
+    best = _solved(*given, start.copy())
     if restarts and not best.sound():
         rng = np.random.default_rng(seed)
-        moving = connected_pieces(np.flatnonzero(step.is_mobile), step.bonds)
-        for _ in range(restarts):
-            got = solved(_turned(start, moving, step.nb, step.is_mobile, step.image, rng))
+        moving = _turning_pieces(step, roles)
+        again = (_turned(start, moving, step.nb, step.image, rng) for _ in range(restarts))
+        # one after the other, those after a sound one are not looked at
+        for got in (map(partial(_solved, *given), again) if n_workers == 1 else
+                    parallel_map(_solved, again, *given, n_workers=n_workers)):
             if _rank(got) < _rank(best):
                 best = got
             if best.sound():
                 break
     return best
+
+
+def _solved(step, held_by, crowding, lengths_wanted, iterations, x) -> Embedding:
+    """``x`` relaxed on the springs, and judged."""
+    for repulsion in (0.5, 5.0, 5.0, 5.0):       # soft first, to pass by
+        last = x
+        x = _minimized(step, held_by, crowding, x, repulsion, iterations)
+        if np.abs(x - last).max() < 0.01:
+            break
+    return _judged(step, crowding, lengths_wanted, x)
+
+
+def _turning_pieces(step: _Step, roles) -> list:
+    """What turns as one when an embedding is tried again: the mobile pieces of
+    the graph, and then, by ``roles``, each ligand about what holds it."""
+    mobile = np.flatnonzero(step.is_mobile).tolist()
+    pieces = connected_pieces(mobile, step.bonds)
+    if roles is None:
+        return pieces
+    own = [sorted(set(some) & set(mobile))
+           for some in roles.groups_of(AtomRole.LIGAND).values()]
+    return pieces + [p for p in own if p and p not in pieces]
 
 
 def _rank(e: Embedding) -> tuple:
@@ -441,25 +493,25 @@ def _rank(e: Embedding) -> tuple:
     return (wrong + len(e.inverted), wrong, -min(e.closest, 1.0), e.stretch)
 
 
-def _turned(x, pieces, nb, is_mobile, image, rng):
-    """``x`` with each mobile piece turned at random about the held atoms it
+def _turned(x, pieces, nb, image, rng):
+    """``x`` with each of ``pieces``, in turn, turned at random about the atoms it
     is bonded to.  One bonded to none is turned about its own center and moved
     up to :data:`_FREE_SHIFT_A`: made between two atoms that bond when it
     leaves (the H2 of ``H3Si-SiH3 -> H2Si=SiH2 + H2``), it keeps them apart
     however it is turned."""
     from scipy.spatial.transform import Rotation
-    y = x.copy()
+    x = x.copy()
     for piece in pieces:
-        anchors = sorted({j for i in piece for j in nb[i] if not is_mobile[j]})
-        rows = np.array(piece)
+        rows, inside = np.array(piece), set(piece)
+        anchors = sorted({j for i in piece for j in nb[i]} - inside)
         if anchors:
             ref = x[anchors[0]]
             center = ref + np.mean([image(x[a] - ref) for a in anchors], axis=0)
         else:
             center = x[rows[0]] + image(x[rows] - x[rows[0]]).mean(axis=0)
         turn = Rotation.random(random_state=rng).as_matrix()
-        y[rows] = center + image(x[rows] - center) @ turn.T
+        x[rows] = center + image(x[rows] - center) @ turn.T
         if not anchors:
             aside = rng.normal(size=3)
-            y[rows] += rng.uniform(0, _FREE_SHIFT_A) * aside / np.linalg.norm(aside)
-    return y
+            x[rows] += rng.uniform(0, _FREE_SHIFT_A) * aside / np.linalg.norm(aside)
+    return x

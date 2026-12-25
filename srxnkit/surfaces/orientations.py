@@ -54,10 +54,19 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from ..numerics import rotation_about, rotation_onto
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Sequence
+
+    from numpy.typing import ArrayLike
+
+    from ..symmetry.operations import SymmetryOperation
+    from .sites import Site
 
 __all__ = [
     "SAME_START_A",
@@ -80,11 +89,16 @@ SAME_START_A = 0.05
 
 @dataclass(frozen=True)
 class Orientation:
+    """How a molecule is turned, from upright on its site: by ``spin_deg`` about its
+    own axis, tilted, and by ``azimuth_deg`` about the site's.
+    """
+
     tilt_deg: float
     azimuth_deg: float
     spin_deg: float
 
     def rotation(self) -> np.ndarray:
+        """The three turns as one matrix."""
         return (_rz(self.azimuth_deg) @ _ry(self.tilt_deg) @ _rz(self.spin_deg))
 
 
@@ -96,7 +110,8 @@ def _ry(deg):
     return rotation_about((0.0, 1.0, 0.0), math.radians(deg))
 
 
-def site_rotations(site, operations, cell, onto=None, tol_A: float = 0.05) -> list:
+def site_rotations(site: Site, operations: Iterable[SymmetryOperation], cell: ArrayLike,
+                   onto: Site | None = None, tol_A: float = 0.05) -> list:
     """The rotations ``W`` of the slab's operations that take ``site`` to ``onto``.
 
     An operation ``x -> W x + t`` takes site ``s`` to ``s'`` when ``W s + t`` is
@@ -121,7 +136,7 @@ def site_rotations(site, operations, cell, onto=None, tol_A: float = 0.05) -> li
     return out
 
 
-def binding_indices(binding, n_atoms: int | None = None) -> tuple:
+def binding_indices(binding: int | Sequence[int], n_atoms: int | None = None) -> tuple:
     """``binding`` as a sorted tuple of atom indices: one atom, or a group
     bound eta-n.
 
@@ -151,7 +166,7 @@ def _plane_normal(points):
     return None
 
 
-def on_one_line(points) -> bool:
+def on_one_line(points: np.ndarray) -> bool:
     """Whether the points -- a binding group -- lie on one line (two atoms
     always do): such a group has a direction of its own, a plane does not."""
     return _plane_normal(np.asarray(points, float)) is None
@@ -211,8 +226,8 @@ def _atom_axis(x, atom, symbols, rest):
     return mean
 
 
-def mirror_image(x, y, symbols, tol_A: float = SAME_START_A * 4,
-                 max_maps: int = 256) -> bool:
+def mirror_image(x: np.ndarray, y: np.ndarray, symbols: Sequence[str],
+                 tol_A: float = SAME_START_A * 4, max_maps: int = 256) -> bool:
     """Whether molecule ``y`` is the mirror image of ``x``, up to a rotation
     and a relabeling the bonds allow (two isopropyls exchanged, their
     methyls).  Two enantiomeric conformers are one on a site with a mirror.
@@ -254,7 +269,8 @@ def mirror_image(x, y, symbols, tol_A: float = SAME_START_A * 4,
     return False
 
 
-def site_frame(positions, binding, symbols=None) -> np.ndarray:
+def site_frame(positions: ArrayLike, binding: int | Sequence[int],
+               symbols: Sequence[str] | None = None) -> np.ndarray:
     """Positions with the binding atom -- or the centroid of a binding group
     (:func:`binding_indices`) -- at the origin and the rest along +z.
 
@@ -291,7 +307,7 @@ def site_frame(positions, binding, symbols=None) -> np.ndarray:
     return x
 
 
-def angle_grid(step_deg) -> list:
+def angle_grid(step_deg: float | None) -> list:
     """Angles 0, step, 2 step, ... below 360 degrees; ``[0]`` for ``None``."""
     if step_deg is None:
         return [0.0]
@@ -301,7 +317,9 @@ def angle_grid(step_deg) -> list:
     return [k * 360.0 / n for k in range(n)]
 
 
-def orientations(tilts_deg=(0.0,), azimuth_step_deg=None, azimuths_deg=None) -> list:
+def orientations(tilts_deg: Sequence[float] = (0.0,),
+                 azimuth_step_deg: float | None = None,
+                 azimuths_deg: Sequence[float] | None = None) -> list:
     """Every ``Orientation`` on the grid; spin is turned only off upright.
 
     ``azimuths_deg`` replaces the grid of azimuths by the given ones (those of
@@ -324,7 +342,7 @@ def orientations(tilts_deg=(0.0,), azimuth_step_deg=None, azimuths_deg=None) -> 
     return out
 
 
-def in_plane_images(d, cell) -> np.ndarray:
+def in_plane_images(d: np.ndarray, cell: ArrayLike) -> np.ndarray:
     """The images of the displacement ``d`` (2,) up to two lattice vectors of
     the surface ``cell`` from the rounded one, ``(25, 2)``.
 
@@ -338,7 +356,8 @@ def in_plane_images(d, cell) -> np.ndarray:
     return (f - np.round(f) + steps) @ a
 
 
-def site_azimuths(site, every_site, cell, axis=None, tol_A: float = 0.1) -> list:
+def site_azimuths(site: Site, every_site: Sequence[Site], cell: ArrayLike,
+                  axis: np.ndarray | None = None, tol_A: float = 0.1) -> list:
     """Azimuths (degrees, in the site's frame) from ``site`` toward the
     nearest sites of every orbit label in ``every_site``, itself included.
 
@@ -368,7 +387,9 @@ def site_azimuths(site, every_site, cell, axis=None, tol_A: float = 0.1) -> list
     return sorted(azimuths)
 
 
-def same_arrangement(x, y, symbols, rotations, tol_A: float = SAME_START_A) -> bool:
+def same_arrangement(x: np.ndarray, y: np.ndarray, symbols: Sequence[str],
+                     rotations: Iterable[ArrayLike],
+                     tol_A: float = SAME_START_A) -> bool:
     """Whether some site rotation, with like atoms exchanged, maps ``y`` onto ``x``.
 
     ``x`` and ``y`` are molecule positions relative to the same site.

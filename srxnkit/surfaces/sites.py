@@ -24,10 +24,17 @@ oxide exactly as on the hollows of Pt(111).
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from ..numerics import minimum_image, unit_vector
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+    from typing import Any
+
+    from ase import Atoms
 
 __all__ = ["Site", "as_site", "as_sites"]
 
@@ -62,7 +69,7 @@ class Site:
                     self.kind, self.direction, self.atom, self.orbit, self.multiplicity)
 
 
-def as_site(obj, atoms=None, *, element: str = "H") -> Site:
+def as_site(obj: Any, atoms: Atoms | None = None, *, element: str = "H") -> Site:
     """A :class:`Site` from any place record.
 
     ``atoms`` -- the slab the record indexes -- is needed for a dangling bond
@@ -107,7 +114,7 @@ def as_site(obj, atoms=None, *, element: str = "H") -> Site:
     return Site(np.asarray(position, float), str(rest[0]) if rest else "site")
 
 
-def as_sites(objs, atoms=None, *, element: str = "H") -> list:
+def as_sites(objs: Iterable, atoms: Atoms | None = None, *, element: str = "H") -> list:
     """:func:`as_site` of each; refuses an empty list."""
     out = [as_site(o, atoms, element=element) for o in objs]
     if not out:

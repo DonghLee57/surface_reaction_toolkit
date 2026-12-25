@@ -34,17 +34,23 @@ searches and reports what they found.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 import numpy as np
-from scipy.special import erf
 
 from ..numerics import unit_vector
 from .curvature import finite_difference_hessian
 
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterable
+
+    from numpy.typing import ArrayLike
+
 __all__ = ["PushDesign", "PushTrial", "soft_directions", "stiffness_quotient"]
 
 
-def stiffness_quotient(block, coordinates, direction) -> float:
+def stiffness_quotient(block: np.ndarray, coordinates: Iterable[int],
+                       direction: ArrayLike) -> float:
     """How stiff a push is against the softest mode: the curvature along
     ``direction`` (restricted to ``coordinates``), ``d.H.d / d.d``, over the
     lowest eigenvalue of ``block``. 1 is the softest mode itself."""
@@ -53,8 +59,8 @@ def stiffness_quotient(block, coordinates, direction) -> float:
     return float(d @ block @ d / (d @ d)) / softest
 
 
-def soft_directions(objective, x, coordinates, count: int = 3,
-                    stiffness_ratio: float = 3.0,
+def soft_directions(objective: Callable, x: np.ndarray, coordinates: Iterable[int],
+                    count: int = 3, stiffness_ratio: float = 3.0,
                     delta: float = 0.01) -> tuple[list, int]:
     """Up to ``count`` lowest-curvature directions at the minimum ``x`` over
     the flat ``coordinates``, both signs, softest first, as full-length unit
@@ -123,8 +129,10 @@ class PushDesign:
         self._rng = np.random.default_rng(self.seed)
 
     # -- what is known ---------------------------------------------------------
-    def record(self, direction, *, converged: bool, energy_eV=None, mode=None,
-               saddle=None, chosen_by: str = "") -> PushTrial:
+    def record(self, direction: np.ndarray, *, converged: bool,
+               energy_eV: float | None = None, mode: ArrayLike | None = None,
+               saddle: int | None = None, chosen_by: str = "") -> PushTrial:
+        """Keep what a push along ``direction`` led to, for the choice of the next."""
         d = unit_vector(np.ravel(direction), "a push")
         m = None
         if mode is not None:
@@ -148,6 +156,7 @@ class PushDesign:
 
     @property
     def lowest_eV(self) -> float | None:
+        """The lowest energy of a converged push, or ``None``."""
         found = [t.energy_eV for t in self.trials if t.converged and t.energy_eV is not None]
         return min(found) if found else None
 
@@ -161,6 +170,7 @@ class PushDesign:
         return np.exp(-(1.0 - np.clip(a @ b.T, -1.0, 1.0)) / self.length)
 
     def _expected_improvement(self, candidates) -> np.ndarray | None:
+        from scipy.special import erf  # a fifth of a second to import
         done = [t for t in self.trials if t.converged and t.energy_eV is not None]
         if len(done) < 2:
             return None

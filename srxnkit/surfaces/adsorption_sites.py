@@ -26,6 +26,7 @@ many there are per cell.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 import numpy as np
 
@@ -38,6 +39,13 @@ from ..numerics import (
     reduced_lattice,
 )
 from ..symmetry import in_plane_lattice
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+
+    from numpy.typing import ArrayLike
+
+    from ..symmetry.operations import SymmetryOperation
 
 #: nearest neighbors: within this of an element's shortest distance.  Below the
 #: second shell of bcc, 1.155.
@@ -79,7 +87,7 @@ class AdsorptionSite:
         return s + (f"-{self.qualifier}" if self.qualifier else "")
 
 
-def slab_layers(z, tol: float = 0.5) -> np.ndarray:
+def slab_layers(z: np.ndarray, tol: float = 0.5) -> np.ndarray:
     """The layer of each atom from its height ``z``, 0 the outermost: a new
     layer starts more than ``tol`` below the top of the last."""
     z = np.asarray(z, float)
@@ -196,8 +204,9 @@ def _steps_below(p, normal, x, cell, tol) -> tuple:
     return count, int(first // len(shifts))
 
 
-def find_adsorption_sites(positions, cell, numbers, layer_tol_A: float = 0.5,
-                          site_tol_A: float = 0.1, operations=None) -> list:
+def find_adsorption_sites(positions: ArrayLike, cell: ArrayLike, numbers: ArrayLike,
+                          layer_tol_A: float = 0.5, site_tol_A: float = 0.1,
+                          operations: Iterable[SymmetryOperation] | None = None) -> list:
     """Top, bridge and hollow sites in one surface cell of a clean slab.
 
     ``operations`` -- the slab's layer operations, found from the slab when
@@ -350,7 +359,8 @@ def _distinguish(sites) -> None:
                         s.qualifier = tag
 
 
-def site_orbits(sites, cell, operations, tol_A: float = 0.1) -> list:
+def site_orbits(sites: Iterable[AdsorptionSite], cell: ArrayLike,
+                operations: Iterable[SymmetryOperation], tol_A: float = 0.1) -> list:
     """Assign ``orbit`` and ``multiplicity`` in place; returns one
     representative per orbit.  The operations are applied about the slab's
     own origin, so sites must be in the frame the operations were found in."""
