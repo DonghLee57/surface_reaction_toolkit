@@ -647,3 +647,9 @@ potential was run: which steps there are, not how fast.
 - **The families give 1,1-eliminations of H2 only**, as the mechanism does.
   `BondChange` also gives the 1,2-elimination from disilane, which valence
   allows; a barrier decides about it.
+
+## C19: two minima that are mirror images by an exchange
+
+| No. | Where | What went wrong | Cause | What was done | Held by | State |
+|---|---|---|---|---|---|---|
+| F95 | chains of minima | with `permutation_invariant`, two corners of a tetrahedron exchanged were now and then two minima: 12 of 300 times with noise of 1e-15 A, and on some processors of the CI | found: like atoms were matched after the best rotation of the numbering as given, and for a reflection there is no single best one | the orientation as given is tried too, and the nearer match kept | `test_an_exchange_that_is_a_reflection_is_seen_whatever_the_round_off` | fixed |

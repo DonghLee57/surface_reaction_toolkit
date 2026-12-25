@@ -244,3 +244,5 @@
   third hydrogen; an alkene held by one carbon is found.
 - spglib is called without deprecation warnings and without changing its error
   handling for other programs.
+- `connected_path(permutation_invariant=True)`: two minima that differ by an exchange
+  equal to a reflection were sometimes counted as two, depending on round-off.
