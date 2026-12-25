@@ -24,7 +24,7 @@ SHORT = np.sqrt(0.28) * A                        # |-0.6 a1 + 0.4 a2|
 
 
 def test_vibrational_region_distances():
-    from srxnkit.evidence.modes import minimum_image_distances
+    from srxnkit.validation.modes import minimum_image_distances
     cell = np.array([[A, 0, 0], [A / 2, A * np.sqrt(3) / 2, 0], [0, 0, A]]) * 3
     x = np.array([[0.0, 0.0, 0.0], 0.4 * cell[0] + 0.4 * cell[1]])
     got = minimum_image_distances(x, cell, [0])

@@ -24,6 +24,7 @@ from itertools import pairwise
 
 import numpy as np
 
+from ..numerics import check_settings
 from ..saddles.objective import as_counted, max_atom_norm
 from ..saddles.optimize import Fire
 from ..saddles.results import NEBResult
@@ -74,6 +75,9 @@ class NEBSettings:
             raise ValueError("the spring constant must be positive")
         if self.climb_stretch_limit <= 1.0:
             raise ValueError("climb_stretch_limit must be above 1")
+        check_settings(positive=dict(max_step=self.max_step),
+                       not_negative=dict(fmax=self.fmax, max_steps=self.max_steps,
+                                         climb_after_fmax=self.climb_after_fmax))
 
 
 def interpolate(x_initial, x_final, n_images: int) -> list:
@@ -104,6 +108,9 @@ def tangent(previous, current, following, e_previous, e_current, e_following):
     if norm == 0.0:
         t = following - previous
         norm = float(np.linalg.norm(t))
+    if norm == 0.0:
+        raise ValueError("three images of the band are one structure: there is no "
+                         "path between equal ends")
     return t / norm
 
 
@@ -129,7 +136,7 @@ def band_forces(images, energies, forces, spring: float,
 
 def nudged_elastic_band(objective, x_initial, x_final,
                         settings: NEBSettings = NEBSettings(), *,
-                        images=None, rigid: str = "none") -> NEBResult:
+                        images=None, ends=None, rigid: str = "none") -> NEBResult:
     """Relax a band from ``x_initial`` to ``x_final``.
 
     This is the band relaxation alone, on flat coordinate arrays: it starts
@@ -142,7 +149,11 @@ def nudged_elastic_band(objective, x_initial, x_final,
     the saddle verified.
 
     ``images`` (endpoints included) replaces the straight-line start, for an
-    interpolation built elsewhere or a band being continued.  Converged means
+    interpolation built elsewhere or a band being continued.  ``ends`` --
+    ``((energy, forces), (energy, forces))`` of the two endpoints when they are
+    known, a band between two images of another: they never move, so each step
+    costs one force call per movable image and the start two more without them.
+    Converged means
     every movable image is below ``fmax`` -- with the climbing image switched
     on, when ``settings.climb`` asks for one.
     """
@@ -154,7 +165,9 @@ def nudged_elastic_band(objective, x_initial, x_final,
     if images is not None and len(path) != settings.n_images + 2:
         raise ValueError(f"{len(path)} images given; expected "
                          f"{settings.n_images + 2} with the endpoints")
-    evaluated = [obj(p) for p in path]
+    first, last = (obj(path[0]), obj(path[-1])) if ends is None else (
+        (float(e), np.asarray(f, float).ravel()) for e, f in ends)
+    evaluated = [first, *(obj(p) for p in path[1:-1]), last]
     energies = np.array([e for e, _ in evaluated])
     forces = [f for _, f in evaluated]
     n_inner = len(path) - 2

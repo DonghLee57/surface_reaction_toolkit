@@ -27,7 +27,7 @@ import numpy as np
 
 from ..graphs.bonds import connected_pieces, molecule_bonds
 from ..graphs.relabeling import whole_piece
-from ..numerics import kabsch_align, minimum_image
+from ..numerics import check_positions, kabsch_align, minimum_image
 from ..saddles.objective import RIGID_KINDS, rigid_basis
 
 __all__ = [
@@ -60,6 +60,9 @@ def resolve_active(atoms, active=None) -> np.ndarray:
 
 
 def rigid_kind(atoms, active, rigid: str = "auto") -> str:
+    """Which rigid motions cost nothing: ``rigid`` as given, or, for
+    ``"auto"``, none with atoms held, translations in a periodic cell, and all
+    of a free molecule."""
     if rigid != "auto":
         if rigid not in RIGID_KINDS:
             raise ValueError(f"rigid must be auto or one of {list(RIGID_KINDS)}")
@@ -83,6 +86,7 @@ class AtomsObjective:
     """
 
     def __init__(self, atoms, calculator=None, active=None):
+        check_positions(atoms.get_positions())
         self.atoms = atoms.copy()
         self.atoms.set_constraint()
         calc = calculator if calculator is not None else atoms.calc

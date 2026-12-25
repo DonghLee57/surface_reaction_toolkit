@@ -29,6 +29,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from ..numerics import unit_vector
+
 __all__ = [
     "DEFAULT_SEPARATION_A",
     "LowestMode",
@@ -54,18 +56,10 @@ class LowestMode:
     iterations: int
 
 
-def _unit(v) -> np.ndarray:
-    v = np.asarray(v, float).ravel()
-    n = float(np.linalg.norm(v))
-    if n == 0.0:
-        raise ValueError("a mode direction must be nonzero")
-    return v / n
-
-
 def hessian_vector(objective, x, forces, v, h: float = DEFAULT_SEPARATION_A,
                    central: bool = False) -> np.ndarray:
     """``H v`` by finite difference of the forces along the unit vector ``v``."""
-    v = _unit(v)
+    v = unit_vector(np.ravel(v), "a mode")
     if central:
         _, f_plus = objective(x + h * v)
         _, f_minus = objective(x - h * v)
@@ -93,7 +87,7 @@ def lanczos_lowest(objective, x, forces, start, *, h: float = DEFAULT_SEPARATION
     ``start``, so a search following it does not flip direction.
     """
     calls = 0
-    q = _unit(_project(objective, start, x))
+    q = unit_vector(np.ravel(_project(objective, start, x)), "a mode")
     basis = [q]
     alphas, betas = [], []
     previous = None
@@ -121,7 +115,7 @@ def lanczos_lowest(objective, x, forces, start, *, h: float = DEFAULT_SEPARATION
         betas.append(beta)
         basis.append(w / beta)
     vector = np.asarray(basis[:len(ritz)]).T @ ritz
-    vector = _unit(vector)
+    vector = unit_vector(vector)
     if vector @ q < 0.0:
         vector = -vector
     return LowestMode(curvature_eV_A2=value, vector=vector, force_calls=calls,
@@ -137,7 +131,7 @@ def rotate_dimer(objective, x, forces, mode, *, h: float = DEFAULT_SEPARATION_A,
     linearity, so only the trial direction needs a new product.  Stops when the
     optimal rotation angle falls below ``angle_tolerance``.
     """
-    n = _unit(_project(objective, mode, x))
+    n = unit_vector(np.ravel(_project(objective, mode, x)), "a mode")
     hn = _project(objective, hessian_vector(objective, x, forces, n, h), x)
     calls = 1
     converged = False
@@ -170,18 +164,22 @@ def rotate_dimer(objective, x, forces, mode, *, h: float = DEFAULT_SEPARATION_A,
 
 
 def finite_difference_hessian(objective, x, delta: float = DEFAULT_SEPARATION_A,
-                              ) -> tuple[np.ndarray, int]:
-    """The symmetrized central-difference Hessian, eV/A^2, and its call count."""
+                              coordinates=None) -> tuple[np.ndarray, int]:
+    """The symmetrized central-difference Hessian, eV/A^2, and its cost in
+    force calls, two per coordinate.  ``coordinates`` (flat indices) asks for
+    the block over them only, the others held."""
     x = np.asarray(x, float).ravel()
-    n = x.size
-    hessian = np.zeros((n, n))
-    for i in range(n):
-        step = np.zeros(n)
+    chosen = (np.arange(x.size) if coordinates is None
+              else np.asarray(coordinates, int).ravel())
+    hessian = np.zeros((chosen.size, chosen.size))
+    for column, i in enumerate(chosen):
+        step = np.zeros(x.size)
         step[i] = delta
         _, f_plus = objective(x + step)
         _, f_minus = objective(x - step)
-        hessian[:, i] = -(f_plus - f_minus) / (2.0 * delta)
-    return 0.5 * (hessian + hessian.T), 2 * n
+        change = np.ravel(f_plus) - np.ravel(f_minus)
+        hessian[:, column] = -change[chosen] / (2.0 * delta)
+    return 0.5 * (hessian + hessian.T), 2 * chosen.size
 
 
 def project_rigid_hessian(hessian, positions, masses, kind: str) -> np.ndarray:

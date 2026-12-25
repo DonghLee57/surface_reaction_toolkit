@@ -206,3 +206,46 @@ def test_a_same_minimum_predicate_merges_what_distance_keeps_apart():
     assert g.add_minimum([-1.0, 0.0, 0.0], 0.2) == 1
     g.add_saddle([0.0, 0.0, 0.0], 1.0, (0, 1))
     assert g.find_saddle([0.0, 1.0, 0.0]) is None
+
+
+def _every_chain(g, start, end):
+    """The saddle energies of every chain that visits no minimum twice."""
+    out = []
+
+    def walk(at, seen, over):
+        if at == end:
+            out.append(tuple(over))
+            return
+        for s in g.saddles:
+            if at in s.minima and s.minima[0] != s.minima[1]:
+                other = sum(s.minima) - at
+                if other not in seen:
+                    walk(other, seen | {other}, [*over, s.energy_eV])
+    walk(start, {start}, [])
+    return out
+
+
+@pytest.mark.parametrize("seed", range(20))
+def test_the_chain_is_the_best_of_all_and_the_same_from_either_end(seed):
+    """Random networks of up to seven minima with parallel saddles, loops and
+    parts that are not joined, against every chain written out."""
+    rng = np.random.default_rng(seed)
+    g = _line(int(rng.integers(3, 8)))
+    n = len(g.minima)
+    for k in range(int(rng.integers(1, 12))):
+        a, b = (int(v) for v in rng.integers(n, size=2))
+        g.add_saddle([k, 5.0, 0.0], float(rng.choice([0.3, 0.5, 0.7, 0.9]) + rng.random() / 50),
+                     (a, b))
+    for a, b in ((0, n - 1), (1, 2)):
+        chains = _every_chain(g, a, b)
+        there, back = g.path(a, b), g.path(b, a)
+        assert g.connected(a, b) == bool(chains) == (there is not None)
+        if not chains:
+            assert back is None and g.next_pair(a, b) is not None
+            continue
+        best = min(sorted(c, reverse=True) for c in chains)
+        assert sorted(there.energies_eV[1::2], reverse=True) == best
+        assert back.minima == there.minima[::-1] and back.saddles == there.saddles[::-1]
+        assert there.highest_saddle_eV == min(map(max, chains))
+        for k, s in enumerate(there.saddles):
+            assert set(g.saddles[s].minima) == set(there.minima[k:k + 2])

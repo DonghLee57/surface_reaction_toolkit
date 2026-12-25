@@ -37,8 +37,8 @@ from ..graphs.bonds import (
     molecule_bonds,
 )
 from ..graphs.elements import electronegativity
-from ..networks import hill_formula
 from ..numerics import minimum_image
+from ..reactions import hill_formula
 
 __all__ = [
     "LIFT_A",
@@ -55,6 +55,8 @@ LIFT_A = 2.5
 
 @dataclass
 class Ligand:
+    """A ligand of a molecule: its atoms and the one that binds."""
+
     atoms: list          # indices in the structure
     binding: int         # the ligand atom bound to the center
     formula: str

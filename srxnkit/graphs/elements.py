@@ -30,12 +30,14 @@ element missing from the table is refused rather than given a default.
 from __future__ import annotations
 
 __all__ = [
+    "DOUBLE_BOND_RADIUS_A",
     "ELECTRONEGATIVITY",
     "HYDROGEN_BOND_A",
     "HYDROGEN_BOND_ELEMENTS",
     "METAL_ELECTRONEGATIVITY",
     "NONMETALS",
     "STANDARD_VALENCE",
+    "TRIPLE_BOND_RADIUS_A",
     "TYPICAL_VALENCE",
     "VAN_DER_WAALS_RADIUS_A",
     "electronegativity",
@@ -58,6 +60,14 @@ METAL_ELECTRONEGATIVITY = 1.5
 STANDARD_VALENCE = {"H": 1, "F": 1, "Cl": 1, "Br": 1, "I": 1, "O": 2, "S": 2,
                     "Se": 2, "N": 3, "P": 3, "As": 3, "B": 3, "C": 4, "Si": 4,
                     "Ge": 4}
+
+#: covalent radii in double bonds (Pyykko and Atsumi, Chem. Eur. J. 15, 12770
+#: (2009)) and in triple ones (Pyykko, Riedel and Patzschke, Chem. Eur. J. 11,
+#: 3511 (2005)), of the elements above that form them
+DOUBLE_BOND_RADIUS_A = {"B": 0.78, "C": 0.67, "N": 0.60, "O": 0.57, "Si": 1.07,
+                        "P": 1.02, "S": 0.94, "Ge": 1.11, "As": 1.14, "Se": 1.07}
+TRIPLE_BOND_RADIUS_A = {"B": 0.73, "C": 0.60, "N": 0.54, "O": 0.53, "Si": 1.02,
+                        "P": 0.94, "S": 0.95, "Ge": 1.14, "As": 1.06, "Se": 1.07}
 
 #: the elements that are not metals: the same set both tables above cover
 NONMETALS = frozenset(ELECTRONEGATIVITY)

@@ -129,6 +129,8 @@ def with_energies(done, held, band_steps):
     from ase.mep import NEB
     from ase.optimize import FIRE
     from sevenn.calculator import SevenNetCalculator
+
+    from srxnkit.atoms.band_start import with_stored_ends
     calculator = SevenNetCalculator("7net-nano-6.0")
 
     def peak(images):
@@ -144,6 +146,7 @@ def with_energies(done, held, band_steps):
             i.calc = calculator
         r["peak_eV"] = peak(images)
         if band_steps and r["numbering"] == "by path":
+            images = with_stored_ends(images)
             band = NEB(images, k=1.0, allow_shared_calculator=True, method="improvedtangent")
             FIRE(band, logfile=None, maxstep=0.1).run(fmax=0.1, steps=band_steps)
             r["band_eV"] = peak(images)

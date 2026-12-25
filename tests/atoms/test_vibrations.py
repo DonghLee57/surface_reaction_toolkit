@@ -12,18 +12,18 @@ pytest.importorskip("ase")
 from ase.build import add_adsorbate, fcc111
 from ase.calculators.emt import EMT
 
-from srxnkit.evidence.modes import (
-    displacement_plan,
-    hessian_from_forces,
-    region_within_radius,
-)
-from srxnkit.evidence.reduction import (
+from srxnkit.symmetry import from_atoms, layer_operations
+from srxnkit.validation.mode_reduction import (
     complete_forces,
     reconstruction_error,
     reduce_plan,
 )
-from srxnkit.evidence.verdicts import Severity
-from srxnkit.symmetry import from_atoms, layer_operations
+from srxnkit.validation.modes import (
+    displacement_plan,
+    hessian_from_forces,
+    region_within_radius,
+)
+from srxnkit.validation.verdicts import Severity
 
 
 @pytest.fixture(scope="module")

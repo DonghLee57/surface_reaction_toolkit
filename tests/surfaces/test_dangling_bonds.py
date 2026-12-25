@@ -16,8 +16,10 @@ ase = pytest.importorskip("ase")
 
 from ase.build import bulk, diamond100, diamond111, fcc111, surface
 
+from srxnkit.graphs.bonds import bond_pairs
 from srxnkit.graphs.elements import TYPICAL_VALENCE
 from srxnkit.numerics import minimum_image
+from srxnkit.surfaces import dangling_bonds
 from srxnkit.surfaces.dangling_bonds import (
     bond_permutations,
     distinct_choices,
@@ -81,10 +83,12 @@ def test_an_isolated_atom_points_one_domain_out():
 
 
 @pytest.mark.parametrize("sign", [1.0, -1.0])
-def test_coplanar_bonds_leave_the_free_vertex_on_the_outward_side(sign):
+@pytest.mark.parametrize("off_plane", [0.0, 1e-11, -1e-11])
+def test_coplanar_bonds_leave_the_free_vertex_on_the_outward_side(sign, off_plane):
     """Three coplanar bonds fit a tetrahedron equally well with its free vertex
-    above or below the plane; only the outward one is a dangling bond."""
-    planar = np.array([[1.0, 0, 0], [-0.5, np.sqrt(3) / 2, 0], [-0.5, -np.sqrt(3) / 2, 0]])
+    above or below the plane; only the outward one is a dangling bond, whichever
+    side round-off prefers."""
+    planar = [0, 0, off_plane] + np.array([[1.0, 0, 0], [-0.5, np.sqrt(3) / 2, 0], [-0.5, -np.sqrt(3) / 2, 0]])
     fit = vsepr_directions(planar, 1, outward=(0, 0, sign))
     assert fit["directions"][0][2] * sign > 0.99
     assert fit["misfit_deg"] == pytest.approx(19.47, abs=0.01)
@@ -206,3 +210,21 @@ def test_undercoordinated_atoms_include_both_faces_and_depth():
     assert len(records) == 8
     assert {r[5] for r in records} == {"top", "bottom"}
     assert max(r[4] for r in records) < 0.01
+
+
+def test_long_cell_vectors_do_not_enlarge_the_neighbor_search(monkeypatch):
+    """The lattice sets how many copies of the atoms are looked at, not the
+    vectors it is given by."""
+    slab = diamond100("Si", (2, 2, 4), vacuum=6.0)
+    other = slab.copy()
+    other.set_cell(np.array([[1, -2, 0], [3, -5, 0], [0, 0, 1]]) @ slab.cell[:])
+    other.wrap()
+    looked_at = []
+
+    def counted(positions, *args, **kwargs):
+        looked_at.append(len(positions))
+        return bond_pairs(positions, *args, **kwargs)
+    monkeypatch.setattr(dangling_bonds, "bond_pairs", counted)
+    found = [sorted(b.multiplicity for b in find_dangling_bonds(s)) for s in (slab, other)]
+    assert found[0] == found[1]
+    assert looked_at[0] == looked_at[-1]

@@ -47,6 +47,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from ..numerics import reduced_lattice
+
 __all__ = ["SizePoint", "scan_slab_size", "smallest_converged", "vacuum_gap",
            "wide_enough", "write_size_scan"]
 
@@ -118,8 +120,8 @@ def scan_slab_size(build, place, calculator, gas_energy_eV: float, *, layers,
             e_ads, calls_ads, relaxed = _relax(adsorbed, calculator, settings,
                                         f"{size} x {n} adsorbed")
             a = np.asarray(adsorbed.cell)[:2, :2]
-            shortest = float(min(np.linalg.norm(a[0]), np.linalg.norm(a[1]),
-                                 np.linalg.norm(a[0] - a[1]), np.linalg.norm(a[0] + a[1])))
+            shortest = float(np.linalg.norm(
+                reduced_lattice(a, (True, True)), axis=1).min())
             point = SizePoint(n, tuple(size), len(adsorbed),
                               e_ads - e_clean - gas_energy_eV,
                               _seconds_per_call(adsorbed, calculator),

@@ -55,7 +55,7 @@ Diisopropylaminosilane (25 atoms) on one isolated silanol of a 336-atom slab,
 |---|---|---|---|---|---|---|
 | F01 | step enumeration | AlH3 + H2O: 22 steps found, 25 by exhaustive search | found: an O already bonded to a metal through a lone pair was refused a further covalent bond | valence counts bonds to non-metals and to metals separately | `test_every_step_of_an_exhaustive_search_is_found` | fixed |
 | F02 | step enumeration | swapping like atoms between surface and molecule read as desorption | found: the held contact was dropped although the molecules were unchanged | such exchanges are skipped while a contact is held | `test_trading_like_atoms_does_not_undo_a_contact` | fixed |
-| F03 | step enumeration | a molecule that isomerizes and leaves is recorded as plain desorption | found: gas species are told apart by formula only | none yet: compare gas species by graph | none | open |
+| F03 | step enumeration | a molecule that isomerizes and leaves is recorded as plain desorption | found: gas species were told apart by formula only | gas species carry their bond graph (`reactions.gas_species`), which names them in states, ledgers and verdicts | `test_gas_species.py`: five pairs of isomers | fixed |
 | F04 | reactant from product | Si-H 1.48 -> 1.66 A, Si-Cl 2.05 -> 2.23 A, yet accepted | found: started from the product, the Si settled with its neighbors on the wrong side; the check allowed 20 % on a bond | each molecule is laid over in its own shape before embedding; `sound()` also needs bond lengths within 5 % and no inverted center | `test_the_ends_differ_by_the_step_only` | fixed |
 | F05 | product geometry | 6.9 eV/A on steps that make H2 | found: H-H set to twice the covalent radius, 0.62 A | H-H 0.62 -> 0.74 A; largest force over all 28 steps 6.9 -> 3.7 eV/A | `test_new_hydrogen_has_its_own_length` | fixed |
 | F06 | product geometry | after relaxation the bond check reported a changed bond | found: Si-O-Si built at 104 deg put Si...Si (2.78 A) on the bond threshold; the Si-O bond itself was intact | smallest angle at O or N between heavy atoms 104 -> 125 deg (two neighbors), 110 deg (three) | `test_a_new_siloxane_bridge_is_open` | fixed |
@@ -64,12 +64,12 @@ Diisopropylaminosilane (25 atoms) on one isolated silanol of a 336-atom slab,
 | F09 | first band | tops at 0.69 eV (amine) and 0.87 eV (H2) (*not a result*); O-H goes 0.98 -> 2.0 A between two neighboring images | found: 5 images over a path of which the H transfer is a small part | second band of 5 images between those two images | `paths.saddle_from_band.resolve_band`; `test_a_band_that_jumps_is_refined_until_it_does_not` | fixed |
 | F10 | first band | one H2 path at 3.45 eV | found: O-H (2.27 A) and Si-H (2.20 A) both already broken while H-H is not formed | path dropped, other orientations used | none | worked around |
 | F11 | cost | removing slab atoms far below the site to save time changed forces by 0.1 to 1.3 eV/A | found: the potential's reach exceeds the 5 to 11 A kept | full slab kept | none | not adopted |
-| F12 | cost | a band step cost 7 force calls for 5 images | found: with one shared calculator, ASE recomputes both fixed ends at every step | give the ends stored energies | none | open |
+| F12 | cost | a band step cost 7 force calls for 5 images | found: with one shared calculator, ASE recomputes both fixed ends at every step | `atoms.band_start.with_stored_ends` gives the ends stored energies: 7 -> 5 calls for 5 images; the library's own bands computed the ends once already, and take known ones as `ends` | `test_stored_ends_cost_no_force_calls_in_an_ase_band`, `test_a_band_step_costs_one_force_call_per_movable_image` | fixed |
 | F13 | saddle search | 80 (all five), then 150 steps (H2) without reaching fmax: 0.06 to 0.23 eV/A left, a second small negative curvature | found: updates of an old Hessian went bad and the trust radius shrank to its minimum; a restart converged in 6 steps (amine) and 2 steps (H2) | restart with a fresh Hessian and trust radius 0.1 A; steps per restart 80 -> 20 | `paths.saddle_from_band.restarted_search`; `test_from_a_coarse_band_to_a_saddle_that_joins_the_ends` | fixed |
 | F14 | descent | the amine saddle seemed to lead to an intermediate, Si-N 2.08 A with the H already on N | found: the descent stopped at fmax 0.05 eV/A on a shelf; relaxed to 0.08 eV/A after 200 more steps it is 0.83 eV lower, Si-N 3.58 A, with the product's graph | descent continued with target fmax 0.02 eV/A | `paths.saddle_from_band.descend_to_ends`; `test_a_shelf_is_not_taken_for_an_intermediate` | fixed |
 | F15 | potential | omni forces on the nano saddles are 0.7 and 0.8 eV/A; single points there give 0.57 and 1.47 eV | found: the two potentials put the H elsewhere (amine O-H 1.24 -> 1.32 A, H2 O-H 1.21 -> 1.16 A) | saddles converged with omni, starting from the nano Hessian (7 and 51 force calls, where a new Hessian alone takes 240) | none | worked around |
 | F16 | reference | the reactant lowest with nano is not the lowest with omni (0.04 eV) | found: the conformers are 0.01 to 0.1 eV apart and their order depends on the potential | three conformers relaxed with omni, the lowest taken | none | worked around |
-| F17 | saddle search | the H2 saddle with omni stopped at fmax 0.068 eV/A, target 0.05 | suspected: as F13, the nano Hessian is not omni's | accepted: the energy changed by less than 1 meV over the last steps | none | open |
+| F17 | saddle search | the H2 saddle with omni stopped at fmax 0.068 eV/A, target 0.05 | suspected: as F13, the nano Hessian is not omni's | `eigenvector_following` computes the Hessian anew when it mispredicts the forces twice running, the trust radius has collapsed or the force no longer falls (`max_refreshes`); on EMT and analytic surfaces a wrong start Hessian that ended in no saddle, or in the wrong count of negative curvatures, now gives the saddle | `test_hessian_refresh.py` | fixed on EMT and analytic surfaces; the omni case itself not rerun |
 | F18 | band refinement | on a toy potential the refined band rose toward one end and had no top | found: the bond jumped beside the highest image, not at it | the band is then run between the neighbors of the higher image | `test_a_band_that_jumps_is_refined_until_it_does_not` | fixed |
 | F19 | band refinement | replaying amine path 2: a refined band with a clear top (1.12 eV) was read as having none | found: its held end (1.35 eV) came from a coarse band that had not settled, and was higher | a top is an image above both its neighbors, not the highest of all | `test_a_top_below_an_unsettled_end_is_still_the_top` | fixed |
 
@@ -143,11 +143,11 @@ O in a hollow), from step enumeration to saddle.
 
 | No. | Where | Symptom | Cause | Change | Kept by | Status |
 |---|---|---|---|---|---|---|
-| F20 | step enumeration | CO + O on 7 Pt atoms: 1410 steps with two breaks and two forms, 2120 with four breaks, Pt-Pt formation among them | found: each metal atom an adsorbate touches was counted as a bond of its own, so moving between sites was chemistry | the metal is contracted to one partner, sites are chosen after (`networks.metal_surfaces`): 8 steps; CH4: 2 | `test_an_oxygen_leaves_its_hollow_in_one_change` | fixed |
+| F20 | step enumeration | CO + O on 7 Pt atoms: 1410 steps with two breaks and two forms, 2120 with four breaks, Pt-Pt formation among them | found: each metal atom an adsorbate touches was counted as a bond of its own, so moving between sites was chemistry | the metal is contracted to one partner, sites are chosen after (`reactions.metal_surfaces`): 8 steps; CH4: 2 | `test_an_oxygen_leaves_its_hollow_in_one_change` | fixed |
 | F21 | reaction pairs | none for CO + O -> CO2 | found: as F20, the steps tried left O bound to two or three Pt while it bonded to C | as F20; the pair is then found | as F20 | fixed |
 | F22 | band refinement | one CH4 path failed: the band was refined at images 5-6, while its top (1.3 eV) was image 3 | found: the H dropping into its hollow changed a bond order by 0.95, more than the step itself (0.90) | only jumps beside the top are entered; the others are reported in `ResolvedBand.jumps` | `test_the_jump_beside_the_top_is_entered_first` | fixed |
 | F23 | band refinement | the same path: a ripple of a few meV was taken for a top | found: any image above both neighbors counted | a top must rise 0.01 eV above the lowest image on each side (`LEAST_RISE_EV`) | `test_a_ripple_is_not_a_top` | fixed |
-| F24 | product geometry | 6.1 eV/A on the built CO2 | suspected: the new C=O is set to 1.24 A, CO2 has 1.17 A | none: it relaxed to CO2 without trouble | none | open |
+| F24 | product geometry | 6.1 eV/A on the built CO2 | found: the new C=O was set to 1.24 A, CO2 has 1.16 A | new bonds, and those whose order changes, get double- and triple-bond radii (`reactions.multiple_bonds`): 1.17 A | `test_multiple_bonds.py` | fixed |
 | F25 | potential | CO oxidation: reaction energy -0.32 eV with nano, -0.67 eV with omni; saddle C-O 1.80 and 1.95 A | found: the potentials differ | quoted from omni | none | not a code fault |
 
 Not a failure: no pair is returned for CH3 atop one Pt with H in a hollow of the
@@ -239,11 +239,11 @@ numbered by path, and a precursor on a 361-atom slab.
 | No. | Where | Symptom | Cause | Change | Kept by | Status |
 |---|---|---|---|---|---|---|
 | F34 | choice of path | Mo(NtBu)2(NMe2)2 turned as a whole started at 0.93 eV, the replaced rotation at 0.00 | found: the shortest way of the atoms can turn ligands against each other, which strains the molecule | motion of a ligand within the molecule costs more (`STRAIN_PRICE`; 0.5, 1 and 2 tried on the eight cases) | `test_a_molecule_that_turns_as_a_whole_is_not_deformed` | fixed; Al(acac)3 to its mirror image got worse, 1.28 -> 1.97 eV |
-| F35 | start check | bands with a methyl turned inside out, or atoms crossing between two images, passed | found: only stretched bonds and contacts at the images were looked at | `start_geometry` also gives the shortest a bond gets and the closest contact between images; below 0.75 of the bond is a warning | `test_a_methyl_turned_inside_out_is_a_warning`, `test_atoms_that_pass_through_each_other_between_images_are_seen` | fixed |
+| F35 | start check | bands with a methyl turned inside out, or atoms crossing between two images, passed | found: only stretched bonds and contacts at the images were looked at | `start_report` also gives the shortest a bond gets and the closest contact between images; below 0.75 of the bond is a warning | `test_a_methyl_turned_inside_out_is_a_warning`, `test_atoms_that_pass_through_each_other_between_images_are_seen` | fixed |
 | F36 | cost | 25 s for one start on the 361-atom slab | found: every substrate atom was compared, and its periodic images searched each time | substrate out of reach is left out; one image search for a piece small in the cell: 2.5 s, same images | none | fixed |
 | F37 | numbering | `relabel="auto"` gives starts of 5 to 31 eV after IDPP in four of the eight cases, by path 0 to 3 | found: it takes the least displacement among the numberings that keep every bond, and two hydrogens exchanged can be the least; a kept exchange of ligands kept its hydrogens too | `match_endpoint` goes on to the numbering of least path (`paths.match_ligands`); in a motion that is asked for, only inside each ligand | `test_an_endpoint_is_numbered_without_turning_a_methyl_inside_out`, `test_exchanged_ligands_stay_exchanged_and_their_hydrogens_are_matched`, `test_a_methyl_turned_with_its_numbers_keeps_its_turn` | fixed |
 | F39 | cost | matching many equal molecules would list every assignment, 12! for twelve | found: the assignments were listed before they were cut off | at most 5040 are listed, the numbering as given first | `test_many_equal_molecules_are_matched_without_listing_every_assignment` | fixed |
-| F38 | images | on the slab a C-H bond is shortened to 0.54 when the bond graph images are asked for | assumed: a methyl turned about its own bond within a ligand is moved in straight lines | none; IDPP polishing removes it, and the IDPP start used by default is sound | none | open |
+| F38 | images | on the slab a C-H bond is shortened to 0.54 when the bond graph images are asked for | found: the ligand was turned as a whole, what changes inside it was moved in straight lines | each part beyond a single link turns about it, the axis carried with the part it hangs on; opposite turns of two methyls by 170 degrees: shortest C-H 0.35 -> 0.98 | `test_ligand_torsions.py` | fixed |
 
 ### Results
 
@@ -288,7 +288,7 @@ left out.
 | F40 | contacts | the older routine left DIPAS states at 0.52 of the van der Waals distance, six pairs under 0.8 | found: it pushes non-bonded pairs to 1.4 covalent distances, which for H...H and C...H is well inside van der Waals contact | none: the routine is replaced | none | fixed |
 | F41 | bonds | `embed_graph` built 22 bonds the TiCl4 states do not have (Ti-H across Ti-O-H, O-Cl, Si-Si, O-N) | found: two atoms bonded to a third were held only by the angle, and the angle allowed them inside the distance at which a bond is read | every pair the graph does not bond, two bonds apart included, is kept beyond 1.3 covalent distances (`APART_SCALE`; the bond is read at 1.2); two metals are exempt | `test_atoms_two_bonds_apart_are_kept_beyond_a_bond` | fixed: 22 -> 12 |
 | F42 | contacts | after F41 the median closest contact of the DIPAS states was 0.70 | found: the minimizer stops in a local minimum where two pieces lie across each other | `restarts`: an unsound result is embedded again with each moving piece turned at random about the held atoms it is bonded to; the best by wrong bonds, then closest contact, then stretch, is kept | `test_restarts_never_make_an_embedding_worse` | fixed: median 0.97, one pair under 0.8 |
-| F43 | placement | four TiCl4 states bond a Cl to a surface O and Al with either routine | suspected: `build_structure` places the leaving Cl before the embedding sees it; the same four states fail with both | none | none | open |
+| F43 | placement | four TiCl4 states bond a Cl to a surface O and Al with either routine | found: with the O of the hydroxyl frozen straight above its Al there is no point within a bond of that Al and beyond one of all else (searched on a grid): no placement can have these bonds | surface non-metals that are not frozen and hold a surface atom with a new partner may make room; with the O free 0 of 8 states are wrong, with it frozen still 4, reported as mismatched | `test_every_state_of_a_dissociating_chloride_has_its_bonds`, `test_under_a_frozen_hydroxyl_there_is_no_place_for_a_chlorine` | fixed where the O may move; impossible where it is frozen |
 | F44 | gas band | the band from the TiCl4-water adduct ended 1.6 eV below it, 5.7 eV below the separated products | found: the older routine's product complex held HCl with its Cl just past the distance at which a bond to Ti is read: the graph was right, the energy that of a bond | none in the library: with `embed_graph` the product complex relaxes back onto Ti, and the products pushed apart end 0.4 eV below the separated products, 3.7 eV above the adduct, as the network's own levels say | `test_pruned_network_gets_bands_between_complexes` | fixed |
 | F45 | free molecule | a molecule read from a file, with a zero cell, could not be embedded: the cell was inverted | found: the neighbor search inverts the cell | an axis that is not periodic and has no length is replaced by a unit vector off the others | `test_a_molecule_with_a_zero_cell_is_embedded` | fixed |
 
@@ -455,3 +455,244 @@ The site finders against `docs/BENCHMARKS.md`, tier 1.
 | F59 | dangling bonds | none on InAs(110); ZnO refused for want of a Zn valence | found: In and As were given their valence, 3, which an atom that lost one of its four bonds still has | the elements of a crystal in which all have four bonds want four, read from the slab | the same | fixed |
 | F60 | metal sites | fcc(211) and (311): only the upper edge of the step had sites, some bridging 6.8 A from edge to edge | found: only the layer within 0.5 A of the highest atom was looked at | metal atoms below it that lost two nearest neighbors or more on their outer side are exposed too | `test_the_distinct_sites_of_a_metal_surface` | fixed; the facets without steps go the old way |
 | F61 | placement | `height_A="bonded"` put O 0.13 A too near on fcc(110), 0.85 A on fcc(211) once it had all sites | found: the height came from the one atom nearest in the plane | the lowest height at which no slab atom is closer than a bond | `test_an_atom_put_on_a_site_is_never_closer_than_a_bond` | fixed |
+
+## C11: templates against steps without templates
+
+Every product of the reaction templates, looked for among the products of
+`reactions.BondChange` (`tests/reactions/test_template_coverage.py`).  What one
+side had and the other had not was a fault of either.
+
+### Failures
+
+| No. | Where | Symptom | Cause | Change | Kept by | Status |
+|---|---|---|---|---|---|---|
+| F62 | proton transfer | `HydrogenTransfer` put a third hydrogen on the O of a water bound to a metal: H3O without a charge | found: only the number of bonds was limited, those to the metal included | an acceptor whose bonds to non-metals fill its valence takes none | `test_a_water_on_a_metal_takes_no_third_hydrogen` | fixed |
+| F63 | step enumeration | an ethylidene turning into an ethene held by one carbon was not found (3 of 96 steps of Cl2Ti(H)(C2H5)) | found: the bond to the metal was counted as one of the carbon's four, so it had no electron for the C=C | a bond to a metal may be dative and takes none | `test_gas_phase_templates_are_bond_changes` | fixed |
+| F64 | step enumeration | eta-5 to eta-1 needed `breaks=4`, eta-1 to eta-5 `forms=4`, at ten times the cost | found: a slip was counted by its bonds | a slip of a pi system is one change | the same | fixed |
+| F65 | step enumeration | two molecules of a gas never met | found: `reach` counts bonds, and none join them | `bimolecular` | `test_separate_molecules_bond_only_when_they_may_meet` | fixed |
+
+## C12: the open failures taken up again
+
+F03, F12, F17, F24, F38 and F43, on EMT, analytic surfaces and graphs alone;
+their rows above say what became of them.  Found on the way:
+
+### Failures
+
+| No. | Where | Symptom | Cause | Change | Kept by | Status |
+|---|---|---|---|---|---|---|
+| F66 | release | CO and HNC were judged radicals and never released | found: every carbon was to have four bonds | the carbon of CO and of an isocyanide keeps a lone pair | `test_gas_species.py` | fixed |
+| F67 | saddle search | a search given a Hessian of another surface called itself converged where no curvature is negative | found: the count of negative curvatures was read from that Hessian | the curvature along the mode is measured first, two force calls | `test_an_adatom_hop_is_found_from_a_wrong_hessian` | fixed |
+
+## C13: more surfaces and molecules with known answers
+
+`docs/BENCHMARKS.md`, tiers 1 and 2: oxides, kinked and defective metal
+surfaces, ligands that bridge two metals.
+
+### Failures
+
+| No. | Where | Symptom | Cause | Change | Kept by | Status |
+|---|---|---|---|---|---|---|
+| F68 | dangling bonds | none on the metal of TiO2(110) or MgO(100) | found: two metal atoms of an oxide are within the sum of their radii and were counted as bonded | two metal atoms that both hold a non-metal are not | `test_the_distinct_dangling_bonds_of_a_covalent_surface` | fixed |
+| F69 | metal sites | six bridges too many around a vacancy of fcc(111) | found: the hexagon was cut into triangles, and only a diagonal through its center was dropped | an edge between two triangles with one center is a diagonal | `test_the_distinct_sites_of_a_metal_surface` | fixed |
+| F70 | images | a dimer with two bridging ligands, turned by 150 degrees, had its metals pass at 0.30 of their distance | found: every metal moved in a straight line | metals joined by a ligand or a bond turn together about their middle | `test_a_bridged_dimer_turns_as_a_whole` | fixed |
+| F71 | images | a branch beyond a branch was bent on its way | found: its axis did not go with the part it hangs on (while F38 was being fixed) | the axis is carried along | `test_a_turn_beyond_a_turn` | fixed |
+| F72 | shortest image | wrong in a cell given by long, strongly skewed vectors | found: only the images one cell vector away were compared | the shortest vectors that span the same lattice are found first (`numerics.reduced_lattice`) | `test_invariance.py` | fixed |
+| F73 | metal sites | sites lost or found twice when the cell vectors were skewed or atoms lay outside the cell | found: the tiling covered a fixed number of cells along the vectors as given | the lattice is reduced and the atoms are folded into it before the tiling | the same | fixed |
+| F74 | metal sites | what lies beneath a hollow changed with the choice of cell vectors | found: atoms in two cells to each side were looked at, 16 A away in one description and out of reach in another | only atoms within 8 A (`BENEATH_A`), in as many cells as that takes | the same | fixed |
+| F75 | images | a ligand atom on the metal-ligand axis was given an arbitrary twist | found: the angle of a point on its axis is not defined and came from rounding | it counts as zero | the same | fixed |
+| F77 | metal sites | once in 324 random descriptions of the benchmark surfaces, a hollow on top of an atom of fcc(211) | found: near the edge of the 5x5 replica there are triangles the endless net does not have, and leaving out those at its hull left one | only triangles without an atom in their circumcircle, images counted | `test_the_distinct_sites_of_a_metal_surface`, on other cell vectors; 1080 more descriptions by hand | fixed |
+
+Two expected values were wrong at first and were derived again, not taken from
+the code: the faces of fcc(531) and (321), where the long side of a (110)
+rectangle fits only the diagonal of a square; and the exhaustive search for
+allyl-PdCl, which let a carbon beside the metal keep an unpaired electron.
+
+## C14: the time the library itself takes
+
+Profiles of the test suite and of `examples/half_reaction_network` (336 atoms, 96
+symmetry operations), with EMT and toy potentials.  Results are the same as
+before; the state keys are equal text for text.
+
+| Where | Cost found | Change |
+|---|---|---|
+| `networks.keys` | the colors of a state refined once for every symmetry operation | operations refined together (`graphs.identity.refined_colorings`), keys kept by the network |
+| `reactions.bond_changes` | the electrons an atom is short of counted again at every use | once for each graph |
+| `paths.ligand_motion` | the overlap of each way with each neighbor on its own | all ways at once |
+| `symmetry.atom_permutation` | the shortest image of every pair of atoms | rounding, enough for an atom that lands on another |
+| `validation.provenance.git_describe` | git started twice for every record, 0.14 to 0.37 s | asked at most once a minute for a folder |
+
+The example took 137 s and takes about 35 s.
+
+### Failures
+
+| No. | Where | Symptom | Cause | Change | Kept by | Status |
+|---|---|---|---|---|---|---|
+| F76 | slab size | the distance to the periodic image too long in a strongly skewed cell | found by reading: only the cell vectors, their sum and difference were compared | `numerics.reduced_lattice` | `test_the_image_distance_of_a_skewed_cell` | fixed |
+| F78 | dangling bonds | 5.6 s in place of 0.06 s for 24 atoms of TiO2(110) on long skewed cell vectors | found: copies of the cell were counted from its heights, which are small when its vectors are long | the reduced cell is copied | `test_long_cell_vectors_do_not_enlarge_the_neighbor_search` | fixed |
+| F79 | provenance | an empty `index.lock` left in the repository, so that nothing could be committed | probable, not reproduced: `git status` takes the index lock to store what it found, and was stopped | asked with `--no-optional-locks`, it only reads | `test_describing_a_repository_does_not_write_to_it` | fixed |
+
+## C15: symmetry, saddles, chains, crowded complexes and bad input, at random
+
+Potentials whose answer is read off a formula, EMT, and graphs; no
+machine-learned potential.  What was asked of each layer is in the tests named
+below; `docs/BENCHMARKS.md` has the systems with a known answer.
+
+### Failures
+
+| No. | Where | Symptom | Cause | Change | Kept by | Status |
+|---|---|---|---|---|---|---|
+| F80 | symmetry number | CO2, HCN and C2H2 with each atom moved by 0.001 A were nonlinear molecules in 10, 8 and 30 of 40 tries, with one rotation too many in a partition function | found: the rank of the coordinates was taken at a fixed 0.001 A, whatever the tolerance given | on one line within the tolerance (`numerics.on_one_line`) | `test_turned_renumbered_and_relaxed_molecules_keep_their_symmetry_number` | fixed |
+| F81 | vibrations, searches | a CO2 bent by 1e-6 A or more lost one of its two bends (64.8 meV) | found: the turn about its axis, which moves the atoms by next to nothing, counted as a sixth rigid motion; scaled to unit length it is a bend, and was projected out | five rigid motions for what lies on one line within 0.02 A | `test_a_nearly_linear_molecule_keeps_both_its_bends` | fixed |
+| F82 | saddle order | a point on a flat ridge passed as a first-order saddle, with a warning only | found: imaginary modes were counted, modes without curvature were not | `transition.no_flat_direction`, a failure when a mode beyond the rigid motions is below 0.1 meV | `test_a_flat_ridge_is_not_a_transition_state` | fixed |
+| F83 | `ConnectionGraph.path` | the chain from A to B could differ from the one from B to A, and cross a higher saddle than it needed behind the highest one | found: past its highest saddle a chain was judged by its number of steps only | the saddles are compared from the highest down | `test_the_chain_is_the_best_of_all_and_the_same_from_either_end`, against every chain written out | fixed |
+| F84 | `connected_path` | trusted, although the check of one of its saddles had failed | found: only the number of imaginary modes was carried over from each saddle | every failure is | `test_a_chain_over_a_flat_ridge_is_not_trusted` | fixed |
+| F85 | slabs and crystals | a coordinate that is not a number ended the Python process | found: spglib reads outside its memory; there is no exception to catch | coordinates, cell, numbers and tolerance are checked before the call | `test_a_slab_that_is_none_does_not_reach_the_symmetry_library` | fixed |
+| F86 | every layer | coordinates that are not numbers gave "no bond", NaN or a linear algebra error; negative tolerances, forces and steps were taken; two atoms at one point were a linear molecule | found: nothing looked | `numerics.check_positions`, `check_cell`, `check_settings` at the functions a caller hands them to; a `ValueError` that names the atom or the setting | `tests/test_api_contract.py` | fixed |
+| F87 | bands | a band between two equal ends moved to coordinates that are not numbers | found: a tangent of length zero was divided by its length | refused | the same, "a band between equal ends" | fixed |
+| F88 | bonds | the metals of (C5H5)Zr(mu-Cl)2Zr(C5H5), 3.9 A apart, are bonded | found: 3.9 A is within the bond distance of two Zr by their tabulated radii; and every oxide had metal-metal bonds, TiO2(110) 128 in a 2x2 cell | `graphs.bonds.bond_pairs`: a non-metal bonded to both metals and seeing them at `SCREENING_ANGLE_DEG = 80` or more screens them, unless a third metal is bonded to both, unscreened | `tests/graphs/test_metal_bonds.py`, `test_two_metals_across_a_bridge_are_not_bonded` | fixed (C16) |
+
+What held: reduced Hessians against full ones (Td, Oh, D3h clusters on no
+Cartesian axis; adatoms on fcc(111) and (100)) to 1e-4 meV with orthonormal modes
+to 1e-10; the symmetry number of 13 point groups; saddles of order two
+and three, left or rejected by all three methods; paths over two and three
+intermediates; six- and five-coordinate, chelated and bridged complexes in
+left-handed and skewed cells, renumbered, with atoms on the cell boundary and up
+to three cells away.
+
+### Differences that were not failures
+
+- **Ag and Pt on fcc(211)** (the reference first compared with was held by
+  symmetry): that structure is a shallow minimum, all of its curvatures positive.
+  The saddles are two mirror images beside it, 1 and 5 meV higher, and the search
+  was right to say that its first one did not join the ends.
+- **Al exchange on fcc(110)**: 0.16 A from the reference and 0.1 meV in energy.
+  The second-softest mode has 0.022 eV/A^2, so a force of 0.003 eV/A is 0.14 A.
+  With `DimerSettings(fmax=1e-3)` it is 0.014 A.
+- **F43**: 60 restarts in place of 8 leave the same four states without their
+  bonds.  `geometry.placement_verdict` now says which bonds, which atoms were
+  held, and whether any place exists.
+
+### Time
+
+One thread, medians of five runs, the two versions side by side; results equal
+bit for bit.
+
+| Where | Cost found | Change | Before, s | After, s |
+|---|---|---|---|---|
+| `enumerate_network`, families and `BondChange` | pi regions walked from every atom; colors hashed again; every edited state checked and its neighbors counted anew | the short atoms of a state once; colors kept by neighborhood; an edit carries over what it leaves alone | 42.4 | 20.2 |
+| `examples/half_reaction_network` | the shortest image, one pair at a time, for the figures | one call | 30.0 | 13.4 |
+| `embed_graph`, 8 states on a slab | the energy of the springs, 19000 times | by component, one sum | 2.1 | 1.6 |
+| `match_ligands`, two complexes | rotations one by one | an array of angles at once | 4.5 | 3.9 |
+| `find_adsorption_sites`, four 2x2 slabs | spread evenly | none | 0.16 | 0.15 |
+
+## C16: slabs, coverage, coordination and bonds between metals
+
+New on surfaces: terminations of a slab, molecules held by two atoms, several
+adsorbates in a cell, generalized coordination numbers, and the comparison of two
+structures.  Expected values are in `docs/BENCHMARKS.md`, tier 1.  No
+machine-learned potential was run.
+
+### Failures
+
+| No. | Where | Symptom | Cause | Change | Kept by | Status |
+|---|---|---|---|---|---|---|
+| F89 | verdicts, as printed | what a check cannot see was printed as "NOT affected by this defect", the opposite | found: the words did not say what the field `blind_to` holds | "this does not see" | `test_a_verdict_prints_what_it_cannot_see_as_such` | fixed |
+
+F88 of C15 is fixed here.  The rule in one line: a non-metal between two metals
+screens them unless a third metal holds both.
+
+| Rule tried or considered | Fails on |
+|---|---|
+| any shared non-metal | metal surfaces under an adsorbate |
+| shared non-metal at 80 degrees or more | the same: O in a hollow of Al(111) sees two Al at 101 |
+| the same, but not where a third metal is bonded to both | a metal one atom thick and covered all over, not covered here |
+
+Bridging angles: MgO 90, rutile 99, Zr-Cl-Zr 101, corundum 85 across the shared
+face; Fe-C-Fe in Fe2(CO)9, whose metals are bonded, 77.
+
+### Choices worth knowing
+
+- **Terminations** are equal when an operation of the crystal that keeps the
+  normal takes one to the other.  One that turns the slab over does not count: the
+  two orientations of MgO(111) are two surfaces.
+- **The donors of a molecule** may be within their covalent distance of the
+  surface, their neighbors within a bond length, everything else no nearer than a
+  contact.  With contacts asked of all, formate stands off the metal.
+- **Formate on TiO2(110)** needs `distance_tol_A=0.8`: Ti-Ti is 2.96 A and O-O 2.24.
+- **CO on neighboring atoms of Cu**, 2.55 A, is nearer than a contact of two C and
+  is left out unless `crowded="flag"`.
+- **The atom under a hollow of (100)** is as near to it as the four around it.
+  It is no part of the site: only atoms short of two neighbors or more are.
+
+## C17: the pyrolysis of silane and disilane
+
+Steps found without being told, against a published mechanism
+(`docs/BENCHMARKS.md`, tier 2; `tests/networks/test_silane_benchmark.py`).  No
+potential was run: which steps there are, not how fast.
+
+### Failures
+
+| No. | Where | Symptom | Cause | Change | Kept by | Status |
+|---|---|---|---|---|---|---|
+| F90 | gas networks | SiH4 had no reaction at all, and Si2H6 only the loss of H2 to disilene by `BondChange` | found: silicon had to have four bonds, so SiH2, through which silanes decompose, was no state | `divalent=("Si",)`: atoms of these elements may keep two bonds and a lone pair; off by default | `tests/networks/test_silane_benchmark.py` | fixed |
+| F91 | structures of states | Si2H6 -> H2SiSiH2 + H2: the H2 stayed between the two Si, 3.1 A apart, six wrong bonds | found: a restart turned a free piece about its own center and never moved it | it is also moved aside, up to 3 A | `test_a_molecule_made_between_two_atoms_gets_out_of_their_way` | fixed |
+
+### Choices worth knowing
+
+- **`divalent` is asked for.**  With silylenes allowed everywhere, every silicon
+  precursor gets a branch that matters only when it is hot.
+- **An atom with a lone pair is not an atom with two radicals**: spin is not
+  followed.  Name an element only when its two-bonded form is a singlet, as for
+  Si and Ge; CH2 is a triplet.
+- **The families give 1,1-eliminations of H2 only**, as the mechanism does.
+  `BondChange` also gives the 1,2-elimination from disilane, which valence
+  allows; a barrier decides about it.
+
+## C18: oxides from trimethylaluminum or a zirconium amide, with ozone and water
+
+The half-reactions of Al2O3 and ZrO2 against published steps
+(`docs/BENCHMARKS.md`, tier 2; `tests/networks/test_oxide_ald_benchmark.py`).  No
+potential was run.
+
+### Failures
+
+| No. | Where | Symptom | Cause | Change | Kept by | Status |
+|---|---|---|---|---|---|---|
+| F92 | states and `BondChange` | O3 was refused as not closed shell; so were nitromethane, nitric acid, SO2 and N2O | found: the lone pair of the middle atom, which pays for one electron of each end, was not known | `reactions.valence.shared_lone_pairs` | `test_lone_pairs_shared_by_two_neighbors` | fixed |
+| F93 | `HydrogenTransfer` | C-O-H of an adsorbate gave its H away and kept an O with one bond | found: nothing looked at what the donor was left as | the ligand or molecule of the donor has to stay closed shell; surface atoms are free as before | `test_the_ozone_half_burns_a_methyl_to_the_observed_groups` | fixed |
+| F94 | `closed_shell` | a carbon on a metal with three other bonds paired the electrons of two O | found: an atom on a metal could take any number of pi bonds | as many as its valence leaves | the same | fixed |
+| F96 | `vsepr_directions` | on some machines an atom flattened into the plane of its three neighbors had no dangling bond | found: of two equally good fits the one with the smaller round-off won, which could point into the slab | the outward one of the equally good fits | `test_coplanar_bonds_leave_the_free_vertex_on_the_outward_side` | fixed |
+| F97 | `embed_graph` with restarts | trimethylaluminum on two O of hydroxylated alumina, one CH4 gone: noise of 1e-13 A left an O-H at 1.19 A, not a bond, in 7 of 24 builds, and on a processor of the CI | found: a wrong bond counted as much as an inverted center, and round-off in the crowding chose between the two | of equally many faults the fewer wrong bonds; 100 of 100 builds have the bonds | `test_of_equally_many_faults_the_right_bonds_are_kept` | fixed |
+
+### Choices worth knowing
+
+- **`OxygenTransfer` is an overall step**: O3 leaves an O in a bond and goes as O2.
+  The steps it stands for (O3 on the metal, `M-O-O-O-CH3`, loss of O2) come from
+  `families="bond_change"`, which finds several times as many, most of them slow.
+- **O2 is a singlet here**, as in the calculations compared with; the triplet it
+  relaxes to is not followed.
+- **Not covered**: oxygen atoms left on the bare oxide by O3, carbonates of the
+  oxide itself, and a second metal from the gas on a burnt group.
+- **On hydroxylated Al2O3(0001)** every state with the metal on one or two O
+  has a structure, for both precursors, except the first adduct of
+  trimethylaluminum, whose hydroxyl H comes 1.71 A from the Al. On three O, 10 of
+  14 have none: most join O too far apart, and `placement` says so.
+
+## C19: two minima that are mirror images by an exchange
+
+| No. | Where | What went wrong | Cause | What was done | Held by | State |
+|---|---|---|---|---|---|---|
+| F95 | chains of minima | with `permutation_invariant`, two corners of a tetrahedron exchanged were now and then two minima: 12 of 300 times with noise of 1e-15 A, and on some processors of the CI | found: like atoms were matched after the best rotation of the numbering as given, and for a reflection there is no single best one | when the interatomic distances agree and the atoms do not lie on each other, `match_structures` finds the rotation from three atoms. Trying the orientation as given was not enough: the ends reach the comparison already rotated | `test_an_exchange_that_is_a_reflection_is_seen_whatever_the_round_off` | fixed |
+
+## C20: two states of an adsorbate with the same sites and nearly the same energy
+
+Nine or ten starts each of split H2 on Cu(111), Cu(110) and Pd(100), split O2 on
+Pt(111), N2 on Ni(111) and CO on Pt(111), relaxed with EMT, a toy here.
+
+| No. | Where | What went wrong | Cause | What was done | Held by | State |
+|---|---|---|---|---|---|---|
+| F98 | `relax_candidates` | CO flat over an fcc and an hcp hollow of Pt(111), and CO turned end for end, were one minimum: 0.55 meV apart | found: the end state lists the sites, not which atom is on which, and the energies were within 10 meV | the two structures are laid on each other (`match_structures`), and no atom may be farther than 0.5 A from its partner | `test_states_that_share_sites_and_energy_are_one_only_if_they_lie_on_each_other` | fixed |
+
+- **The limit is 0.5 A, not 0.3 A.**  Two copies of one H pair on Cu(111) were 0.31 A
+  apart at fmax 0.02 eV/A, and 0.02 A at 0.002 eV/A: a flat potential, not another
+  state.  The two CO are 1.5 A apart.  The other five cases are merged as before.

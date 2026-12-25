@@ -6,7 +6,7 @@ in two steps, before anything is relaxed.
 The slab is beta-cristobalite(111) with every surface O capped by H (16
 silanols in a 2x2 cell of 20.3 A, the lower half held); the molecule is
 diisopropylaminosilane, H3Si-N(iPr)2, in its lowest gas conformer
-(``structures/``).  :func:`~srxnkit.geometry.half_reaction_network` asks
+(``structures/``).  :func:`~srxnkit.networks.half_reaction_network` asks
 what bonds can form and break: the families of a protonolysis half-reaction
 (DIPAS has a Si center, so it is not treated as an organic molecule) --
 DIPAS's Si as an adduct on a silanol O, its Si-N or Si-H bond split across
@@ -37,7 +37,8 @@ from pathlib import Path
 
 from ase.io import read, write
 
-from srxnkit.geometry import half_reaction_network, network_structures
+from srxnkit.geometry import network_structures
+from srxnkit.networks import half_reaction_network
 from srxnkit.surfaces import plot_structures
 
 HERE = Path(__file__).resolve().parent

@@ -109,13 +109,13 @@ def test_a_chain_is_refined_from_the_resolved_band(ends):
 
 
 def test_a_refinement_that_runs_out_of_steps_starts_again(ends, monkeypatch):
-    from srxnkit.atoms import search
+    from srxnkit.atoms import band_search
     short = dict(settings=NEBSettings(n_images=4, climb=False), max_bands=1, verify=False,
                  descend=False, refine="eigenvector", refine_start="image",
                  refine_settings=EigenvectorFollowingSettings(max_steps=4))
     again = minimum_energy_path(*ends, Transfer(), **short)["saddle"]
     assert again["converged"] and "started again" in again["reason"]
     assert again["energy_eV"] - ends[0].info["energy_eV"] == pytest.approx(SADDLE_EV, abs=0.01)
-    monkeypatch.setattr(search, "MAX_RESTARTS", 0)
+    monkeypatch.setattr(band_search, "MAX_RESTARTS", 0)
     once = minimum_energy_path(*ends, Transfer(), **short)["saddle"]
     assert not once["converged"] and once["steps"] < again["steps"]

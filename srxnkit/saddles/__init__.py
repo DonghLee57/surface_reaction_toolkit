@@ -30,7 +30,7 @@ knows which.
                return
 
 Judgments about the results -- is it a first-order saddle, does it connect the
-endpoints -- live in :mod:`srxnkit.evidence.transitions`.
+endpoints -- live in :mod:`srxnkit.validation.transition_checks`.
 """
 
 from __future__ import annotations
@@ -59,7 +59,7 @@ from .following import (
 )
 from .objective import CountedObjective, RigidProjector
 from .optimize import Fire, minimize
-from .push_design import PushDesign, pushed_hessian, soft_directions, stiffness_quotient
+from .push_design import PushDesign, soft_directions, stiffness_quotient
 from .results import MinimizationResult, MinimumResult, NEBResult, SaddleResult
 
 __all__ = [
@@ -90,7 +90,6 @@ __all__ = [
     "objective",
     "optimize",
     "push_design",
-    "pushed_hessian",
     "relax_with_mode_following",
     "results",
     "soft_directions",

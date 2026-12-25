@@ -2,7 +2,8 @@
 
 Two atoms are bonded when they are closer than ``scale`` times the sum of
 their covalent radii, measured to the nearest periodic image; a carbon that
-has its four bonds without a metal is not bonded to one.  This module is
+has its four bonds without a metal is not bonded to one, and two metals with a
+bridging atom between them are not bonded to each other.  This module is
 the one place that rule lives: :data:`BOND_SCALE`, the radii
 (:func:`covalent_radius`, :func:`radii_of`), the bond length a new bond is
 built at (:func:`covalent_distance`), and the bonded pairs of a structure
@@ -29,15 +30,17 @@ from __future__ import annotations
 
 import numpy as np
 
-from ..numerics import minimum_image
+from ..numerics import check_positions, check_settings, minimum_image
 from .elements import STANDARD_VALENCE, is_metal
 
 __all__ = [
     "BOND_SCALE",
+    "SCREENING_ANGLE_DEG",
     "bond_graph_isomorphisms",
     "bond_graph_mapping",
     "bond_pairs",
     "bonded_neighbors",
+    "bridge_bonds",
     "connected_pieces",
     "covalent_distance",
     "covalent_radius",
@@ -53,12 +56,20 @@ __all__ = [
 #: two atoms closer than this times the sum of their covalent radii are bonded
 BOND_SCALE = 1.2
 
+#: a non-metal bonded to two metals is between them when it sees them at this
+#: angle or a wider one.  At 90 degrees it is on the sphere that has the two at
+#: its poles.  Oxides, chlorides and alkoxides have 90 to 130, sulfides 82 and
+#: up; a carbonyl that bridges a metal-metal bond has 78 (Fe2(CO)9)
+SCREENING_ANGLE_DEG = 80.0
+
 
 def covalent_radius(symbol: str, radii: dict | None = None) -> float:
     """The covalent radius of ``symbol`` in A; ``radii`` overrides by element."""
     if radii and symbol in radii:
         return float(radii[symbol])
     from ase.data import atomic_numbers, covalent_radii
+    if symbol not in atomic_numbers:
+        raise ValueError(f"no element {symbol!r}")
     return float(covalent_radii[atomic_numbers[symbol]])
 
 
@@ -85,11 +96,18 @@ def bond_pairs(positions, symbols, cell=None, pbc=(False, False, False), *,
     A carbon with four neighbors that are not metals has neither an orbital
     nor a lone pair left: a metal within the distance (the methyl of an amide
     on zirconium, 3.1 A away) is a contact, not a bond.
+
+    Metal radii are wide, and two metals that share a chloride or an oxide are
+    within reach of each other without a bond: Zr-(Cl)2-Zr, 3.9 A, or the Ti of
+    an oxide.  A non-metal bonded to both and between them
+    (:data:`SCREENING_ANGLE_DEG`) screens the two.  They are bonded all the
+    same when both are bonded, unscreened, to one more metal: the atoms of a
+    metal surface under an adsorbate, which from close by look no different.
+    What this cannot tell is a metal one atom thick and covered all over.
     """
-    x = np.asarray(positions, float)
     symbols = list(symbols)
-    if len(symbols) != len(x):
-        raise ValueError("one symbol per position")
+    x = check_positions(positions, len(symbols), empty=True)
+    check_settings(positive=dict(scale=scale))
     r = radii_of(symbols, radii)
     d = x[:, None, :] - x[None, :, :]
     pbc = np.asarray(pbc, bool)
@@ -106,8 +124,44 @@ def bond_pairs(positions, symbols, cell=None, pbc=(False, False, False), *,
     full = (np.array([q == "C" for q in symbols], bool)
             & (bonded[:, ~metal].sum(axis=1) >= STANDARD_VALENCE["C"]))
     bonded &= ~(full[:, None] & metal[None, :] | metal[:, None] & full[None, :])
+    _unbond_screened(bonded, metal, x, cell if pbc.any() else None, pbc)
     i, j = np.nonzero(np.triu(bonded, k=1))
     return sorted(zip(i.tolist(), j.tolist()))
+
+
+def _unbond_screened(bonded, metal, x, cell, pbc) -> None:
+    """Take out of ``bonded``, in place, the metals that a non-metal between
+    them screens and no third metal holds together."""
+    m, others = np.flatnonzero(metal), np.flatnonzero(~metal)
+    if len(m) < 2 or not len(others):
+        return
+    to_others = bonded[np.ix_(m, others)]
+    bridged = np.triu(bonded[np.ix_(m, m)], k=1) & (
+        to_others.astype(np.float32) @ to_others.T.astype(np.float32) > 0)
+    pairs = np.argwhere(bridged)
+    if not len(pairs):
+        return
+    pair, k = np.nonzero(to_others[pairs[:, 0]] & to_others[pairs[:, 1]])
+
+    def image(d):
+        return d if cell is None else minimum_image(d, cell, pbc)
+
+    a, b = m[pairs[pair, 0]], m[pairs[pair, 1]]
+    half = image(x[b] - x[a]) / 2.0
+    # from the middle, so that both metals are seen from one image of the atom
+    w = image(x[others[k]] - x[a] - half)
+    first, second = w + half, w - half
+    cosine = (first * second).sum(axis=1) / (np.linalg.norm(first, axis=1)
+                                             * np.linalg.norm(second, axis=1))
+    between = cosine <= np.cos(np.radians(SCREENING_ANGLE_DEG))
+    screened = np.zeros((len(m), len(m)), bool)
+    p, q = pairs[pair[between]].T
+    screened[p, q] = screened[q, p] = True
+    free = (bonded[np.ix_(m, m)] & ~screened).astype(np.float32)
+    held = free @ free > 0                       # by a third metal, bonded to both
+    drop = screened & ~held
+    rows = np.ix_(m, m)
+    bonded[rows] = bonded[rows] & ~drop
 
 
 def _periodic_axes(atoms) -> np.ndarray:
@@ -171,6 +225,36 @@ def connected_pieces(members, bonds) -> list:
             piece = reached_atoms(start, neighbors)
             seen |= piece
             out.append(sorted(piece))
+    return out
+
+
+def bridge_bonds(members, bonds) -> set:
+    """The bonds among ``members`` whose removal disconnects them (Tarjan)."""
+    neighbors = bonded_neighbors(members, bonds)
+    order, low, out, clock = {}, {}, set(), 0
+    for root, near in neighbors.items():
+        if root in order:
+            continue
+        order[root] = low[root] = clock
+        clock += 1
+        stack = [(root, -1, iter(near))]
+        while stack:
+            node, parent, it = stack[-1]
+            child = next(it, None)
+            if child is None:
+                stack.pop()
+                if parent >= 0:
+                    low[parent] = min(low[parent], low[node])
+                    if low[node] > order[parent]:
+                        out.add(tuple(sorted((parent, node))))
+            elif child == parent:
+                continue
+            elif child in order:
+                low[node] = min(low[node], order[child])
+            else:
+                order[child] = low[child] = clock
+                clock += 1
+                stack.append((child, node, iter(neighbors[child])))
     return out
 
 

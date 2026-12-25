@@ -98,3 +98,30 @@ def test_the_square_lattice_works_the_same_way():
     classes = hollow.pair_classes(1.5 * D)
     assert [c.coordination for c in classes] == [{0: 4}, {0: 4}]
     assert sum(_orbit_sizes(hollow, (3, 3), 3)) == math.comb(9, 3)
+
+
+def test_a_lattice_of_sites_refuses_what_is_no_symmetry_of_it():
+    from types import SimpleNamespace
+
+    from srxnkit.symmetry import SurfaceLattice
+    a1, a2 = (3.0, 0, 0), (0, 3.0, 0)
+    sites = [SimpleNamespace(position=(0, 0, 1.0), label="top"),
+             SimpleNamespace(position=(1.5, 1.5, 0.5), label="hollow")]
+    lattice = SurfaceLattice.from_sites([a1, a2, (0, 0, 9)], sites)
+    assert lattice.cell_area_A2 == pytest.approx(9.0) and lattice.n_basis == 2
+    assert lattice.locate(lattice.position(2, -1, 1)) == (2, -1, 1)
+    with pytest.raises(ValueError, match="no site"):
+        lattice.locate((1.0, 0.0))
+
+    def operation(turn_deg, shift=(0, 0)):
+        t = np.radians(turn_deg)
+        return SimpleNamespace(rotation=np.array([[np.cos(t), -np.sin(t)],
+                                                  [np.sin(t), np.cos(t)]]), translation=shift)
+    xy, names = [s.position for s in sites], [s.label for s in sites]
+    assert SurfaceLattice(a1, a2, xy, names, [operation(0), operation(90)]).n_operations == 2
+    with pytest.raises(ValueError, match="preserve the lattice"):
+        SurfaceLattice(a1, a2, xy, names, [operation(60)])
+    with pytest.raises(ValueError, match="another kind"):
+        SurfaceLattice(a1, a2, xy, names, [operation(0, (1.5, 1.5))])
+    with pytest.raises(ValueError, match="one name"):
+        SurfaceLattice(a1, a2, xy, ["top"])

@@ -43,6 +43,7 @@ class MetalCase:
     bridges: tuple
     hollows: tuple
     why: str
+    merged: int = 0                      # edges whose middle is a hollow
 
 
 @dataclass(frozen=True)
@@ -55,17 +56,36 @@ class CovalentCase:
     bonds: dict
     why: str
     tilt_deg: float | None = None
+    valences: dict | None = None
 
 
 def _cut(crystal, plane, layers):
     return surface(crystal, plane, layers, vacuum=VACUUM_A)
 
 
-def _primitive(slab):
-    """The slab in its smallest surface cell, the third axis kept."""
+def standardized(slab):
+    """``spglib.standardize_cell`` of the slab, not idealized, or ``None`` when
+    spglib fails.  Its errors are asked for as exceptions, here only."""
     import spglib
+    from spglib import error
     cell = (slab.cell[:], slab.get_scaled_positions(), slab.numbers)
-    a, x, z = spglib.standardize_cell(cell, to_primitive=True, no_idealize=True)
+    before = error.OLD_ERROR_HANDLING
+    error.OLD_ERROR_HANDLING = False
+    try:
+        return spglib.standardize_cell(cell, to_primitive=True, no_idealize=True)
+    except error.SpglibError:
+        return None
+    finally:
+        error.OLD_ERROR_HANDLING = before
+
+
+def _primitive(slab):
+    """The slab in its smallest surface cell, the third axis kept; the slab
+    as it is when that cell is not found."""
+    found = standardized(slab)
+    if found is None:
+        return slab
+    a, x, z = found
     k = int(np.argmax([abs(v[2]) for v in a]))
     order = [i for i in range(3) if i != k] + [k]
     out = Atoms(z, scaled_positions=x[:, order], cell=a[order], pbc=True)
@@ -148,6 +168,73 @@ def _polar_111(symbols, a, top):
     return slab
 
 
+def rutile_110():
+    """TiO2(110), one 1x1 cell of 2.96 x 6.50 A and four Ti2O4 layers, cut so
+    that the outermost oxygens bridge two Ti: Ti on the lattice points and the
+    middles, O at (u, u, 0), u = 0.305, as in the crystal."""
+    a, c, u = 4.594, 2.959, 0.305
+    d = a / np.sqrt(2)                                 # Ti2O4 layers are d apart
+    x, symbols = [], []
+    for n in range(4):
+        # along [001] in c, across in sqrt(2) a; the layers alternate across.
+        # The first Ti has two O in the plane and four that bridge along c
+        for s, p, q, h in (("Ti", 0.0, 0.0, 0.0), ("Ti", 0.5, 0.5, 0.0),
+                           ("O", 0.5, 0.0, (1 - 2 * u) * d), ("O", 0.5, 0.0, -(1 - 2 * u) * d),
+                           ("O", 0.0, u, 0.0), ("O", 0.0, -u, 0.0)):
+            x.append([p * c, (0.5 * (n % 2) + q) * np.sqrt(2) * a, n * d + h])
+            symbols.append(s)
+    x = np.array(x)
+    slab = Atoms(symbols, x, cell=[c, np.sqrt(2) * a, 3 * d + 2 * VACUUM_A + 4.0], pbc=True)
+    slab.center(axis=2)
+    return slab
+
+
+def hydroxylated_rutile_110():
+    """The same with one water split per cell: O-H on the bare Ti, H on the
+    bridging O, both upright."""
+    slab = rutile_110()
+    x, symbols = slab.positions, np.array(slab.get_chemical_symbols())
+    top = x[symbols == "Ti", 2].max()
+    bridging = x[int(np.argmax(x[:, 2]))]
+    five = next(p for p, s in zip(x, symbols) if s == "Ti" and p[2] > top - 0.1
+                and abs(p[1] - bridging[1]) > 1.0)
+    up = np.array([0.0, 0.0, 1.0])
+    return slab + Atoms("OHH", [five + 1.85 * up, five + 2.82 * up, bridging + 0.97 * up])
+
+
+def rocksalt_100():
+    slab = fcc100("Mg", (1, 1, 5), a=4.212, vacuum=VACUUM_A)
+    oxygen = slab.copy()
+    oxygen.symbols[:] = "O"
+    # half a cubic edge along x of the crystal: the middle of the square of Mg
+    oxygen.positions += (slab.cell[0] + slab.cell[1]) / 2
+    both = slab + oxygen
+    both.wrap()
+    return both
+
+
+def corundum_0001():
+    """Al2O3(0001) between the two Al of a buckled layer: Al-O3-Al six times."""
+    from ase.spacegroup import crystal
+    bulk_ = crystal(["Al", "O"], [(0, 0, 0.3522), (0.3064, 0, 0.25)], spacegroup=167,
+                    cellpar=[4.759, 4.759, 12.991, 90, 90, 120])
+    # the O3 planes are at odd twelfths, the middle of an Al bilayer at even ones
+    bulk_.positions[:] = bulk_.cell.cartesian_positions(
+        bulk_.get_scaled_positions(wrap=True) % 1.0)
+    bulk_.center(vacuum=VACUUM_A, axis=2)
+    return bulk_
+
+
+@dataclass(frozen=True)
+class GroupCase:
+    """``orbits``: ``{metal atoms the O holds: groups per orbit}``."""
+
+    name: str
+    build: Callable
+    orbits: dict
+    why: str
+
+
 METALS = [
     MetalCase("fcc(111)", lambda: fcc111("Pt", (1, 1, 4), a=3.92, vacuum=VACUUM_A),
               (1,), (3,), (1, 1), "3m: the hollows differ by the layer below"),
@@ -177,6 +264,27 @@ METALS = [
               (1, 3), (3, 3, 6), (1, 1, 3, 3),
               "3m about Au: Cu-Cu bridges on two kinds of triangle, all Au-Cu alike; "
               "hollows with and without Au, each fcc and hcp"),
+    # On fcc(hkl) an atom n layers down has lost the nearest neighbors that lie
+    # more than n layers up.  The faces are fixed by their areas: in units of
+    # a^2/4 a cell of (531) is (5,3,1), of (321) it is (6,4,2); two triangles of
+    # (111) are (1,1,1), a square (2,0,0), a rectangle of (110) (2,2,0).  The
+    # long side of that rectangle, a, only fits the diagonal of the square: half
+    # of it lies on either side, each a hollow whose center is the middle of
+    # that edge.
+    MetalCase("fcc(531)", lambda: _primitive(_cut(bulk("Pt", "fcc", a=3.92, cubic=True),
+                                                  (5, 3, 1), 12)),
+              (1,) * 3, (1,) * 6, (1,) * 5,
+              "no symmetry; neighbors 1, 1, 2, 2, 3 and 4 layers up, so rows with 6, 8 "
+              "and 10 neighbors; (5,3,1) = (1,1,1) + (2,2,0) + (2,0,0)", 2),
+    MetalCase("fcc(321)", lambda: _primitive(_cut(bulk("Pt", "fcc", a=3.92, cubic=True),
+                                                  (3, 2, 1), 9)),
+              (1,) * 4, (1,) * 9, (1,) * 7,
+              "no symmetry; neighbors 1, 1, 2, 3, 4 and 5 layers up, so 6, 8, 9 and 10 "
+              "neighbors; (6,4,2) = 2 (1,1,1) + (2,2,0) + (2,0,0)", 2),
+    MetalCase("fcc(111) p(3x3), one atom missing", vacancy_111,
+              (1, 1, 6), (3, 3, 3, 6, 6), (1, 3, 3, 3, 3),
+              "3m about the vacancy: six of 27 bridges and six of 18 triangles go, "
+              "their hexagon is one more hollow"),
 ]
 
 COVALENT = [
@@ -205,4 +313,17 @@ COVALENT = [
     CovalentCase("ZnO(10-10)", lambda: _cut(bulk("ZnO", "wurtzite", a=3.25, c=5.21),
                                             (1, 0, 0), 4),
                  {"Zn": (1,), "O": (1,)}, "one bond cut on each atom of the Zn-O dimer"),
+    CovalentCase("TiO2(110)", rutile_110,
+                 {"Ti": (1,), "O": (1,)}, "Ti with five of six O; the bridging O with two "
+                 "of three Ti; the O in the plane has its three", 0.0, {"Ti": 6, "O": 3}),
+    CovalentCase("MgO(100)", rocksalt_100,
+                 {"Mg": (1,), "O": (1,)}, "five of six each", 0.0, {"Mg": 6, "O": 6}),
+    CovalentCase("Al2O3(0001)", corundum_0001,
+                 {"Al": (3,), "O": (3,)}, "3: the cut takes three Al-O bonds of the outer "
+                 "Al and one of each of the three O", None, {"Al": 6, "O": 4}),
+]
+
+GROUPS = [
+    GroupCase("TiO2(110) with split water", hydroxylated_rutile_110,
+              {1: (1,), 2: (1,)}, "a terminal O-H on one Ti, a bridging one on two"),
 ]

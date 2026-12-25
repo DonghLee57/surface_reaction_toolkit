@@ -9,7 +9,13 @@ positions in both.
 
 Where a molecule meets the surface is not fixed by the graph, so several
 orientations are tried and every sound pair that is distinct is returned, the
-one whose ends are nearest each other first.
+one whose ends are nearest each other first.  A pair with a contact too near is
+refused, so a crowded surface may give none.
+
+These are starts, not minima: nothing is relaxed.  The two relaxed complexes of
+an edge of a computed network are :func:`srxnkit.networks.compute_gas.band_complexes`,
+which builds one pair, pushes the products apart and lets the calculator decide.
+Both build on :func:`~.embedding.embed_graph`.
 """
 
 from __future__ import annotations

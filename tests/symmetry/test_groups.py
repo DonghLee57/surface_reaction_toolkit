@@ -87,3 +87,21 @@ class _no_deprecation:
         self._w.__exit__(*exc)
         assert not [w for w in self.caught if issubclass(w.category, DeprecationWarning)
                     and "spglib" in str(w.filename)]
+
+
+def test_a_slab_whose_first_two_vectors_leave_the_plane_is_refused():
+    slab = fcc111("Cu", (1, 1, 3), vacuum=6.0)
+    tilted = slab.cell[:] + np.array([[0, 0, 1.0], [0, 0, 0], [0, 0, 0]])
+    with pytest.raises(ValueError, match="xy plane"):
+        crystal_symmetry(tilted, slab.positions, slab.numbers, pbc=(True, True, False))
+    with pytest.raises(ValueError, match="pbc"):
+        crystal_symmetry(slab.cell[:], slab.positions, slab.numbers, pbc=(True, False, False))
+
+
+def test_the_primitive_cell_of_a_slab_supercell():
+    slab = fcc111("Cu", (2, 2, 3), vacuum=6.0)
+    found = crystal_symmetry(slab.cell[:], slab.positions, slab.numbers,
+                             pbc=(True, True, False))
+    assert found.n_translations == 4 and len(found.rotations) == 12     # -3m, both faces
+    side = 3.61 / np.sqrt(2)
+    assert np.linalg.norm(found.primitive[:2], axis=1) == pytest.approx([side, side])

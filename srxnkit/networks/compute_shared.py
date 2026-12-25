@@ -1,0 +1,223 @@
+"""What computing a network on a surface and in the gas have in common.
+
+:func:`edge_bands` runs a band on each edge that wants one, :func:`explored`
+puts the stages one after the other, and :func:`artn_saddles` with
+:func:`artn_coverage` asks what the families did not generate.  How a state
+is relaxed and how the two ends of a step are built is what differs: that is
+in :mod:`.compute_surface` and :mod:`.compute_gas`, passed in here as functions.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from ..atoms import relax_to_minimum
+from ..validation.verdicts import GuardReport, Severity, Verdict
+from .enumeration import prune
+
+__all__ = [
+    "BandEnds",
+    "RealizedState",
+    "artn_coverage",
+    "artn_saddles",
+    "edge_bands",
+    "explored",
+    "relaxed_copy",
+]
+
+
+@dataclass
+class RealizedState:
+    """A network state with its relaxed structure and energy."""
+
+    key: str
+    atoms: object            # relaxed ASE Atoms, atoms in the order of ``ids``
+    ids: list
+    energy_eV: float
+    survived: bool           # the relaxed graph is the state's graph
+    relaxed_to: str | None   # the key it relaxed into, when not
+    mismatch: int            # bonds the embedded guess got wrong
+
+
+@dataclass
+class BandEnds:
+    """The relaxed ends of one step's band.
+
+    ``separated_eV`` -- the energy of the reactants apart, when ``initial`` is
+    a complex of them; ``record`` -- what else the band's record says of the
+    step; ``no_rate`` -- the verdict to give instead of a rate, for a step
+    whose rate needs the entropy of molecules it joins or separates."""
+
+    initial: object
+    final: object
+    initial_energy_eV: float
+    final_energy_eV: float
+    separated_eV: float | None = None
+    record: dict = field(default_factory=dict)
+    no_rate: Verdict | None = None
+
+
+def relaxed_copy(atoms, calculator, settings, tag: str) -> tuple:
+    """``(atoms, energy, run)`` of a copy relaxed to a minimum."""
+    run = relax_to_minimum(atoms.copy(), calculator, settings=settings, verify=False,
+                           tag=tag)
+    out = run["atoms"]
+    out.calc = calculator
+    return out, float(run["energy_eV"]), run
+
+
+def edge_bands(network, states: dict, ends: Callable, calculator, *, edges=None,
+               families=None, neb_settings=None, refine: str | None = "dimer",
+               connect_intermediates: bool = False, rate=None,
+               tag: str = "network") -> dict:
+    """A band on each of ``edges`` (default: all of ``network``) of
+    ``families`` (default: all) whose two states survived relaxation; an edge
+    and its reverse are one band.
+
+    ``ends(edge, source, move, name, report)`` builds and relaxes the two
+    ends -- ``source`` the :class:`RealizedState`, ``move`` one of
+    ``network.moves`` -- as :class:`BandEnds`, or returns a dict saying why
+    there are none.  ``connect_intermediates`` and ``rate`` are as in
+    :func:`.compute_surface.network_bands`.  Returns ``bands`` by ``(source,
+    target)`` and the guards.
+    """
+    from ..atoms import barrier_between
+    from ..paths import NEBSettings
+    neb_settings = neb_settings or NEBSettings()
+    report = GuardReport(f"{tag} bands")
+    bands, done = {}, set()
+    for e in edges if edges is not None else network.edges:
+        pair = (e.source, e.target)
+        if (families is not None and e.family not in families) or pair in done \
+                or pair[::-1] in done:
+            continue
+        done.add(pair)
+        source, target = states.get(e.source), states.get(e.target)
+        if not (source and target and source.survived and target.survived):
+            continue
+        name = f"{network.names[e.source]}->{network.names[e.target]}"
+        move = network.moves(e.source, e.target)[0]
+        two = ends(e, source, move, name, report)
+        if not isinstance(two, BandEnds):
+            bands[pair] = dict(edge=name, family=e.family, computed=False, **two)
+            continue
+        step = barrier_between(two.initial, two.final, calculator, settings=neb_settings,
+                               refine=refine, connect=connect_intermediates,
+                               tag=f"{tag} {name}")
+        report.absorb(step["path"], name)
+        if step["connected"]:
+            report.absorb(step["chain"], f"{name} connected")
+        barrier = step["barrier_eV"]
+        record = dict(edge=name, family=e.family, label=move[1], computed=True,
+                      barrier_eV=barrier,
+                      reaction_energy_eV=two.final_energy_eV - two.initial_energy_eV,
+                      elementary=step["elementary"], converged=step["converged"],
+                      paths=e.paths, **two.record)
+        if two.separated_eV is not None:
+            binding = two.initial_energy_eV - two.separated_eV
+            record.update(barrier_from_separated_eV=barrier + binding,
+                          complex_binding_eV=binding)
+        if rate is not None and two.no_rate is not None:
+            report.add(two.no_rate)
+        elif rate is not None and step["elementary"]:
+            got = rate(two.initial, step["ts_atoms"], two.final, calculator,
+                       tag=f"{tag} {name} rate")
+            report.absorb(got, f"{name} rate")
+            record["rate"] = got["model"]
+        elif rate is not None:
+            report.add(Verdict(
+                "network.rate_of_elementary_step", Severity.INFO,
+                "a rate is computed for elementary steps", None,
+                "a saddle that descends to both ends",
+                f"{name}: the band is not one elementary step; barrier only"))
+        if step["chain"] is not None:
+            record.update(connected=step["connected"], steps=step["steps"],
+                          intermediates_below_endpoints=step["intermediates_below_endpoints"])
+        bands[pair] = record
+    return dict(bands=bands, guards=report)
+
+
+def explored(network, realize: Callable, bands: Callable | None, artn: Callable, *,
+             max_step_eV: float, max_level_eV: float | None, artn_states=(),
+             tag: str = "network") -> dict:
+    """The stages in order: ``realize()``, pruning on its levels,
+    ``bands(kept, realized)`` on the kept edges (``None``: none), and
+    ``artn(realized, key)`` from each of ``artn_states``.  Every intermediate
+    result and one guard report."""
+    report = GuardReport(f"{tag} reaction network")
+    report.extend(network.verdicts)
+    real = realize()
+    report.extend(real["guards"].verdicts)
+    kept = prune(network, real["levels_eV"], max_step_eV=max_step_eV,
+                 max_level_eV=max_level_eV)
+    report.add(kept.verdicts[-1])
+    out = dict(network=network, realized=real, pruned=kept, bands=None, artn=[],
+               guards=report)
+    if bands is not None:
+        got = bands(kept, real)
+        report.extend(got["guards"].verdicts)
+        out["bands"] = got["bands"]
+    for key in artn_states:
+        got = artn(real, key)
+        report.extend(got["guards"].verdicts)
+        out["artn"].append(got)
+    return out
+
+
+def artn_saddles(atoms, calculator, *, push, searches: int, settings,
+                 displacement_A: float, relax_settings, tag: str,
+                 seed_offset: int = 0) -> list:
+    """ARTn ``searches`` times from ``atoms`` with pushes on ``push``; every
+    converged saddle displaced along its mode both ways and relaxed.  One
+    record per converged saddle: its ``seed``, ``energy_eV`` and ``ends``
+    (``(relaxed atoms, energy)`` for the two descents)."""
+    from ..atoms import find_saddle
+    out = []
+    for n in range(searches):
+        seed = seed_offset + n
+        art = find_saddle(atoms, calculator, method="artn", push_atoms=push,
+                          settings=settings, verify=False, descend=False,
+                          seed=seed, tag=f"{tag} artn {seed}")
+        if not art["saddle"]["converged"]:
+            continue
+        saddle = art["atoms"]
+        mode = np.asarray(art["saddle"]["mode"], float).reshape(-1, 3)
+        active = np.asarray(art["active"], int)
+        mode = mode / max(np.linalg.norm(mode, axis=1).max(), 1e-12)
+        ends = []
+        for sign in (1.0, -1.0):
+            start = saddle.copy()
+            x = start.get_positions()
+            x[active] += sign * displacement_A * mode
+            start.set_positions(x)
+            relaxed, e, _ = relaxed_copy(start, calculator, relax_settings,
+                                         f"{tag} artn {seed} {'+' if sign > 0 else '-'}")
+            ends.append((relaxed, e))
+        out.append(dict(seed=seed, energy_eV=art["saddle"].get("energy_eV"),
+                        ends=ends))
+    return out
+
+
+def artn_coverage(name: str, found: dict, converged: int, searches: int) -> Verdict:
+    """``network.artn_coverage`` of the minima ARTn reached from ``name``:
+    WARN when one is not a state of the network."""
+    if not converged:
+        return Verdict(
+            "network.artn_coverage", Severity.INFO,
+            f"no ARTn search from {name} reached a saddle", 0.0,
+            "at least one converged saddle", f"{searches} searches",
+            blind_to="everything: the families' coverage was not tested here")
+    outside = [m["description"] for m in found.values() if not m["in_network"]]
+    return Verdict(
+        "network.artn_coverage", Severity.WARN if outside else Severity.PASS,
+        f"minima found by ARTn from {name} that the families generate",
+        float(len(outside)), "every ARTn minimum is a network state",
+        f"not generated: {outside}" if outside
+        else f"{len(found)} minima, all in the network",
+        interpretation="A reaction the families do not encode connects this "
+                       "state to another minimum: add a family, or accept the "
+                       "event as outside the mechanism and say so.",
+        blind_to="events ARTn did not find from these pushes")

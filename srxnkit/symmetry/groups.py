@@ -38,6 +38,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from ..numerics import check_cell, check_positions, check_settings
 from .operations import (
     SymmetryOperation,
     atom_permutation,
@@ -54,6 +55,15 @@ __all__ = [
     "layer_operations",
     "surface_operations",
 ]
+
+
+def _checked(cell, positions, numbers, tol_A):
+    """What goes to spglib: coordinates that are not finite end the process
+    there, with no exception to catch."""
+    check_settings(positive=dict(tol_A=tol_A))
+    numbers = np.asarray(numbers, int)
+    c = check_cell(cell)
+    return c, check_positions(positions, len(numbers)) @ np.linalg.inv(c), numbers
 
 
 def _call(name: str, *args, **kwargs):
@@ -82,18 +92,14 @@ def _cartesian(cell, rotation_f, translation_f):
 
 def _space_group(cell, positions, numbers, tol_A: float):
     """``(rotations, translations)`` of a 3D crystal, fractional in ``cell``."""
-    c = np.asarray(cell, float)
-    frac = np.asarray(positions, float) @ np.linalg.inv(c)
-    sym = _call("get_symmetry", (c, frac, np.asarray(numbers, int)), symprec=tol_A)
+    sym = _call("get_symmetry", _checked(cell, positions, numbers, tol_A), symprec=tol_A)
     return np.asarray(sym["rotations"]), np.asarray(sym["translations"], float)
 
 
 def _layer_group(cell, positions, numbers, tol_A: float):
     """``(rotations, translations)`` of a slab, fractional in ``cell``."""
     in_plane_lattice(cell)
-    c = np.asarray(cell, float)
-    frac = np.asarray(positions, float) @ np.linalg.inv(c)
-    data = _call("get_layergroup", (c, frac, np.asarray(numbers, int)),
+    data = _call("get_layergroup", _checked(cell, positions, numbers, tol_A),
                  aperiodic_dir=2, symprec=tol_A)
     return np.asarray(data.rotations), np.asarray(data.translations, float)
 
@@ -121,7 +127,7 @@ def layer_group(positions, cell, numbers, tol_A: float = 0.05) -> list:
     that the slab maps onto itself and not onto its periodic image.
     """
     x = np.asarray(positions, float)
-    c = np.asarray(cell, float)
+    c = check_cell(cell)
     inv = np.linalg.inv(c)
     numbers = np.asarray(numbers, int)
     ops = []

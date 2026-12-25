@@ -5,7 +5,7 @@ import pytest
 
 pytest.importorskip("scipy")
 
-from srxnkit.geometry.embedding import APART_SCALE, _rank, embed_graph
+from srxnkit.geometry.embedding import APART_SCALE, Embedding, _rank, embed_graph
 from srxnkit.graphs.bonds import BOND_SCALE, bond_pairs, covalent_radius
 
 
@@ -25,6 +25,23 @@ def test_atoms_two_bonds_apart_are_kept_beyond_a_bond():
     assert got.sound()
 
 
+@pytest.mark.parametrize("name", ["C2H6", "Si2H6"])
+def test_a_molecule_made_between_two_atoms_gets_out_of_their_way(name):
+    """X2H6 -> X2H4 + H2, one H from each X: the H2 starts between the two X,
+    where it held them apart however it was turned."""
+    molecule = pytest.importorskip("ase.build").molecule
+    atoms = molecule(name)
+    x, symbols, cell = atoms.positions, atoms.get_chemical_symbols(), np.eye(3) * 20
+    before = bond_pairs(x, symbols, cell, [False] * 3)
+    ends = [next(b for b in before if c in b and "H" in (symbols[b[0]], symbols[b[1]]))
+            for c in (0, 1)]
+    hydrogens = tuple(max(b) for b in ends)
+    after = sorted({*before, hydrogens} - set(ends))
+    got = embed_graph(x, symbols, after, range(len(x)), restarts=8)
+    assert got.sound()
+    assert sorted(bond_pairs(got.positions, symbols, cell, [False] * 3)) == after
+
+
 def test_restarts_never_make_an_embedding_worse():
     """Six H2 piled on one point over a held layer: restarts turn the pieces
     and keep the best result, never a worse one; a sound first result is
@@ -42,6 +59,16 @@ def test_restarts_never_make_an_embedding_worse():
     if sound.sound():
         same = embed_graph(again.positions, symbols, bonds, mobile)
         np.testing.assert_allclose(sound.positions, same.positions)
+
+
+def test_of_equally_many_faults_the_right_bonds_are_kept():
+    """An inverted center has the graph asked for, a missing bond has not;
+    the crowding, which round-off changes, decides only after that (F97)."""
+    x = np.zeros((2, 3))
+    inverted = Embedding(x, (), (), 0.90, (0, 1), 0.2, (0,))
+    unbound = Embedding(x, ((0, 1),), (), 0.99, (0, 1), 0.1, ())
+    both = Embedding(x, (), (), 0.99, (0, 1), 0.1, (0, 1))
+    assert _rank(inverted) < _rank(unbound) < _rank(both)
 
 
 def test_a_molecule_with_a_zero_cell_is_embedded():

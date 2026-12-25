@@ -38,31 +38,10 @@ from dataclasses import dataclass, field
 import numpy as np
 from scipy.special import erf
 
-__all__ = ["PushDesign", "PushTrial", "pushed_hessian", "soft_directions", "stiffness_quotient"]
+from ..numerics import unit_vector
+from .curvature import finite_difference_hessian
 
-
-def _unit(v) -> np.ndarray:
-    v = np.asarray(v, float).ravel()
-    n = np.linalg.norm(v)
-    if n == 0.0:
-        raise ValueError("a push direction cannot be zero")
-    return v / n
-
-
-def pushed_hessian(objective, x, coordinates, delta: float = 0.01) -> tuple[np.ndarray, int]:
-    """The Hessian block over the flat ``coordinates`` at ``x``, symmetrized,
-    by central differences of the forces; and its cost in force calls (two
-    per coordinate)."""
-    x = np.asarray(x, float).ravel()
-    idx = np.asarray(coordinates, int)
-    block = np.zeros((idx.size, idx.size))
-    for j, i in enumerate(idx):
-        step = np.zeros_like(x)
-        step[i] = delta
-        _, f_plus = objective(x + step)
-        _, f_minus = objective(x - step)
-        block[:, j] = -(np.asarray(f_plus)[idx] - np.asarray(f_minus)[idx]) / (2 * delta)
-    return 0.5 * (block + block.T), 2 * idx.size
+__all__ = ["PushDesign", "PushTrial", "soft_directions", "stiffness_quotient"]
 
 
 def stiffness_quotient(block, coordinates, direction) -> float:
@@ -88,7 +67,7 @@ def soft_directions(objective, x, coordinates, count: int = 3,
     out-of-plane modes never did."""
     x = np.asarray(x, float).ravel()
     idx = np.asarray(coordinates, int)
-    block, calls = pushed_hessian(objective, x, idx, delta)
+    block, calls = finite_difference_hessian(objective, x, delta, idx)
     values, vectors = np.linalg.eigh(block)
     out = []
     order = np.argsort(values)
@@ -98,7 +77,8 @@ def soft_directions(objective, x, coordinates, count: int = 3,
             break
         v = np.zeros_like(x)
         v[idx] = vectors[:, k]
-        out += [v / np.linalg.norm(v), -v / np.linalg.norm(v)]
+        v = unit_vector(v)
+        out += [v, -v]
     return out, calls
 
 
@@ -139,13 +119,13 @@ class PushDesign:
     def __post_init__(self):
         self.coordinates = (np.arange(self.dimension) if self.coordinates is None
                             else np.asarray(self.coordinates, int))
-        self.prior = [_unit(v) for v in self.prior]
+        self.prior = [unit_vector(np.ravel(v), "a push") for v in self.prior]
         self._rng = np.random.default_rng(self.seed)
 
     # -- what is known ---------------------------------------------------------
     def record(self, direction, *, converged: bool, energy_eV=None, mode=None,
                saddle=None, chosen_by: str = "") -> PushTrial:
-        d = _unit(direction)
+        d = unit_vector(np.ravel(direction), "a push")
         m = None
         if mode is not None:
             m = np.zeros(self.dimension)

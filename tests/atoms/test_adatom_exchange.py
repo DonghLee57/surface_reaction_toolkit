@@ -26,7 +26,7 @@ HOP_EV, EXCHANGE_EV = 0.230, 0.618
 
 
 def _slab():
-    slab = fcc100("Al", size=(4, 4, 4), vacuum=6.0)
+    slab = fcc100("Al", size=(4, 4, 3), vacuum=6.0)
     slab.set_constraint(FixAtoms(mask=[atom.tag > 2 for atom in slab]))
     return slab
 
@@ -81,7 +81,7 @@ def test_the_exchange_product_is_the_final_state_relabeled(hollows):
 def test_exploration_finds_two_hops_below_the_band_over_the_top(hollows):
     initial, final, _, push = hollows
     out = connected_path(initial, final, EMT(), settings=NEBSettings(n_images=7),
-                         explore=8, explore_atoms=push, lower_routes=True,
+                         explore=2, explore_atoms=push, lower_routes=True,
                          permutation_invariant=True, max_cycles=12)
     assert out["trusted"], [v for v in out["guards"]["verdicts"]
                             if v["severity"] in ("WARN", "FAIL")]

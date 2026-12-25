@@ -2,7 +2,7 @@
 the missing bonds point.
 
 On a metal the places a molecule binds are the top, bridge and hollow
-positions of the outer layer (:mod:`.surface_sites`); on a hydroxylated oxide
+positions of the outer layer (:mod:`.adsorption_sites`); on a hydroxylated oxide
 they are bonded groups (:mod:`.functional_groups`).  On a covalent surface
 that has been cut and not yet terminated -- Si(100), Ge, GaAs, a nitride, an
 oxide before hydroxylation -- they are the bonds the cut broke: an atom with
@@ -37,7 +37,7 @@ result.
 
 **Bonds** are the same rule as :mod:`srxnkit.graphs.bonds`, :mod:`.functional_groups`
 and adsorption placement: covalent radii times ``scale``, nearest periodic
-image.  **Valences** are an input.  :data:`srxnkit.graphs.elements.TYPICAL_VALENCE` holds the usual
+image; two metal atoms that both hold a non-metal are not bonded to each other.  **Valences** are an input.  :data:`srxnkit.graphs.elements.TYPICAL_VALENCE` holds the usual
 covalent valence of main-group elements, and the elements of a tetrahedral
 crystal (GaAs, InAs, GaN, ZnO) want four, as its interior shows; anything else -- a transition metal,
 or a main-group element in an unusual state -- must be given, and an element
@@ -66,8 +66,14 @@ from ..graphs.bonds import (
     covalent_radius,
     radii_of,
 )
-from ..graphs.elements import TYPICAL_VALENCE
-from ..numerics import kabsch_rotation, minimum_image, rotation_about
+from ..graphs.elements import TYPICAL_VALENCE, is_metal
+from ..numerics import (
+    check_positions,
+    kabsch_rotation,
+    minimum_image,
+    reduced_lattice,
+    rotation_about,
+)
 from ..symmetry import orbits
 
 __all__ = [
@@ -164,7 +170,7 @@ def vsepr_directions(bonds, missing: int, outward=(0.0, 0.0, 1.0),
     # the slab, where nothing could reach it.
     least = min(f[0] for f in fits)
     tied = [f for f in fits if f[0] <= least + 1e-8 * max(1.0, least)]
-    residual, _, chosen, rotation, determined = min(tied, key=lambda f: f[:2])
+    residual, _, chosen, rotation, determined = min(tied, key=lambda f: f[1])
     rest = [i for i in range(total) if i not in chosen]
     azimuth = "bonds" if determined else "convention"
     others = (np.asarray(neighbor_bonds, float).reshape(-1, 3)
@@ -226,7 +232,7 @@ def vsepr_directions(bonds, missing: int, outward=(0.0, 0.0, 1.0),
 
 
 def _arrays(atoms):
-    return (np.asarray(atoms.get_positions(), float), atoms.get_chemical_symbols(),
+    return (check_positions(atoms.get_positions()), atoms.get_chemical_symbols(),
             np.asarray(atoms.get_cell(), float), np.asarray(atoms.get_pbc(), bool))
 
 
@@ -235,6 +241,7 @@ def _neighbors(positions, symbols, cell, pbc, scale, radii):
     cell an atom is bonded to several images of the same neighbor."""
     n = len(symbols)
     longest = 2.0 * scale * max(radii_of(symbols, radii), default=0.0)
+    cell = reduced_lattice(cell, pbc)    # long vectors would ask for many copies
     repeats = [1, 1, 1]
     for k in range(3):
         if pbc[k]:
@@ -253,7 +260,12 @@ def _neighbors(positions, symbols, cell, pbc, scale, radii):
             found[i].append((j % n, d))
         if j < n:
             found[j].append((i % n, -d))
-    return found
+    # the metal atoms of an oxide are near each other, by their radii, but
+    # bonded through the oxygen
+    held = {i for i in range(n) if is_metal(symbols[i])
+            and any(not is_metal(symbols[j]) and symbols[j] != "H" for j, _ in found[i])}
+    return {i: [(j, d) for j, d in some if i not in held or j not in held]
+            for i, some in found.items()}
 
 
 def _bonds_wanted(symbols, found, valences) -> dict:

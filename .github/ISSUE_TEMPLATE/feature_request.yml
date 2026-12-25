@@ -21,7 +21,7 @@ body:
     attributes:
       label: Layer it belongs in
       description: The lowest layer of srxnkit.LAYERS that can hold it
-      options: [numerics, evidence, symmetry, graphs, networks, saddles, paths, atoms, surfaces, geometry, computed_networks, not sure]
+      options: [numerics, validation, symmetry, graphs, reactions, saddles, paths, atoms, surfaces, geometry, networks, not sure]
     validations:
       required: true
   - type: textarea

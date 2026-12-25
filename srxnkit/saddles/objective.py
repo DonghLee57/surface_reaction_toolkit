@@ -22,6 +22,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from ..numerics import on_one_line
+
 __all__ = [
     "RIGID_KINDS",
     "CountedObjective",
@@ -54,7 +56,8 @@ def rigid_basis(x, kind: str) -> np.ndarray:
     """Orthonormal rows spanning the rigid motions of the configuration ``x``.
 
     ``(k, 3 n)`` with ``k`` = 0, 3, or 6 (5 for a linear arrangement, whose
-    rotation about its own axis moves nothing).  Rotations are taken about the
+    rotation about its own axis moves nothing: see
+    :func:`~srxnkit.numerics.on_one_line`).  Rotations are taken about the
     geometric center; with the translations included, any center spans the
     same space.
     """
@@ -78,6 +81,9 @@ def rigid_basis(x, kind: str) -> np.ndarray:
     matrix = np.asarray(vectors)
     _u, s, vt = np.linalg.svd(matrix, full_matrices=False)
     keep = s > 1.0e-8 * max(float(s.max()), 1.0)
+    if kind == "all" and on_one_line(positions):
+        # a turn about the line itself: what it moves is a bend, not a rotation
+        keep[5:] = False
     return vt[keep]
 
 
@@ -129,6 +135,9 @@ class CountedObjective:
 
     def __call__(self, x) -> tuple[float, np.ndarray]:
         x = np.asarray(x, float).ravel()
+        if not x.size or not np.isfinite(x).all():
+            raise ValueError("no coordinates to move" if not x.size else
+                             "the coordinates are not finite")
         energy, forces = self.function(x)
         self.calls += 1
         forces = np.asarray(forces, float).ravel()

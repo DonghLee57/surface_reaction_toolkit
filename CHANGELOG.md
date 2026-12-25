@@ -1,11 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.1.0
 
 ### Added
 
-- The scaffold: the layers as subpackages, lowest first in
-  `srxnkit.LAYERS`, each stating what it will hold; `tests/test_layers.py`
+- The layers as subpackages, lowest first in `srxnkit.LAYERS`; `tests/test_layers.py`
   (each layer imports only the layers below it); CI running ruff and the
   tests on Python 3.10 and 3.12; contribution guidelines, issue forms and a
   pull request template. Licensed LGPL-2.1-or-later.
@@ -16,21 +15,21 @@
   `srxnkit.numerics.units`: CODATA 2018 constants and the conversions
   between eV, K, THz, bar and amu, the mode energy of a dynamical-matrix
   eigenvalue refusing an imaginary mode.
-- `srxnkit.evidence`: the verdict a check returns (`Verdict`, its
+- `srxnkit.validation`: the verdict a check returns (`Verdict`, its
   `Severity`, with `LAW` apart from `FAIL`; what the check is blind to) and
   the `GuardReport` a result carries, which absorbs the reports of the
   results it was built from without lowering their severity;
-  `evidence.transitions`: the order of a stationary point, whether a band
+  `validation.transition_checks`: the order of a stationary point, whether a band
   connects its endpoints, a band's start and its climbing image;
-  `evidence.modes`: vibrational modes from a finite-displacement Hessian,
+  `validation.modes`: vibrational modes from a finite-displacement Hessian,
   full or partial (an active region), with its asymmetry, numerical zero
   modes, participation and inverse participation, MAC matching and the
   harmonic state energies, refusing to guess how many zero modes to drop;
-  `evidence.reduction`: the displacements a symmetric structure needs and
-  the force columns rebuilt from them; `evidence.mode_checks`: the verdicts
-  on a finished set of modes; `evidence.provenance`: hashes, git state, the
+  `validation.mode_reduction`: the displacements a symmetric structure needs and
+  the force columns rebuilt from them; `validation.mode_checks`: the verdicts
+  on a finished set of modes; `validation.provenance`: hashes, git state, the
   versions of every loaded package, the ASE calculator and only the
-  arguments a run read; `evidence.files`: JSON records written atomically
+  arguments a run read; `validation.records`: JSON records written atomically
   that keep their previous revisions.
 - `srxnkit.symmetry`: a symmetry operation as data (Cartesian rotation,
   translation and the atom permutation it induces), orbits and stabilizers;
@@ -74,7 +73,7 @@
   from both endpoints as a start for the band; and the connection database
   of minima and saddles, the next pair to join by missing-connection
   Dijkstra and the chain with the lowest highest saddle.
-- `srxnkit.networks.bond_changes`: elementary steps without reaction
+- `srxnkit.reactions.bond_changes`: elementary steps without reaction
   templates. `enumerate_bond_edits` lists every way to break and form up to
   two bonds each that valence, reach and ring size allow, with exact
   degeneracies; pi bonds are solved for, so additions and insertions need no
@@ -88,16 +87,16 @@
   result is not sound, keeping the best; `reaction_pairs` builds the
   reactant and product of one step together, from several orientations, and
   returns only pairs whose bonds, handedness and contacts are right.
-  `half_reaction_network`, `coreactant_network`, `coadsorbed_network` and
+  In `srxnkit.networks`, `half_reaction_network`, `coreactant_network`, `coadsorbed_network` and
   `gas_phase_network` generate a network from a slab and its molecules (or
   molecules alone), the families of a protonolysis chosen by the molecule
   and the placements reduced by the slab's symmetry;
-  `network_states.build_structure` builds a state's structure from its
+  `state_structures.build_structure` builds a state's structure from its
   parent's with `embed_graph`, `state_of` reads a structure back, and
   `network_structures` gives every state its start, nothing relaxed;
   `exchange` builds the structures of one ligand exchange. Example:
   `examples/half_reaction_network`, DIPAS on hydroxylated SiO2.
-- `srxnkit.computed_networks`: a generated network computed.
+- `srxnkit.networks`: a reaction network generated, computed and drawn.
   `realize_network` builds every state from its parent's relaxed structure
   and relaxes it, giving a state whose graph does not survive an infinite
   level; levels prune the network; `network_bands` runs bands on the kept
@@ -116,7 +115,7 @@
   a stalled saddle search is restarted afresh; a descent that stops at neither
   end is relaxed further before it counts as another minimum. The band, the
   search and the minimizer are passed in as functions.
-- `srxnkit.networks.metal_surfaces`: elementary steps over a metal. The
+- `srxnkit.reactions.metal_surfaces`: elementary steps over a metal. The
   surface is one bonding partner whatever the site, so that an adsorbate
   leaves a hollow in one change; atop, bridge and hollow sites are assigned to
   each step afterwards.
@@ -151,3 +150,118 @@
   `connected_path` and `barrier_between` through intermediates; the Hessian
   by finite displacement, symmetry-reduced when operations are given; and a
   gas molecule isolated and relaxed to a true minimum. A `slow` test marker.
+- Documentation: `docs/USER_GUIDE.md`, conventions, data structures, workflows
+  and limits, and a new README; the programs in both are run by
+  `tests/test_documentation.py`. `docs/MODULE_MAP.md` says which function
+  answers which question, `docs/BENCHMARKS.md` what is checked against known
+  answers, `docs/CASE_LOG.md` which failures were found.
+- `reactions.BondChange(bimolecular=True)`: steps between atoms that no path
+  joins; the network builders of `geometry` take `families="bond_change"`.
+- `reactions.gas_species`, `species_names`: gas molecules told apart by their
+  graph, so that isomers of one formula are different states.
+- `reactions.multiple_bonds`: which bonds are double or triple; structures are
+  built with their lengths.
+- `eigenvector_following(initial_hessian=, max_refreshes=)`: a search may start
+  from the Hessian of another calculation, and measures its own when that one
+  misleads it.
+- `numerics.reduced_lattice`, `numerics.unit_vector`, `graphs.bonds.bridge_bonds`,
+  `atoms.band_start.with_stored_ends`.
+- Benchmarks: 28 surfaces, adatoms on stepped surfaces, networks of pi-bound
+  ligands, ligands that bridge two metals, first images compared with IDPP, and
+  invariance under other descriptions of the same system.
+
+- `numerics.on_one_line`, `check_positions`, `check_cell`, `check_settings`;
+  `geometry.placement_verdict`, why a state could not be given its bonds, in the
+  detail of `network.embedding`; `validation.transition_checks.no_flat_direction`.
+- `tests/test_api_contract.py`: every public name is documented, importing the
+  package loads no heavy library, and malformed input is refused.
+- User guide: troubleshooting.
+- `surfaces.generate_slabs`: every distinct termination of a crystal plane, with
+  its faces, charge, dipole and polarity.
+- `surfaces.bidentate_candidates`, `place_bidentate`: a molecule held by two of its
+  atoms.  `surfaces.coverage_candidates`, on `symmetry.distinct_arrangements`:
+  several adsorbates in a cell.  Both with exact multiplicities.
+- `surfaces.coordination_numbers`: plain and generalized, of atoms and sites.
+- `atoms.match_structures`: whether two molecules, slabs or crystals are one
+  structure, by which motion and numbering, and if not, why.
+- `divalent` in `gas_phase_network`, `enumerate_gas_network`, `gas_families`,
+  `BondChange`, `closed_shell` and `unpaired_electrons`: elements that may keep two
+  bonds and a lone pair, so that silylenes and germylenes are states. Checked
+  against the published pyrolysis of silane and disilane.
+- `OxygenTransfer`, and `coreactant_network` with an oxidant (O3, N2O): ligands
+  burnt to alkoxide, formate, bicarbonate and hydroxyl, with the gases that leave.
+  Checked against published half-reactions of Al2O3 and ZrO2 deposition.
+- `numerics.neighbors_within`: every pair of atoms within a cutoff, all periodic
+  images included, in cells of any shape; `numerics.spanning_cell`.
+- `atoms.MinimumPathSettings` and `ConnectedPathSettings`: the settings of
+  `minimum_energy_path` and `connected_path` as one frozen record, given as
+  `options`.  The keywords stay, with the same names and defaults.
+- The same for `find_saddle` (`atoms.SaddleSearchSettings`) and for the functions
+  that make and compute networks (`networks.network_settings`):
+  `EnumerationSettings`, `HalfReactionSettings`, `CoreactantSettings`,
+  `CoadsorptionSettings`, `SurfaceBandSettings`, `GasBandSettings`,
+  `SurfaceExplorationSettings`, `GasExplorationSettings`.
+
+### Changed
+
+- Subpackages named by what they do. `evidence` is `validation`. `networks` is the
+  whole of a reaction network: the builders that were in `geometry`, the
+  enumeration, and `computed_networks`; the states and reaction families
+  below it are `reactions`. Modules: `validation.transition_checks`
+  (`transitions`), `mode_reduction` (`reduction`), `records` (`files`);
+  `geometry.state_structures` (`network_states`); `surfaces.relaxation`
+  (`endpoints`). The old names are gone.
+- A saddle with a direction of no curvature is not trusted, nor is a chain of
+  saddles when any check of one of them failed.
+- `ConnectionGraph.path` compares chains saddle by saddle from the highest down;
+  equal highest saddles were told apart by the number of steps.
+- Coordinates, cells and settings that are not finite, empty or on the wrong
+  side of zero raise a `ValueError` that names them.
+- Two metals with a non-metal between them are not bonded, unless a third metal
+  is bonded to both (`graphs.bonds.SCREENING_ANGLE_DEG`).  Bond graphs of oxides and
+  of bridged complexes lose their metal-metal bonds.
+- A slip of a pi system counts as one bond change, not as its several bonds.
+- `nudged_elastic_band(ends=)` takes the ends' energies and forces when they are
+  known, and the searches of `atoms` no longer compute them again.
+- State keys, step enumeration, the numbering of ligands and records are
+  worked out several times faster, with the same results.
+- `validation.provenance.git_describe` asks git at most once a minute.
+- `surfaces.relax_candidates` counts two relaxed starts as one minimum only if they
+  also lie on each other, every atom within `same_displacement_A` (0.5 A) of its
+  partner; `None` gives the old rule, end state and energy alone.
+- networkx 2.8 is enough.
+- `geometry` comes right after `reactions` in `srxnkit.LAYERS`.
+- Large modules are divided by what they do, and every name can still be imported
+  from where it was: `paths.ligand_motion` (`ligand_numbering`, `ligand_ways`,
+  `image_checks`), `atoms.search` (`relaxation`, `saddle_search`, `band_search`,
+  `path_settings`), `atoms.connect` (`connection_database`), `reactions.states`
+  (`valence`), `validation.modes` (`active_regions`, `mode_localization`).
+
+### Fixed
+
+- O3, N2O, SO2 and molecules with a nitro or nitrate group are closed shell.
+- A hydrogen transfer no longer leaves an adsorbate with an unpaired electron, and
+  an atom on a metal takes no more pi bonds than its valence allows.
+- The dangling bond of an atom in the plane of its three neighbors points out of
+  the surface on every machine; round-off used to decide.
+- `embed_graph` with restarts keeps the result with the right bonds when another has
+  as many faults; round-off used to decide.
+- A molecule released between two atoms that then bond, as the H2 of
+  `H3Si-SiH3 -> H2Si=SiH2 + H2`, no longer stays between them in the structure
+  built for the products.
+- A printed verdict said the opposite of what `blind_to` holds.
+- Linear molecules a relaxation left 0.001 Å off a line: they were nonlinear, and
+  the vibrational analysis lost one of their bends.
+- A coordinate that is not a number ended the process inside spglib.
+- `minimum_image` and the site finder depended on the choice of cell vectors
+  when these were strongly skewed.
+- Dangling bonds of oxides, and bridge sites around a vacancy.
+- First images: branches of a ligand turn about their bonds instead of
+  shrinking, and molecules of several metals turn as a whole.
+- Structures of crowded states: the unfrozen surface makes room.
+- CO and isocyanides are closed-shell molecules; a water on a metal takes no
+  third hydrogen; an alkene held by one carbon is found.
+- spglib is called without deprecation warnings and without changing its error
+  handling for other programs.
+- `connected_path(permutation_invariant=True)`: two minima that differ by an exchange
+  equal to a reflection were sometimes counted as two, depending on round-off.

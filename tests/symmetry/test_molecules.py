@@ -141,3 +141,50 @@ def test_a_distorted_molecule_is_not_promoted_to_the_ideal_symmetry():
     m = molecule("CH4")
     m.positions[1] += (0.08, 0.0, 0.0)            # well beyond the tolerance
     assert _sigma(m)["symmetry_number"] < 12
+
+
+def _ring(n, r, z, turn=0.0):
+    t = 2 * np.pi * np.arange(n) / n + turn
+    return np.c_[r * np.cos(t), r * np.sin(t), np.full(n, z)]
+
+
+def _ferrocene(turn):
+    return Atoms("FeC5C5H5H5", np.r_[
+        [[0, 0, 0]], _ring(5, 1.21, 1.65), _ring(5, 1.21, -1.65, turn),
+        _ring(5, 2.29, 1.65), _ring(5, 2.29, -1.65, turn)])
+
+
+FUZZED = {
+    "Td": (lambda: molecule("CH4"), 12), "Oh": (_sf6, 24),
+    "D5d": (lambda: _ferrocene(np.pi / 5), 10), "D5": (lambda: _ferrocene(0.3), 10),
+    "D3h": (lambda: Atoms("PF5", np.r_[[[0, 0, 0]], _ring(3, 1.53, 0),
+                                       [[0, 0, 1.58], [0, 0, -1.58]]]), 6),
+    "D3d": (lambda: molecule("C2H6"), 6), "D2h": (lambda: molecule("C2H4"), 4),
+    "C3v": (lambda: molecule("NH3"), 3), "C2v": (lambda: molecule("H2CO"), 2),
+    "Cs": (lambda: Atoms("OHCl", [[0, 0, 0], [0.96, 0, 0], [-0.4, 1.64, 0]]), 1),
+    "C1": (lambda: Atoms("CHFClBr", [[0, 0, 0], [.63, .63, .63], [-.78, -.78, .78],
+                                     [1.02, -1.02, -1.02], [-1.12, 1.12, -1.12]]), 1),
+    "Dinfh": (lambda: molecule("CO2"), 2), "Dinfh, four atoms": (lambda: molecule("C2H2"), 2),
+    "Cinfv": (lambda: molecule("HCN"), 1),
+}
+
+
+@pytest.mark.parametrize("group", FUZZED)
+def test_turned_renumbered_and_relaxed_molecules_keep_their_symmetry_number(group):
+    """Turned at random, atoms listed in another order, each 0.001 A off."""
+    make, sigma = FUZZED[group]
+    m = make()
+    rng = np.random.default_rng(11)
+    linear = group.startswith(("Dinf", "Cinf"))
+    for _ in range(12):
+        q, r = np.linalg.qr(rng.normal(size=(3, 3)))
+        q = q * np.sign(np.diag(r))
+        q[:, 0] *= np.sign(np.linalg.det(q))
+        order = rng.permutation(len(m))
+        off = rng.normal(size=(len(m), 3))
+        off *= 1e-3 / np.linalg.norm(off, axis=1)[:, None]
+        got = analyze_molecule(np.array(m.get_chemical_symbols())[order],
+                               (m.positions @ q.T + off + rng.normal(size=3))[order],
+                               m.get_masses()[order])
+        assert got["symmetry_number"] == sigma
+        assert got["geometry"] == ("linear" if linear else "nonlinear")

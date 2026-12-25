@@ -2,7 +2,7 @@
 
 On a hydroxylated oxide or an aminated nitride the sites a precursor reacts
 with are not the top, bridge and hollow positions of a metal layer
-(:mod:`.surface_sites`) but bonded groups: an O-H, an N-H, an Si-H.  A group
+(:mod:`.adsorption_sites`) but bonded groups: an O-H, an N-H, an Si-H.  A group
 is named by its two elements, ``"O-H"`` -- the **parent** bound to the
 surface, then the **terminal** atom a ligand exchange removes -- and found from
 the bonds, covalent radii times ``scale``, among the atoms on the chosen side
@@ -24,13 +24,15 @@ from dataclasses import dataclass
 import numpy as np
 
 from ..graphs.bonds import BOND_SCALE, radii_of
-from ..numerics import minimum_image
+from ..numerics import check_positions, minimum_image
 
 __all__ = ["ReactiveGroup", "find_groups", "group_clearance_A", "group_density_per_nm2"]
 
 
 @dataclass
 class ReactiveGroup:
+    """One group on a surface: the atom that holds it, the one that ends it, its orbit."""
+
     parent: int          # index of the atom bound to the surface (the O of O-H)
     terminal: int        # index of the atom an exchange removes (the H)
     label: str           # "O-H#1": pattern and orbit
@@ -62,28 +64,23 @@ def find_groups(atoms, pattern: str = "O-H", *, side: str = "top",
     if side not in ("top", "bottom", "both"):
         raise ValueError("side must be top, bottom or both")
     symbols = atoms.get_chemical_symbols()
-    x = atoms.get_positions()
+    x = check_positions(atoms.get_positions())
     cell = np.asarray(atoms.cell, float)
     pbc = np.asarray(atoms.pbc, bool)
     mid = float(x[:, 2].mean())
     r = radii_of(symbols)
-    parents = [i for i, s in enumerate(symbols) if s == parent_el]
+    parents = np.array([i for i, s in enumerate(symbols) if s == parent_el], int)
     pairs = []
     for t, s in enumerate(symbols):
         if s != terminal_el:
             continue
         if side == "top" and x[t, 2] <= mid or side == "bottom" and x[t, 2] >= mid:
             continue
-        best, best_d = None, np.inf
-        for a in parents:
-            if a == t:
-                continue
-            d = minimum_image(x[t] - x[a], cell, pbc)
-            dist = float(np.linalg.norm(d))
-            if dist < scale * (r[a] + r[t]) and dist < best_d:
-                best, best_d = a, dist
-        if best is not None:
-            pairs.append((best, t))
+        near = parents[parents != t]
+        dist = np.linalg.norm(minimum_image(x[t] - x[near], cell, pbc), axis=1)
+        dist[dist >= scale * (r[near] + r[t])] = np.inf
+        if len(near) and np.isfinite(dist.min()):
+            pairs.append((int(near[dist.argmin()]), t))
     pairs.sort()
     orbit = list(range(len(pairs)))
     if operations is None and pairs:

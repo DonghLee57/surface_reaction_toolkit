@@ -11,10 +11,10 @@ from __future__ import annotations
 
 import numpy as np
 
-from ..evidence import transitions as transition_guards
 from ..numerics.units import MEV
 from ..saddles import FollowingSettings
-from .search import relax_to_minimum
+from ..validation import transition_checks as transition_guards
+from .relaxation import relax_to_minimum
 
 __all__ = ["GAS_VACUUM_A", "isolated", "relaxed_molecule"]
 

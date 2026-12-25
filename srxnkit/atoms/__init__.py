@@ -4,43 +4,60 @@
                 rigidly; endpoints unwrapped across periodic boundaries
     endpoints   a separately built endpoint renumbered onto the first by the
                 least motion that keeps every bond, and the molecule that moves
-    band_start  the first band from the bond graph: IDPP, or images in
-                which ligands go around the metal where IDPP would tear one
+    band_start  the first images of a band: IDPP, or ligands going around the
+                metal where IDPP would tear one; given ones, or a string
+    relaxation, saddle_search, band_search
+                a minimum; a saddle from a point; a band relaxed, its top
+                resolved and refined
+    path_settings  :class:`SaddleSearchSettings`, :class:`MinimumPathSettings`
+                and :class:`ConnectedPathSettings`: the settings of the
+                searches, which also take them as keywords
     verify      the independent evidence: imaginary-mode count from a
                 vibrational analysis, and the minima a descent from a saddle
                 reaches
     search      :func:`relax_to_minimum`, :func:`find_saddle`,
-                :func:`minimum_energy_path`, and their artifacts
+                :func:`minimum_energy_path`: the three searches together
     connect     :func:`connected_path`: bands, every maximum refined and
                 descended, until a chain of saddles joins two minima through
                 their intermediates; and :func:`barrier_between`, one band that
-                hands over to it when the band is not one elementary step
+                hands over to it when the band is not one elementary step;
+                connection_database holds what such a search knows
     vibrations  the Hessian of a structure by finite displacement, and its
                 modes
     gas_phase   a gas molecule isolated in vacuum, relaxed to a true minimum,
                 its modes measured
+    structure_match  :func:`match_structures`: whether two structures are one,
+                moved, turned and renumbered, and if not, why
 
 The searches themselves are :mod:`srxnkit.saddles` and :mod:`srxnkit.paths`,
-on flat coordinates; the judgments are :mod:`srxnkit.evidence`.  ASE is
+on flat coordinates; the judgments are :mod:`srxnkit.validation`.  ASE is
 imported lazily and is needed only to call these.
 """
 
 from __future__ import annotations
 
 from . import (
+    artifacts,
     band_start,
     connect,
     endpoints,
     gas_phase,
     objective,
     search,
+    structure_match,
     verify,
     vibrations,
 )
 from .connect import barrier_between, connected_path
 from .gas_phase import GAS_VACUUM_A, isolated, relaxed_molecule
 from .objective import AtomsObjective, resolve_active, rigid_kind, unwrap_to
+from .path_settings import (
+    ConnectedPathSettings,
+    MinimumPathSettings,
+    SaddleSearchSettings,
+)
 from .search import SADDLE_METHODS, find_saddle, minimum_energy_path, relax_to_minimum
+from .structure_match import StructureMatch, match_structures
 from .verify import classify_stationary_point, descend_and_match
 from .vibrations import modes_from_calculator
 
@@ -48,6 +65,11 @@ __all__ = [
     "GAS_VACUUM_A",
     "SADDLE_METHODS",
     "AtomsObjective",
+    "ConnectedPathSettings",
+    "MinimumPathSettings",
+    "SaddleSearchSettings",
+    "StructureMatch",
+    "artifacts",
     "band_start",
     "barrier_between",
     "classify_stationary_point",
@@ -58,6 +80,7 @@ __all__ = [
     "find_saddle",
     "gas_phase",
     "isolated",
+    "match_structures",
     "minimum_energy_path",
     "modes_from_calculator",
     "objective",
@@ -66,6 +89,7 @@ __all__ = [
     "resolve_active",
     "rigid_kind",
     "search",
+    "structure_match",
     "unwrap_to",
     "verify",
     "vibrations",

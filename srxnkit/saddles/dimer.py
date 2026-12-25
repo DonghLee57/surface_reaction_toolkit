@@ -29,6 +29,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from ..numerics import check_settings
 from .curvature import DEFAULT_SEPARATION_A, rotate_dimer
 from .objective import as_counted, max_atom_norm
 from .optimize import Fire
@@ -41,6 +42,8 @@ __all__ = ["DimerSettings", "dimer_search", "modified_force"]
 
 @dataclass(frozen=True)
 class DimerSettings:
+    """Settings of :func:`dimer_search`: turning the dimer, then moving it."""
+
     separation_A: float = DEFAULT_SEPARATION_A
     fmax: float = 0.01
     max_steps: int = 1000
@@ -55,6 +58,12 @@ class DimerSettings:
     #: times a step that turned the curvature positive is taken back (each
     #: halving the step cap) before the search stops there
     max_retreats: int = 6
+
+    def __post_init__(self) -> None:
+        check_settings(positive=dict(separation_A=self.separation_A, max_step=self.max_step,
+                                     basin_step_A=self.basin_step_A,
+                                     rotation_tolerance_deg=self.rotation_tolerance_deg),
+                       not_negative=dict(fmax=self.fmax, max_steps=self.max_steps))
 
 
 def modified_force(forces, mode, curvature: float) -> np.ndarray:

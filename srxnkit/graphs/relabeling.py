@@ -184,6 +184,89 @@ def fragment_map(symbols, piece_a, piece_b, bonds_a, bonds_b, sq, limit):
     return best[0], best[1], tried >= limit
 
 
+class _Displacements:
+    """Squared displacements from ``xa`` to ``xb``, to the nearest periodic
+    image when there is a cell and something periodic."""
+
+    def __init__(self, xa, xb, cell, pbc):
+        self.xa, self.xb = xa, xb
+        self.periodic = cell is not None and pbc is not None and bool(np.any(pbc))
+        self.cell = None if cell is None else np.asarray(cell, float)
+        self.pbc = np.asarray(pbc, bool) if self.periodic else pbc
+
+    def squared(self, i, j) -> float:
+        d = self.xb[j] - self.xa[i]
+        if self.periodic:
+            d = minimum_image(d, self.cell, self.pbc)
+        return float(d @ d)
+
+    def between_pieces(self, piece_a, whole_a, piece_b, whole_b):
+        """``squared`` with ``piece_b`` moved as one, ``whole_*`` the pieces
+        unwrapped.  A lattice shift enters their sum only through the centers'
+        displacement, whatever the numbering, so the nearest center is the
+        least motion."""
+        if whole_a is None or whole_b is None:
+            return self.squared
+        d = whole_b.mean(axis=0) - whole_a.mean(axis=0)
+        b = whole_b + minimum_image(d, self.cell, self.pbc) - d
+        at_a, at_b = dict(zip(piece_a, whole_a)), dict(zip(piece_b, b))
+        return lambda i, j: float((at_b[j] - at_a[i]) @ (at_b[j] - at_a[i]))
+
+
+def _matched_fragments(symbols, frags_a, frags_b, bonds_a, bonds_b,
+                       moves: _Displacements, limit: int) -> tuple:
+    """``({fragment: (partner, atom map)}, truncated)``: the fragments of the
+    two ends paired to the least motion."""
+    def whole(x, frags, bonds):
+        return [whole_piece(x, f, bonds, moves.cell, moves.pbc) if moves.periodic else None
+                for f in frags]
+
+    whole_a, whole_b = whole(moves.xa, frags_a, bonds_a), whole(moves.xb, frags_b, bonds_b)
+    big = 1.0e12
+    cost = np.full((len(frags_a), len(frags_b)), big)
+    maps, truncated = {}, False
+    for p, fa in enumerate(frags_a):
+        for q, fb in enumerate(frags_b):
+            got = fragment_map(symbols, fa, fb, bonds_a, bonds_b,
+                               moves.between_pieces(fa, whole_a[p], fb, whole_b[q]), limit)
+            if got is not None:
+                cost[p, q], maps[p, q] = got[0], got[1]
+                truncated |= got[2]
+    if not (frags_a and frags_b):
+        return {}, truncated
+    return {p: (q, maps[p, q]) for p, q in zip(*_hungarian(cost))
+            if cost[p, q] < big}, truncated
+
+
+def _why_kept(perm, movable, squared) -> str | None:
+    """Why the numbering as given is better left than changed to ``perm``;
+    ``None`` when it is not."""
+    moved = {i: j for i, j in enumerate(perm) if j != i}
+    if set(moved) != set(moved.values()):
+        return ("the fragments to exchange do not close on themselves; "
+                "the numbering is kept as given")
+    if moved:
+        given = max(squared(i, i) for i in movable) ** 0.5
+        after = max(squared(i, perm[i]) for i in movable) ** 0.5
+        if after < SAME_STATE_A <= given:
+            return (f"relabeled, the endpoints would be the same state "
+                    f"(largest displacement {given:.2f} -> {after:.2f} A): "
+                    "the numbering asks for this motion and is kept")
+    return None
+
+
+def _match_singly(perm, leftover_a, leftover_b, symbols, squared) -> None:
+    """Pair the atoms of no matched fragment, element by element, in ``perm``."""
+    for element in sorted({symbols[i] for i in leftover_a}):
+        ia = [i for i in leftover_a if symbols[i] == element]
+        ib = [j for j in leftover_b if symbols[j] == element]
+        if len(ia) != len(ib):
+            raise ValueError(f"the endpoints hold different numbers of {element} "
+                             "among the movable atoms")
+        for r, k in zip(*_hungarian(np.array([[squared(i, j) for j in ib] for i in ia]))):
+            perm[ia[r]] = ib[k]
+
+
 def least_motion_relabeling(symbols, x_reference, x_other, bonds_reference,
                             bonds_other=None, *, movable=None, cell=None, pbc=None,
                             limit: int = ISOMORPHISM_LIMIT,
@@ -210,102 +293,35 @@ def least_motion_relabeling(symbols, x_reference, x_other, bonds_reference,
     """
     symbols = list(symbols)
     n = len(symbols)
-    xa, xb = np.asarray(x_reference, float), np.asarray(x_other, float)
+    moves = _Displacements(np.asarray(x_reference, float), np.asarray(x_other, float),
+                           cell, pbc)
     movable = list(range(n)) if movable is None else sorted(int(i) for i in movable)
     bonds_a = {tuple(sorted(map(int, b))) for b in bonds_reference}
     bonds_b = bonds_a if bonds_other is None else \
         {tuple(sorted(map(int, b))) for b in bonds_other}
-    use_mic = cell is not None and pbc is not None and np.any(pbc)
-    cell_ = None if cell is None else np.asarray(cell, float)
-
-    def sq(i, j):
-        d = xb[j] - xa[i]
-        if use_mic:
-            d = minimum_image(d, cell_, np.asarray(pbc, bool))
-        return float(d @ d)
-
     centers, frags_a = metal_centers_and_fragments(symbols, movable, bonds_a)
     _, frags_b = metal_centers_and_fragments(symbols, movable, bonds_b)
-    whole_a = whole_b = None
-    if use_mic:
-        whole_a = [whole_piece(xa, f, bonds_a, cell_, pbc) for f in frags_a]
-        whole_b = [whole_piece(xb, f, bonds_b, cell_, pbc) for f in frags_b]
-
-    def pair_sq(p, q):
-        """Squared displacements with fragment ``q`` moved as one.  A lattice
-        shift enters their sum only through the centers' displacement,
-        whatever the numbering, so the nearest center is the least motion."""
-        if not use_mic or whole_a[p] is None or whole_b[q] is None:
-            return sq
-        a, b = whole_a[p], whole_b[q]
-        d = b.mean(axis=0) - a.mean(axis=0)
-        b = b + minimum_image(d, cell_, np.asarray(pbc, bool)) - d
-        at_a, at_b = dict(zip(frags_a[p], a)), dict(zip(frags_b[q], b))
-        return lambda i, j: float((at_b[j] - at_a[i]) @ (at_b[j] - at_a[i]))
-
+    matched, truncated = _matched_fragments(symbols, frags_a, frags_b, bonds_a, bonds_b,
+                                            moves, limit)
     perm = list(range(n))
-    big = 1.0e12
-    cost = np.full((len(frags_a), len(frags_b)), big)
-    maps, truncated = {}, False
-    for p, fa in enumerate(frags_a):
-        for q, fb in enumerate(frags_b):
-            got = fragment_map(symbols, fa, fb, bonds_a, bonds_b,
-                                pair_sq(p, q), limit)
-            if got is not None:
-                cost[p, q], maps[p, q] = got[0], got[1]
-                truncated |= got[2]
-    leftover_a, leftover_b = list(centers), list(centers)
-    matched = 0
-    if frags_a and frags_b:
-        rows, cols = _hungarian(cost)
-        paired_a, paired_b = set(), set()
-        for p, q in zip(rows, cols):
-            if cost[p, q] < big:
-                for i, j in maps[p, q].items():
-                    perm[i] = j
-                paired_a.add(p)
-                paired_b.add(q)
-                matched += 1
-        leftover_a += [i for p, f in enumerate(frags_a) if p not in paired_a for i in f]
-        leftover_b += [j for q, f in enumerate(frags_b) if q not in paired_b for j in f]
-    else:
-        leftover_a += [i for f in frags_a for i in f]
-        leftover_b += [j for f in frags_b for j in f]
-    unmatched = sorted(set(leftover_a) - set(centers))
+    for _, atom_map in matched.values():
+        for i, j in atom_map.items():
+            perm[i] = j
+    partners = {q for q, _ in matched.values()}
+    leftover_a = centers + [i for p, f in enumerate(frags_a) if p not in matched for i in f]
+    leftover_b = centers + [j for q, f in enumerate(frags_b) if q not in partners for j in f]
     declined = None
     if keep_numbering:
-        moved = {i: perm[i] for i in range(n) if perm[i] != i}
-        if set(moved) != set(moved.values()):
-            declined = ("the fragments to exchange do not close on themselves; "
-                        "the numbering is kept as given")
-        elif moved:
-            given = max(sq(i, i) for i in movable) ** 0.5
-            after = max(sq(i, perm[i]) for i in movable) ** 0.5
-            if after < SAME_STATE_A <= given:
-                declined = (f"relabeled, the endpoints would be the same state "
-                            f"(largest displacement {given:.2f} -> {after:.2f} A): "
-                            "the numbering asks for this motion and is kept")
+        declined = _why_kept(perm, movable, moves.squared)
         if declined:
             perm = list(range(n))
-        record = dict(centers=len(centers), fragments=len(frags_a),
-                      fragments_matched=matched, unmatched_atoms=unmatched,
+    else:
+        _match_singly(perm, leftover_a, leftover_b, symbols, moves.squared)
+        if sorted(perm) != list(range(n)):
+            raise RuntimeError("relabeling is not a permutation")
+    return perm, dict(centers=len(centers), fragments=len(frags_a),
+                      fragments_matched=len(matched),
+                      unmatched_atoms=sorted(set(leftover_a) - set(centers)),
                       relabeled=[i for i in range(n) if perm[i] != i],
-                      truncated=truncated, keep_numbering=True, declined=declined)
-        return perm, record
-    for element in sorted({symbols[i] for i in leftover_a}):
-        ia = [i for i in leftover_a if symbols[i] == element]
-        ib = [j for j in leftover_b if symbols[j] == element]
-        if len(ia) != len(ib):
-            raise ValueError(f"the endpoints hold different numbers of {element} "
-                             "among the movable atoms")
-        c = np.array([[sq(i, j) for j in ib] for i in ia])
-        rows, cols = _hungarian(c)
-        for r, k in zip(rows, cols):
-            perm[ia[r]] = ib[k]
-    if sorted(perm) != list(range(n)):
-        raise RuntimeError("relabeling is not a permutation")
-    record = dict(centers=len(centers), fragments=len(frags_a),
-                  fragments_matched=matched, unmatched_atoms=unmatched,
-                  relabeled=[i for i in range(n) if perm[i] != i],
-                  truncated=truncated, keep_numbering=False, declined=None)
-    return perm, record
+                      truncated=truncated, keep_numbering=bool(keep_numbering),
+                      declined=declined)

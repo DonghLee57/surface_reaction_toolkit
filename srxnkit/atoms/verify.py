@@ -12,15 +12,15 @@ from __future__ import annotations
 
 import numpy as np
 
-from ..evidence import mode_checks as vibration_guards
-from ..evidence import modes as vib_est
-from ..evidence import transitions as transition_guards
-from ..evidence.verdicts import GuardReport, Severity, Verdict
 from ..graphs.bonds import bond_graph_mapping, molecule_bonds
 from ..numerics.units import MEV, THZ_EV
 from ..saddles.curvature import project_rigid_hessian
 from ..saddles.following import descend_from_saddle
 from ..saddles.objective import CountedObjective, RigidProjector
+from ..validation import mode_checks as vibration_guards
+from ..validation import modes as vib_est
+from ..validation import transition_checks as transition_guards
+from ..validation.verdicts import GuardReport, Severity, Verdict
 from .objective import largest_displacement, zero_modes
 from .vibrations import modes_from_calculator
 
@@ -45,7 +45,7 @@ IDENTITIES = ("positions", "bond_graph")
 #: tolerance is met right where the push leaves it, and nothing is descended
 DESCENT_FORCE_FRACTION = 0.2
 
-#: Verdicts :func:`srxnkit.evidence.mode_checks.analyze_modes` derives from the
+#: Verdicts :func:`srxnkit.validation.mode_checks.analyze_modes` derives from the
 #: modes, and so repeats after a projection; some appear only when they fire.
 _MODE_CHECKS = frozenset({
     "vib.mode_count", "vib.active_region", "vib.hessian_symmetry",
@@ -113,6 +113,9 @@ def classify_stationary_point(objective, x, *, expected_order: int, rigid: str,
         report.add(verdict)
     report.add(transition_guards.stationary_order(imaginary, expected_order,
                                                   label, floor_meV))
+    if expected_order == 1:
+        report.add(transition_guards.no_flat_direction(
+            modes.energies("meV"), expected_zero, label))
     order = int(np.count_nonzero(imaginary > floor_meV))
     top = float(imaginary[0]) if imaginary.size else None
     return dict(

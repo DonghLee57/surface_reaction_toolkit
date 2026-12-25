@@ -1,0 +1,605 @@
+# srxnkit user guide
+
+What the library computes, layer by layer, with programs that run.  Every
+Python block in this guide is run by `tests/test_documentation.py`, except the
+one marked as needing a reactive potential.
+
+- [1. The problem](#1-the-problem)
+- [2. Conventions](#2-conventions)
+- [3. Core data structures](#3-core-data-structures)
+- [4. Workflows](#4-workflows)
+- [5. The layers](#5-the-layers)
+- [6. Reading a result that is not trusted](#6-reading-a-result-that-is-not-trusted)
+- [7. Troubleshooting](#7-troubleshooting)
+- [8. Limits](#8-limits)
+
+## 1. The problem
+
+A reaction on a potential energy surface $E(x)$ is described by its
+stationary points, where the forces $-\nabla E$ vanish. With $H$ the
+mass-weighted Hessian:
+
+| Point | Eigenvalues of $H$ | Role |
+|---|---|---|
+| minimum | none negative | a state |
+| first-order saddle | exactly one negative | a transition state |
+| higher-order saddle | two or more negative | no thermally activated path crosses it |
+
+An elementary step is two minima and the first-order saddle whose two
+steepest-descent paths end in them.  Its barrier is
+$E^\ddagger = E_\text{saddle} - E_\text{initial}$.  Three questions come before
+any barrier, and the library is organized by them:
+
+1. **Which states and steps are there?**  A state is a graph: atoms are nodes,
+   bonds are edges.  An elementary step breaks and forms a few edges.  Listing
+   the steps is a matter of counting, done before any energy is known, and
+   graphs that a symmetry of the surface carries into one another are one state.
+2. **Where are the atoms?**  Each graph is given a structure, and the two ends
+   of a step are numbered alike.  A wrong numbering makes a band pull a ligand
+   through its metal.
+3. **Is the answer what it claims to be?**  A converged search is a point with
+   small forces.  Whether it is a first-order saddle, and of this step, is
+   checked apart from the search.
+
+## 2. Conventions
+
+**Units**
+
+| Quantity | Unit | In names |
+|---|---|---|
+| length, position, displacement | Å | `_A` |
+| energy | eV | `_eV` |
+| force | eV/Å | `fmax` |
+| curvature, spring constant | eV/Å² | `_eV_A2` |
+| vibrational mode energy | meV; an imaginary mode is listed by its size as `imaginary_meV` | `_meV` |
+| mass | amu | `_amu` |
+| temperature | K | `_K` |
+| angle | radians in `numerics`; degrees where the name says so | `_deg` |
+
+**Coordinates.**  Positions are rows, `(n, 3)`.  Lattice vectors are the rows
+of the cell, as in ASE.  Searches below the `atoms` layer work on one flat
+vector of length `3 n`.
+
+**Periodic boundaries.**  `numerics.minimum_image` returns the shortest image
+of a displacement for any choice of cell vectors.  A slab is periodic along its
+first two cell vectors, with the surface normal along +z.  Bonds are read to the
+nearest image, so a cell has to be wide enough that no atom is bonded to two
+images of one neighbor.
+
+**Symmetry is data.**  Whatever is reduced by symmetry takes a list of
+`SymmetryOperation`, and needs only the permutation of the atoms each one
+induces.
+
+**Tolerances that decide an answer**
+
+| Name | Value | Decides |
+|---|---|---|
+| `graphs.bonds.BOND_SCALE` | 1.2 | bonded: closer than this times the sum of the covalent radii |
+| `graphs.contacts.CONTACT_SCALE` | 0.8 | nearest approach of atoms not bonded, over the van der Waals sum |
+| `geometry.APART_SCALE` | 1.3 | a built structure keeps pairs that are not bonded beyond this, clear of 1.2 |
+| `validation.transition_checks.IMAGINARY_FLOOR_MEV` | 1.0 meV | an imaginary mode below it is not counted |
+| `validation.modes.DEFAULT_DELTA_A` | 0.01 Å | displacement of a finite-difference Hessian |
+| `atoms.verify.MATCH_TOLERANCE_A` | 0.2 Å | two relaxed structures are the same minimum |
+| `layer_tol_A` | 0.5 Å | atoms of one layer in the site finder |
+| `site_tol_A` | 0.1 Å | two sites are one |
+
+**What a call returns.**  Functions on ASE structures (`atoms`,
+`networks`) return a dictionary, the *artifact*: numbers, structures,
+the settings used, the versions of the packages and the verdicts.  Functions
+on plain data return arrays or small records.
+
+## 3. Core data structures
+
+### Verdict and GuardReport (`srxnkit.validation.verdicts`)
+
+A `Verdict` is the answer of one check: `id`, `severity`, `summary`, the `value`
+that was checked, what was `expected`, an `interpretation`, and `blind_to`, what
+the check cannot see.
+
+| Severity | Meaning | Result |
+|---|---|---|
+| `PASS` | the check ran and was satisfied | trusted |
+| `INFO` | worth recording | trusted |
+| `WARN` | suspicious; look at it | trusted |
+| `FAIL` | the check was violated | not trusted |
+| `LAW` | a law, such as conservation of atoms, was violated: the setup or the analysis is wrong | not trusted |
+
+A `GuardReport` collects verdicts.  `trusted` is false as soon as one is `FAIL`
+or `LAW`.  `absorb` takes on the report of a calculation this one is built from,
+without lowering any severity.
+
+```python
+from srxnkit.validation.verdicts import GuardReport, Severity, Verdict
+
+relaxation = GuardReport("relaxation")
+relaxation.add(Verdict("example.converged", Severity.FAIL, "forces are still large",
+                       value=0.4, expected="fmax <= 0.05 eV/A"))
+energy = GuardReport("reaction energy")
+energy.absorb(relaxation.to_dict(), source="final state")
+assert not energy.trusted                    # it inherits the failure
+print(energy.format())
+```
+
+### SymmetryOperation (`srxnkit.symmetry`)
+
+`rotation` (3 x 3, Cartesian), `translation` (Å) and `permutation`: atom `k`
+goes where atom `permutation[k]` is.
+
+```python
+from ase.build import fcc111
+from srxnkit.symmetry import orbits, surface_operations
+
+slab = fcc111("Cu", (3, 3, 4), vacuum=8.0)
+operations = surface_operations(slab)        # those that keep the surface
+assert len(operations) == 54                 # 9 translations x 3m
+assert len(set(orbits(operations, len(slab)))) == 4      # one orbit for each layer
+```
+
+### NetworkState (`srxnkit.networks`)
+
+`atoms` is `((id, symbol), ...)`, `bonds` is `{(i, j)}` with `i < j`, `contacts`
+are hydrogen bonds, and `gas` counts the molecules exchanged with the gas:
+`("ClH", 1)` was released, `("Cl4Ti", -1)` was taken up.  The ids are labels, so
+removing atoms renumbers nothing.  A state is frozen; `canonical_key` names it
+up to renumbering and the symmetry of the surface.
+
+### Site (`srxnkit.surfaces`)
+
+`position` is where a binding atom goes and `direction` the unit vector its bond
+points along.  `kind` is `top`, `bridge`, `hollow`, `dangling` or `group`;
+`orbit` numbers the symmetry orbit and `multiplicity` counts its members in the
+cell.
+
+## 4. Workflows
+
+### 4.1 A barrier
+
+A copper adatom hops between two hollows of Cu(100):
+
+```python
+from ase.build import add_adsorbate, fcc100
+from ase.calculators.emt import EMT
+from ase.constraints import FixAtoms
+from srxnkit.atoms import minimum_energy_path, relax_to_minimum
+
+slab = fcc100("Cu", size=(3, 3, 3), vacuum=6.0)
+slab.set_constraint(FixAtoms(mask=[atom.tag == 3 for atom in slab]))
+spacing = slab.cell[0, 0] / 3
+
+
+def adatom_at(x, y):
+    atoms = slab.copy()
+    add_adsorbate(atoms, "Cu", 1.8, position=(x, y))
+    return relax_to_minimum(atoms, EMT())["atoms"]
+
+
+initial = adatom_at(0.5 * spacing, 0.5 * spacing)
+final = adatom_at(1.5 * spacing, 0.5 * spacing)
+path = minimum_energy_path(initial, final, EMT())
+
+assert abs(path["initial_barrier_eV"] - 0.420) < 0.003
+assert path["trusted"]
+for verdict in path["guards"]["verdicts"]:
+    print(verdict["severity"], verdict["id"])
+```
+
+`minimum_energy_path` numbers the final structure like the initial one, makes
+the first images, runs a band with a climbing image, refines the top to a saddle,
+computes its modes and descends from it to both sides.  `trusted` means that all
+of these passed.  Held atoms are read from the constraints of the structure.
+
+A saddle can also be searched without a band, from a structure near it.
+`method` is `"dimer"`, `"artn"` or `"eigenvector"`; `direction` is the way over
+the top, and `initial` and `final` say which minima the saddle should join:
+
+```python
+from srxnkit.atoms import find_saddle
+
+middle = initial.copy()
+middle.positions = 0.55 * initial.positions + 0.45 * final.positions
+saddle = find_saddle(middle, EMT(), method="dimer", initial=initial, final=final,
+                     direction=final.positions - initial.positions)
+assert saddle["trusted"] and abs(saddle["initial_barrier_eV"] - 0.420) < 0.003
+```
+
+ARTn instead starts at a minimum and pushes its way out of it.
+
+When the minima may not be neighbors, `connected_path` looks for the
+intermediates and returns the chain of steps.
+
+### 4.2 Sites and adsorption candidates
+
+```python
+from ase import Atoms
+from ase.build import fcc111, molecule
+from srxnkit.surfaces import adsorption_candidates, slab_sites
+
+slab = fcc111("Cu", (3, 3, 4), vacuum=8.0)
+distinct, every = slab_sites(slab)
+assert [(s.kind, s.multiplicity) for s in distinct] == [
+    ("top", 9), ("bridge", 27), ("hollow", 9), ("hollow", 9)]
+
+# CO bound by its carbon, upright and lying, one start for each distinct placement
+starts = adsorption_candidates(slab, molecule("CO"), binding=1)
+print(len(starts.candidates), "of", starts.n_tried)
+```
+
+`relax_candidates` relaxes the starts to true minima, says where each one ended
+and merges those that are the same: end state, energy, and every atom in its place
+when one structure is laid on the other.
+
+```python
+import tempfile
+
+from ase.calculators.emt import EMT
+from ase.constraints import FixAtoms
+from srxnkit.surfaces import relax_candidates
+
+small = fcc111("Cu", (2, 2, 3), vacuum=7.0)
+small.set_constraint(FixAtoms(mask=[atom.tag == 3 for atom in small]))
+oxygen = adsorption_candidates(small, Atoms("O"))
+with tempfile.TemporaryDirectory() as directory:
+    for record in relax_candidates(oxygen, EMT(), directory):
+        print(record.start, "->", record.end_sites, round(record.energy_eV, 3))
+```
+
+The surface itself can come from its crystal.  `generate_slabs` returns every
+distinct termination of a plane, each with its two faces, whether they are alike,
+its charge and dipole for given oxidation states, and a verdict on its polarity:
+
+```python
+from ase.build import bulk
+from srxnkit.surfaces import generate_slabs
+
+oxide = bulk("MgO", "rocksalt", a=4.21, cubic=True)
+for miller in ((1, 0, 0), (1, 1, 1)):
+    for slab_ in generate_slabs(oxide, miller, min_thickness_A=8.0, vacuum_A=12.0,
+                                oxidation_states={"Mg": 2, "O": -2}):
+        print(miller, slab_.top, "symmetric" if slab_.symmetric else "two faces",
+              "polar" if slab_.polar else "not polar")
+```
+
+A molecule may hold the surface by two atoms, and there may be several molecules
+in the cell.  `bidentate_candidates` finds the pairs of sites as far apart as the
+two atoms; `coverage_candidates` lists the distinct arrangements.  Both say how
+many arrangements of the cell each candidate stands for:
+
+```python
+from srxnkit.surfaces import bidentate_candidates, coverage_candidates
+
+formate = Atoms("CHOO", [[0, 0, 0], [0, 0, 1.10], [1.12, 0, -0.56], [-1.12, 0, -0.56]])
+bridging = bidentate_candidates(slab, formate, kinds=("top",))
+print([(c.sites[0].label, c.sites[1].label, c.multiplicity) for c in bridging.candidates])
+
+# half a layer of O on Cu(100): side by side, or across the square
+from ase.build import fcc100
+
+square = fcc100("Cu", (2, 2, 4), vacuum=8.0)
+halves = coverage_candidates(square, [("O", 2)], kinds=("top",))
+assert sorted(c.multiplicity for c in halves.candidates) == [2, 4]
+```
+
+Arrangements in which two adsorbates are nearer than a contact are left out and
+counted (`n_crowded`); `crowded="flag"` keeps them with a failed verdict.
+
+`coordination_numbers` gives the coordination of each surface atom, plain and
+generalized (each neighbor counted by its own coordination,
+doi:10.1126/science.aab3501), and that of any site:
+
+```python
+from srxnkit.surfaces import coordination_numbers
+
+numbers = coordination_numbers(slab)
+print({site.label: round(numbers.of_site(site), 2) for site in distinct})
+# {'top1': 7.5, 'bridge2': 7.33, 'hollow3-L2': 6.95, 'hollow3-L1': 7.5}
+```
+
+`match_structures` says whether two structures are the same one, whatever their
+numbering, origin and cell vectors, and if not, why:
+
+```python
+from srxnkit.atoms import match_structures
+from srxnkit.surfaces import place_molecule
+
+on_first, on_second = (place_molecule(slab, Atoms("O"), site, height_A="bonded")
+                       for site in distinct[2:])
+moved = on_first[::-1]
+moved.positions += slab.cell[0] / 3
+assert match_structures(on_first, moved).matched
+print(match_structures(on_first, on_second).reason)     # fcc against hcp hollow
+```
+
+On a covalent surface `slab_sites` returns the dangling bonds, found from the
+valences; `find_groups` returns reactive groups such as O-H.
+
+### 4.3 A reaction network and its structures
+
+TiCl4 on two hydroxyls, two steps deep.  No energy is computed:
+
+```python
+from ase import Atoms
+from ase.build import fcc111
+from ase.constraints import FixAtoms
+from srxnkit.geometry import network_structures
+from srxnkit.networks import half_reaction_network
+
+surface = fcc111("Al", (3, 3, 2), vacuum=8.0)
+metal, x = len(surface), surface.positions.copy()
+for top in (9, 13):
+    surface += Atoms("OH", positions=[x[top] + [0, 0, 1.9], x[top] + [0, 0, 2.87]])
+surface.set_constraint(FixAtoms(range(metal)))
+
+t = 2.17 / 3**0.5
+ticl4 = Atoms("TiCl4", positions=[[0, 0, 0], [t, t, t], [-t, -t, t], [-t, t, -t], [t, -t, -t]])
+
+network = half_reaction_network(surface, ticl4, max_depth=2)
+for edge in network.edges:
+    print(network.names[edge.source], "->", network.names[edge.target], edge.family, edge.paths)
+released = [k for k, s in network.states.items() if dict(s.gas).get("ClH") == 1]
+assert len(released) == 4                    # HCl has left
+
+structures = network_structures(network, surface, {"Cl4Ti": ticl4})
+assert all(s["mismatched"] == 0 for s in structures.values())   # the bonds of its graph
+```
+
+`edge.paths` counts the equivalent ways a step can happen: four for the four
+chlorides.  With `families="bond_change"` the steps come from valence alone,
+every way to break and form up to two bonds, instead of from templates.
+Molecules alone are given to `gas_phase_network`.
+
+Silicon and germanium also react through molecules in which they have two bonds
+and a lone pair, such as SiH2.  Name such elements in `divalent`; without it
+silane has no reaction:
+
+```python
+from ase.build import molecule
+from srxnkit.networks import gas_phase_network
+from srxnkit.reactions import molecules_of
+
+pyrolysis = gas_phase_network(molecule("Si2H6"), divalent=("Si",), max_depth=1)
+products = {molecules_of(state) for state in pyrolysis.states.values()}
+assert products == {("H6Si2",), ("H2", "H4Si2"), ("H2Si", "H4Si")}
+```
+
+The second half goes the same way with `coreactant_network(slab, molecule)`, on a
+slab whose `center` atoms carry ligands: water exchanges them, and an oxidant
+such as O3 burns them.  `max_doses` is how many molecules may be used; a methyl
+takes three O3 to a formate, four to a bicarbonate.
+
+The network is computed with a potential that describes the bonds that change.
+EMT does not; use a reactive potential or an electronic-structure code:
+
+<!-- not run: needs a reactive potential -->
+```python
+from srxnkit.networks import explore_network
+
+result = explore_network(network, surface, {"Cl4Ti": ticl4, "ClH": hcl}, calculator,
+                         max_step_eV=1.0)
+result["realized"]["levels_eV"]     # infinite where the graph did not survive relaxation
+result["pruned"]                    # the network that is left
+result["bands"]                     # the steps that were computed
+result["guards"].trusted
+```
+
+### 4.4 First images that keep the ligands whole
+
+```python
+import numpy as np
+from srxnkit.graphs.bonds import molecule_bonds
+from srxnkit.numerics import rotation_about
+from srxnkit.paths import image_report, ligand_images, match_ligands
+
+symbols = ticl4.get_chemical_symbols()
+bonds = molecule_bonds(ticl4)
+start = ticl4.positions
+end = (start @ rotation_about([1, 2, 3], np.radians(100)).T)[[0, 3, 1, 4, 2]]   # renumbered
+
+order, _ = match_ligands(start, end, symbols, bonds, bonds)
+images = ligand_images(start, end[order], symbols, bonds, n_images=5)
+report = image_report(images, symbols, bonds)
+assert len(images) == 7                      # both ends included
+assert report.squeeze > 0.99 and report.stretch < 1.01     # no bond changed its length
+```
+
+`minimum_energy_path` does this itself.  Call it directly to give the images to
+another program.
+
+### 4.5 Your own potential
+
+Layers below `atoms` know nothing of ASE.  An objective is a function from a flat
+vector to an energy and forces:
+
+```python
+import numpy as np
+from srxnkit.paths import NEBSettings, nudged_elastic_band
+
+
+def double_well(x):
+    """One particle: minima at x = -1 and 1, a saddle of height 1 at the origin."""
+    energy = (x[0] ** 2 - 1) ** 2 + 2.0 * (x[1] ** 2 + x[2] ** 2)
+    return energy, -np.array([4 * x[0] * (x[0] ** 2 - 1), 4.0 * x[1], 4.0 * x[2]])
+
+
+band = nudged_elastic_band(double_well, np.array([-1.0, 0, 0]), np.array([1.0, 0, 0]),
+                           NEBSettings(n_images=5, fmax=0.01))
+assert band.converged and abs(max(band.energies_eV) - 1.0) < 1e-3
+```
+
+## 5. The layers
+
+| To get | Start in |
+|---|---|
+| a barrier, a minimum, a saddle | `atoms` |
+| slabs, sites, adsorbed molecules | `surfaces` |
+| a reaction network, generated, computed and drawn | `networks` |
+| the structure of a bond graph | `geometry` |
+| the reason a result is not trusted | `validation` |
+
+The others are what these are built of, on plain arrays and graphs.
+
+Each imports only those above it in this list.  `docs/MODULE_MAP.md` says which
+function answers which question.
+
+### numerics
+`minimum_image`, `reduced_lattice`, `neighbors_within` (every image within a cutoff),
+`rotation_about`, `rotation_onto`,
+`kabsch_rotation`, `kabsch_align`, `unit_vector`, `on_one_line`, `trapezoid`;
+`check_positions`, `check_cell`, `check_settings` refuse bad input; `units` holds the
+CODATA 2018 constants and conversions.
+
+### validation
+`verdicts`: `Verdict`, `GuardReport`.  `transition_checks`: whether a search converged,
+the order of a stationary point, whether it connects its ends, whether a band
+started well.  `modes`: vibrational modes from a finite-displacement Hessian,
+whole or over an active region.  `active_regions`: the atoms to displace.
+`mode_localization`: how many atoms a mode moves.  `mode_checks`: the verdicts on modes.
+`mode_reduction`: the displacements a symmetric structure needs.  `provenance`,
+`records`: versions, hashes, and records written without losing the previous one.
+
+### symmetry
+`surface_operations`, `layer_group`, `crystal_operations` (through spglib),
+`analyze_molecule` for the rotational symmetry number, `orbits`, `stabilizer`, and
+`SurfaceLattice` for arrangements of adsorbates on a lattice of sites.
+
+### graphs
+`bonds`: who is bonded, connected pieces, ligands, the atoms by which a pi system
+holds a metal, isomorphisms.  `elements`: valences, electronegativities, radii.
+`contacts`: how close two atoms may come.  `identity`: one name for one graph.
+`relabeling`: the numbering of least motion that keeps every bond.
+
+### reactions
+`NetworkState`, a state as a bond graph, and the rules by which it reacts.
+Families include adsorption, ligand exchange, hydrogen transfer, oxidative
+addition, reductive elimination, metathesis, homolysis and the change of
+hapticity.  `BondChange` needs no template.  `valence`: closed shells and bond orders.
+
+### geometry
+`embed_graph`, `build_structure`, `network_structures`: structures from graphs;
+`state_of` reads a structure back; `reaction_pairs` builds both ends of one step.
+
+### saddles
+`minimize`, `relax_with_mode_following` (to a true minimum), `dimer_search`,
+`artn_search`, `eigenvector_following`, `descend_from_saddle`.
+`bond_change_direction` gives the push for a step from its bonds.
+
+### paths
+`nudged_elastic_band`, `string_path`, `energy_profile`, `spline_maximum`,
+`ligand_images`, `match_ligands`, `image_report`, and `ConnectionGraph`, the minima
+and saddles found so far with the next pair to join.
+
+### atoms
+`relax_to_minimum`, `minimum_energy_path`, `find_saddle`, `connected_path`,
+`barrier_between`, `modes_from_calculator`, `relaxed_molecule`: the layers above on
+any ASE structure and calculator, each with its checks and its artifact.
+The path searches take their settings as keywords, or as one record to keep and use
+again: `minimum_energy_path(a, b, calc, options=MinimumPathSettings(refine="eigenvector"))`,
+`ConnectedPathSettings` for `connected_path`, and `SaddleSearchSettings` for
+`find_saddle`.  The functions of `networks` take theirs the same way
+(`networks.network_settings`).
+`match_structures`: are two structures one.
+
+### surfaces
+`slab_sites`, `find_adsorption_sites`, `find_dangling_bonds`, `find_groups`,
+`place_molecule`, `adsorption_candidates`, `dissociated_candidates`,
+`generate_slabs`, `bidentate_candidates`, `coverage_candidates`, `coordination_numbers`,
+`relax_candidates`, `scan_slab_size` with `smallest_converged`, and pictures.
+
+### networks
+A reaction network from beginning to end.
+
+1. Generated: `half_reaction_network`, `coreactant_network`, `coadsorbed_network`
+   and `gas_phase_network` from structures; `enumerate_network` and
+   `enumerate_gas_network` from bond graphs.
+2. Computed: `explore_network` and `explore_gas_network`, or stage by stage with
+   `realize_network`, `prune` and `network_bands`.
+3. Drawn: `drawings`.
+
+Computing means: every state relaxed, the network
+pruned, the steps that are left given bands, and minima the families did not
+generate looked for by ARTn.
+
+## 6. Reading a result that is not trusted
+
+| Verdict | Usual cause | What to do |
+|---|---|---|
+| `transition.search_converged` | step limit; two ends that are not neighbors | look at the band; `connected_path` |
+| `transition.stationary_order`, 0 | the climb slid back into a minimum | start nearer the top, more images |
+| `transition.stationary_order`, 2 or more | a symmetric start holds the path on a mirror plane | displace the start, or follow the second mode |
+| `transition.no_flat_direction` | nothing holds the structure along some direction | freeze it, or say with `rigid` what may move |
+| `transition.connects_endpoints` | the saddle belongs to another step | compare the minima it descends to |
+| `transition.band_intermediate_minima` | more than one step in the band | `connected_path` |
+| `network.relaxed_graph` | a state is not a minimum of this potential | expected for some states; the network is pruned there |
+| `law.atom_balance` | atoms lost or gained | an error in the input or a family; do not use the network |
+
+The log says the same while a calculation runs.  At a saddle it also shows the
+failure of `vib.imaginary_modes`, a check meant for minima; the report of the
+result holds `transition.stationary_order` in its place.
+
+## 7. Troubleshooting
+
+Look at what failed first; `detail` has the numbers, `interpretation` the usual
+cause, `blind_to` what the check could not have seen:
+
+<!-- not run: result is whatever a calculation returned -->
+```python
+if not result["trusted"]:
+    for v in result["guards"]["verdicts"]:
+        if v["severity"] in ("FAIL", "LAW"):
+            print(v["id"], v["detail"], v["interpretation"], v["blind_to"], sep="\n  ")
+```
+
+**The band jumps over the bond that breaks.**  `minimum_energy_path` runs finer
+bands between the two images beside the top by itself
+(`paths.saddle_from_band.resolve_band`), at most `max_bands` (5) in all.  Raise it
+when `transition.band_resolves_bonds` warns.  On your own band, `resolve_band`
+takes a function that runs one, and the bonds that change as `pairs`.
+
+**The search for the saddle stalls.**  It is started again from where it
+stopped, with a new Hessian (`paths.saddle_from_band.restarted_search`).  With
+your own search, give each run a few tens of steps and let `max_restarts` repeat
+it: a search that has lost the mode does not find it by going on.
+
+**The barrier is right, the structure is off.**  A soft mode: with 0.02
+eV/Å² a residual force of 0.003 eV/Å is still 0.15 Å.  Ask for less:
+`refine_settings=DimerSettings(fmax=1e-3)`.
+
+**`transition.no_flat_direction` fails.**  Nothing holds the structure along some
+direction: an atom the potential does not see, or a molecule that floats
+beside a surface.  Freeze it, or give `rigid` when the whole may move.
+
+**Bonds of a state cannot be made** (`network.embedding`).  Its detail comes from
+`geometry.placement_verdict`: the bonds that are missing, the atoms that were
+held, and those for which there is no place among them.  More restarts do not
+help there.  Leave the outermost non-metal atoms of the surface free: a
+hydroxyl whose O is frozen straight above a metal atom keeps that atom from
+taking a ligand; one that may lean makes room.  Freeze the layers beneath, and
+the same ones in every state that is compared.
+
+**Two metals are bonded, and should not be, or the other way round.**  Bonds are
+read from distances, 1.2 times the sum of the radii.  Two metals with a non-metal
+between them, which sees them at 80° or more, are bridged and not bonded, unless
+a third metal is bonded to both, as in a metal surface under oxygen.  A metal
+one atom thick and covered all over is the case this gets wrong; there, and for
+other radii, pass `radii=` to `graphs.bonds.bond_pairs`.
+
+**The cell is skewed.**  Any cell will do, left-handed ones too: distances use
+the shortest vectors of the same lattice (`numerics.reduced_lattice`).  A slab
+needs `a1` and `a2` in the xy plane and `a3` along z, and is refused otherwise.
+Your own code should call `numerics.minimum_image` and not round fractional
+coordinates.
+
+**`ValueError`: ... not finite.**  A coordinate is not a number, mostly from a
+relaxation that blew up.  The message names the atoms; look at the step before.
+
+## 8. Limits
+
+- No thermochemistry: partition functions, free energies, rates and
+  microkinetics are left to other packages.
+- A network holds the steps its families, reach and depth allow.  ARTn can show
+  that a minimum is missing, not that none is.
+- Bonds are read from distances.  A bond half broken is one or the other.
+- `generate_slabs` cuts the crystal; it does not reconstruct a surface, and only
+  flags a polar one.
+- A saddle that passes every check is a saddle of this step.  That none is
+  lower is not shown; `connected_path(..., lower_routes=True)` looks for one.
+- `docs/CASE_LOG.md` lists every failure found so far and what became of it.

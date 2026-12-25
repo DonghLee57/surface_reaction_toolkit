@@ -235,21 +235,28 @@ def place_molecule(slab, molecule, site, *, binding=0,
             break
         x += LIFT_STEP_A * site.direction
         lifted += LIFT_STEP_A
+    combined = slab_with(slab, molecule, x)
+    combined.info["lifted_A"] = round(lifted, 6)
+    combined.info["clear"] = bool(not others or not _clash(slab, x[others], symbols,
+                                                            clearance))
+    combined.info["site"] = site.label
+    return combined
+
+
+def slab_with(slab, molecule, positions):
+    """A copy of ``slab`` with ``molecule`` at ``positions`` appended last; the
+    slab's constraints are kept."""
     placed = molecule.copy()
     placed.set_constraint()
     placed.set_cell(slab.cell)
     placed.set_pbc(slab.pbc)
-    placed.set_positions(x)
+    placed.set_positions(positions)
     combined = slab.copy()
     combined.calc = None
     constraints = combined.constraints
     combined.set_constraint()
     combined += placed
     combined.set_constraint(constraints)
-    combined.info["lifted_A"] = round(lifted, 6)
-    combined.info["clear"] = bool(not others or not _clash(slab, x[others], symbols,
-                                                            clearance))
-    combined.info["site"] = site.label
     return combined
 
 

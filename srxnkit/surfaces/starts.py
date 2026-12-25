@@ -16,7 +16,7 @@ from .orientations import (
 )
 from .placement import place_molecule, site_axis
 
-__all__ = []
+__all__ = ["binding_alternatives", "enumerate_starts"]
 
 
 def _binding_choices(binding, n_mol) -> list:
@@ -35,6 +35,12 @@ def _binding_choices(binding, n_mol) -> list:
         group = binding_indices(choice, n_mol)
         out.append(group[0] if len(group) == 1 else group)
     return list(dict.fromkeys(out))
+
+
+def binding_alternatives(binding, n_atoms: int) -> list:
+    """The alternatives ``binding`` asks for: an atom's index, a tuple of them
+    (one group, bound as a whole), a list of such alternatives, or ``"all"``."""
+    return _binding_choices([binding] if isinstance(binding, tuple) else binding, n_atoms)
 
 
 def _binding_label(binding, symbols) -> str:

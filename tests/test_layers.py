@@ -2,6 +2,8 @@
 only the layers before it in ``srxnkit.LAYERS``, so the layers stay a stack
 and the import graph has no cycle across them; and the package imports
 nothing but the standard library, itself and its declared dependencies.
+Within a layer no two modules import each other, and no module takes a name
+with a leading underscore from another.
 
 Every import statement counts, at the top of a module or inside a function.
 ``from srxnkit import networks`` names the layer in the imported name, not
@@ -77,6 +79,58 @@ def _violations(name, package, tree):
         elif (own is not None and t[0] == "srxnkit" and len(t) > 1
               and t[1] in rank and rank[t[1]] > own):
             yield name, target, f"layer {t[1]} is above {parts[1]}"
+
+
+def _private_names(name, package, tree):
+    """``(module, import)`` for each underscore name of the package that
+    ``name`` imports, or reads from a module it imported."""
+    modules = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.ImportFrom):
+            continue
+        base = (resolve_name("." * node.level + (node.module or ""), package)
+                if node.level else node.module or "")
+        if base.split(".")[0] != "srxnkit":
+            continue
+        for a in node.names:
+            modules.add(a.asname or a.name)
+            if a.name.startswith("_") and not a.name.startswith("__"):
+                yield name, f"{base}.{a.name}"
+    for node in ast.walk(tree):
+        if (isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name)
+                and node.value.id in modules and node.value.id.islower()
+                and node.attr.startswith("_") and not node.attr.startswith("__")):
+            yield name, f"{node.value.id}.{node.attr}"
+
+
+def _mutual_imports(modules):
+    """Pairs of modules of which each imports the other."""
+    imported = {name: set(_imports(package, tree)) for name, package, tree in modules}
+    # a package names its modules, and a module may name its package: no pair
+    return sorted((a, b) for a in imported for b in imported[a]
+                  if a < b and a in imported.get(b, ()) and not b.startswith(a + "."))
+
+
+def test_no_module_takes_a_private_name_from_another():
+    assert not [v for m in _modules() for v in _private_names(*m)]
+
+
+def test_no_two_modules_import_each_other():
+    assert not _mutual_imports(_modules())
+
+
+@pytest.mark.parametrize("source", [
+    "from .neighbor import _hidden", "from srxnkit.numerics.neighbor import _hidden",
+    "def f():\n    from . import neighbor\n    return neighbor._hidden()"])
+def test_a_private_name_of_another_module_is_seen(source):
+    assert list(_private_names("srxnkit.numerics.probe", "srxnkit.numerics", ast.parse(source)))
+
+
+def test_two_modules_that_import_each_other_are_seen():
+    pair = [("srxnkit.numerics.a", "srxnkit.numerics", ast.parse("from .b import f")),
+            ("srxnkit.numerics.b", "srxnkit.numerics",
+             ast.parse("def g():\n    from . import a"))]
+    assert _mutual_imports(pair) == [("srxnkit.numerics.a", "srxnkit.numerics.b")]
 
 
 def test_every_layer_is_a_subpackage():

@@ -26,6 +26,8 @@ import math
 
 import numpy as np
 
+from .adsorption_sites import slab_layers
+
 __all__ = ["plot_candidates", "plot_sites", "plot_structures"]
 
 #: categorical colors in a fixed order, one per orbit or candidate
@@ -59,15 +61,6 @@ def _plt():
 
 def _in_plane(cell) -> np.ndarray:
     return np.asarray(cell, float)[:2, :2].T
-
-
-def _layers(slab, tol_A=0.5) -> list:
-    z = slab.positions[:, 2]
-    levels = []
-    for value in sorted(z, reverse=True):
-        if not levels or levels[-1] - value > tol_A:
-            levels.append(value)
-    return [np.flatnonzero(np.abs(z - level) <= tol_A) for level in levels]
 
 
 def _frame(ax, corners, lo, hi):
@@ -119,7 +112,8 @@ def _surface(ax, slab, n_layers=3, pad_A=2.6, window=None):
         used = _elements(ax, slab, a, lo, hi)
         _frame(ax, corners, lo, hi)
         return used
-    layers = _layers(slab)[:n_layers]
+    layer = slab_layers(slab.positions[:, 2])
+    layers = [np.flatnonzero(layer == k) for k in range(min(n_layers, layer.max() + 1))]
     outer = layers[0]
     if len(outer) > 1:
         spacing = float(slab.get_distances(outer[0], outer[1:], mic=True).min())
@@ -345,11 +339,12 @@ def _adsorbate_view(structure, atoms):
     x = [p[atoms[0]] + minimum_image(p[i] - p[atoms[0]], cell, pbc) for i in atoms]
     near = []
     others = [i for i in range(len(structure)) if i not in set(atoms)]
-    for i in others:
-        d = [minimum_image(p[i] - y, cell, pbc) for y in x]
-        k = int(np.argmin([np.linalg.norm(v) for v in d]))
-        if np.linalg.norm(d[k]) < BOND_SEARCH_A:
-            near.append(x[k] + d[k])
+    away = minimum_image(p[others][:, None] - np.array(x)[None], cell, pbc)
+    r = np.linalg.norm(away, axis=-1)
+    for n, i in enumerate(others):
+        k = int(np.argmin(r[n]))
+        if r[n, k] < BOND_SEARCH_A:
+            near.append(x[k] + away[n, k])
             atoms = [*atoms, i]
     x = np.array(x + near)
     symbols = [structure[int(i)].symbol for i in atoms]
