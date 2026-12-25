@@ -16,6 +16,7 @@ from test_connected_path import MullerBrown, TwoChannelRing, _on_ring, _point
 
 from srxnkit.atoms import AtomsObjective, connected_path
 from srxnkit.atoms.connection_database import metrics
+from srxnkit.numerics import rotation_about
 from srxnkit.paths import NEBSettings
 from srxnkit.saddles import ARTnSettings
 
@@ -48,14 +49,16 @@ def test_two_atoms_exchanged_are_another_minimum_only_if_they_have_names():
 
 
 def test_an_exchange_that_is_a_reflection_is_seen_whatever_the_round_off():
-    """No one rotation fits best there, so round-off picks among several."""
+    """No one rotation fits best there, so round-off picks among several; nor
+    does it matter how the second minimum is turned."""
     objective = AtomsObjective(_tetrahedron(), MorsePotential())
     distance, _, _ = metrics(objective, "all", permutation_invariant=True)
     a, b = _tetrahedron().positions, _tetrahedron((1, 0, 2, 3)).positions
     rng = np.random.default_rng(0)
     for _ in range(100):
         noise = rng.normal(scale=1e-15, size=(2, *a.shape))
-        assert distance((a + noise[0]).ravel(), (b + noise[1]).ravel()) < 1e-6
+        turned = b @ rotation_about(rng.normal(size=3), rng.uniform(0, np.pi)).T
+        assert distance((a + noise[0]).ravel(), (turned + noise[1]).ravel()) < 1e-6
 
 
 def test_rotamers_are_one_state_by_their_bonds():
