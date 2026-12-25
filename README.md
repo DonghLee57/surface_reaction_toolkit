@@ -97,8 +97,9 @@ for edge in network.edges:
     print(edge.family, edge.label, edge.paths)
 ```
 
-The [user guide](docs/USER_GUIDE.md) goes on from here. `examples/` holds
-three larger studies.
+The [user guide](docs/USER_GUIDE.md) goes on from here. The
+[examples](examples/README.md) show one part of the library each, in seconds,
+with figures.
 
 ## Layers
 

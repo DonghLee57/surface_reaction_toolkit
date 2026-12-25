@@ -20,6 +20,10 @@
 - The keys of every artifact as types: `atoms.artifact_types`,
   `networks.artifact_types`.
 - User guide: roles, all settings on one page, speed.
+- Six examples that check their own results and write the same set of files (tables,
+  JSON, structures, figures): slabs and sites, adsorption and coverage, bands and
+  saddles, roles in a network, connected paths and matching, speed.
+  `tests/test_examples.py` runs them.
 
 ### Changed
 

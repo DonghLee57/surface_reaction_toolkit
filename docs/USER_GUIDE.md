@@ -2,7 +2,8 @@
 
 What the library computes, layer by layer, with programs that run.  Every
 Python block in this guide is run by `tests/test_documentation.py`, except the
-one marked as needing a reactive potential.
+one marked as needing a reactive potential.  Longer programs with figures, one for
+each part of the library, are in [`examples/`](../examples/README.md).
 
 - [1. The problem](#1-the-problem)
 - [2. Conventions](#2-conventions)
