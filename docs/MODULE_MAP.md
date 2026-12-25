@@ -1,7 +1,7 @@
 # Module map
 
-What each module answers and which function to call: 81 modules, 12.9 k lines
-of code (19.8 k with docstrings and comments).  Look here before writing a helper; change the entry with the code.
+What each module answers and which function to call: 86 modules, 15.0 k lines
+of code (22.8 k with docstrings and comments).  Look here before writing a helper; change the entry with the code.
 
 ## Where things are
 
@@ -9,13 +9,13 @@ of code (19.8 k with docstrings and comments).  Look here before writing a helpe
 |---|---|---|
 | `numerics` | 255 | shortest periodic image, rotations, units |
 | `evidence` | 1224 | verdicts, vibrational modes, provenance, JSON records |
-| `symmetry` | 548 | operations as data, orbits, molecules, site lattices |
-| `graphs` | 604 | bonds, walks over them, element tables, contacts, relabeling |
+| `symmetry` | 583 | operations as data, orbits, molecules, site lattices, distinct arrangements |
+| `graphs` | 635 | bonds, walks over them, element tables, contacts, relabeling |
 | `networks` | 2017 | states as graphs, reaction families, template-free steps |
 | `saddles` | 1313 | dimer, ARTn, eigenvector following, push directions |
 | `paths` | 1421 | bands, strings, ligand images, numbering by path |
-| `atoms` | 1714 | all of the above on ASE structures, with artifacts |
-| `surfaces` | 2315 | sites, dangling bonds, placement, candidates |
+| `atoms` | 2012 | all of the above on ASE structures, with artifacts; are two structures one |
+| `surfaces` | 3224 | slabs, sites, coordination, dangling bonds, placement, candidates, coverage |
 | `geometry` | 1198 | networks from structures, structures from graphs |
 | `computed_networks` | 1070 | a network relaxed, pruned, banded, drawn |
 
@@ -33,6 +33,7 @@ of code (19.8 k with docstrings and comments).  Look here before writing a helpe
 | a numerical Hessian, whole or over some coordinates | `saddles.curvature.finite_difference_hessian` | |
 | how close two atoms may come | `graphs.contacts.contact_distance` | |
 | is it a metal | `graphs.elements.is_metal` | |
+| are two metals bonded, or only bridged | `graphs.bonds.bond_pairs` decides | a cutoff of its own |
 | a vector's direction | `numerics.unit_vector`, which refuses one of zero length | |
 | who is bonded to each atom | `graphs.bonds.bonded_neighbors`; `NetworkState.neighbors` | |
 | connected pieces | `graphs.bonds.connected_pieces` | a new flood fill |
@@ -66,7 +67,11 @@ of code (19.8 k with docstrings and comments).  Look here before writing a helpe
 | modes of a structure | `atoms.modes_from_calculator` | |
 | steps with templates | `networks.enumerate_network`, `enumerate_gas_network` | |
 | steps without templates | `networks.BondChange`; in the builders of `geometry.structure_networks`, `families=BOND_CHANGE` | |
-| where a molecule can sit | `surfaces.adsorption_candidates`, `dissociated_candidates` | |
+| where a molecule can sit | `surfaces.adsorption_candidates`, `dissociated_candidates`; held by two atoms `bidentate_candidates` | |
+| several adsorbates in one cell | `surfaces.coverage_candidates`; on site numbers alone `symmetry.distinct_arrangements` | |
+| a slab from a crystal | `surfaces.generate_slabs` | one termination chosen by hand |
+| how coordinated an atom or a site is | `surfaces.coordination_numbers` | |
+| are two structures one | `atoms.match_structures` | comparing energies alone |
 
 ## Wrong results
 

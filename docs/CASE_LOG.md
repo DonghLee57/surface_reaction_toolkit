@@ -549,7 +549,7 @@ below; `docs/BENCHMARKS.md` has the systems with a known answer.
 | F85 | slabs and crystals | a coordinate that is not a number ended the Python process | found: spglib reads outside its memory; there is no exception to catch | coordinates, cell, numbers and tolerance are checked before the call | `test_a_slab_that_is_none_does_not_reach_the_symmetry_library` | fixed |
 | F86 | every layer | coordinates that are not numbers gave "no bond", NaN or a linear algebra error; negative tolerances, forces and steps were taken; two atoms at one point were a linear molecule | found: nothing looked | `numerics.check_positions`, `check_cell`, `check_settings` at the functions a caller hands them to; a `ValueError` that names the atom or the setting | `tests/test_api_contract.py` | fixed |
 | F87 | bands | a band between two equal ends moved to coordinates that are not numbers | found: a tangent of length zero was divided by its length | refused | the same, "a band between equal ends" | fixed |
-| F88 | bonds | the metals of (C5H5)Zr(mu-Cl)2Zr(C5H5), 3.9 A apart, are bonded | found: 3.9 A is within the bond distance of two Zr by their tabulated radii.  A rule against it (two metals that share a non-metal) serves the dangling bonds of oxides, F68, but here would also cut the bonds of a metal surface under an adsorbate | none; pass `radii={"Zr": 1.5}` | `test_two_metals_across_a_bridge_are_within_reach_of_the_distance_rule` | open |
+| F88 | bonds | the metals of (C5H5)Zr(mu-Cl)2Zr(C5H5), 3.9 A apart, are bonded | found: 3.9 A is within the bond distance of two Zr by their tabulated radii; and every oxide had metal-metal bonds, TiO2(110) 128 in a 2x2 cell | `graphs.bonds.bond_pairs`: a non-metal bonded to both metals and seeing them at `SCREENING_ANGLE_DEG = 80` or more screens them, unless a third metal is bonded to both, unscreened | `tests/graphs/test_metal_bonds.py`, `test_two_metals_across_a_bridge_are_not_bonded` | fixed (C16) |
 
 What held: reduced Hessians against full ones (Td, Oh, D3h clusters on no
 Cartesian axis; adatoms on fcc(111) and (100)) to 1e-4 meV with orthonormal modes
@@ -584,3 +584,42 @@ bit for bit.
 | `embed_graph`, 8 states on a slab | the energy of the springs, 19000 times | by component, one sum | 2.1 | 1.6 |
 | `match_ligands`, two complexes | rotations one by one | an array of angles at once | 4.5 | 3.9 |
 | `find_adsorption_sites`, four 2x2 slabs | spread evenly | none | 0.16 | 0.15 |
+
+## C16: slabs, coverage, coordination and bonds between metals
+
+New on surfaces: terminations of a slab, molecules held by two atoms, several
+adsorbates in a cell, generalized coordination numbers, and the comparison of two
+structures.  Expected values are in `docs/BENCHMARKS.md`, tier 1.  No
+machine-learned potential was run.
+
+### Failures
+
+| No. | Where | Symptom | Cause | Change | Kept by | Status |
+|---|---|---|---|---|---|---|
+| F89 | verdicts, as printed | what a check cannot see was printed as "NOT affected by this defect", the opposite | found: the words did not say what the field `blind_to` holds | "this does not see" | `test_a_verdict_prints_what_it_cannot_see_as_such` | fixed |
+
+F88 of C15 is fixed here.  The rule in one line: a non-metal between two metals
+screens them unless a third metal holds both.
+
+| Rule tried or considered | Fails on |
+|---|---|
+| any shared non-metal | metal surfaces under an adsorbate |
+| shared non-metal at 80 degrees or more | the same: O in a hollow of Al(111) sees two Al at 101 |
+| the same, but not where a third metal is bonded to both | a metal one atom thick and covered all over, not covered here |
+
+Bridging angles: MgO 90, rutile 99, Zr-Cl-Zr 101, corundum 85 across the shared
+face; Fe-C-Fe in Fe2(CO)9, whose metals are bonded, 77.
+
+### Choices worth knowing
+
+- **Terminations** are equal when an operation of the crystal that keeps the
+  normal takes one to the other.  One that turns the slab over does not count: the
+  two orientations of MgO(111) are two surfaces.
+- **The donors of a molecule** may be within their covalent distance of the
+  surface, their neighbors within a bond length, everything else no nearer than a
+  contact.  With contacts asked of all, formate stands off the metal.
+- **Formate on TiO2(110)** needs `distance_tol_A=0.8`: Ti-Ti is 2.96 A and O-O 2.24.
+- **CO on neighboring atoms of Cu**, 2.55 A, is nearer than a contact of two C and
+  is left out unless `crowded="flag"`.
+- **The atom under a hollow of (100)** is as near to it as the four around it.
+  It is no part of the site: only atoms short of two neighbors or more are.

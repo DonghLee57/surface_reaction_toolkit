@@ -23,8 +23,12 @@ other:
 * **Paths and saddles**: nudged elastic bands with a climbing image, growing
   and freezing strings, dimer, ARTn, eigenvector following, and paths connected
   through intermediates.
-* **Surfaces**: adsorption sites, dangling bonds and reactive groups, the
-  distinct placements of a molecule, and slab sizes that are measured.
+* **Surfaces**: slabs of any plane with every termination, adsorption sites,
+  dangling bonds and reactive groups, coordination numbers, the distinct
+  placements of a molecule by one atom or two and of several molecules at a given
+  coverage, and slab sizes that are measured.
+* **Comparison**: whether two structures are the same one, moved, turned and
+  renumbered, and if not, why.
 
 Any ASE calculator can be used. Thermochemistry is out of scope: partition
 functions, free energies, rates and microkinetics belong to the packages that
@@ -113,8 +117,8 @@ flowchart TB
 | `networks` | states, reaction families, steps from valence alone, enumeration |
 | `saddles` | dimer, ARTn, eigenvector following, minimization |
 | `paths` | first images, elastic bands, strings, numbering of ligands |
-| `atoms` | minima, saddles and paths of ASE structures, with their checks |
-| `surfaces` | sites, dangling bonds, reactive groups, placements, slab size |
+| `atoms` | minima, saddles and paths of ASE structures, with their checks; comparison |
+| `surfaces` | slabs, sites, coordination, dangling bonds, reactive groups, placements, coverage |
 | `geometry` | networks from structures, structures from graphs |
 | `computed_networks` | networks relaxed, pruned and given barriers; drawings |
 
@@ -138,6 +142,10 @@ independently converged reference, never from the output of the code
 |---|---|---|
 | **Tier 1: symmetry and counting** | | |
 | distinct sites of a surface | 28 surfaces: fcc, bcc and hcp, stepped, kinked, a vacancy, Si, III-V, oxides | all; the same in a 2x2 cell, renumbered, turned, rounded to 1e-4 Å |
+| terminations of a slab | 16 planes of 8 crystals, polar ones among them | all; the same from another cell of the crystal |
+| arrangements of several adsorbates | fcc(100), (110), (111) | multiplicities add up to the binomials; the orbits of a full list |
+| generalized coordination numbers | 8 facets, flat, stepped and kinked | equal to a count on the lattice |
+| metal-metal bonds | 13 metal surfaces under oxygen, 4 oxides, 8 dimers | none lost, none false |
 | rotational symmetry number | 13 point groups, turned, renumbered, each atom 0.001 Å off | all |
 | **Tier 2: an analytic potential, or an exhaustive search** | | |
 | adatom barriers, EMT | hop and exchange on fcc(100), (110), (211) | within 3 meV, atoms within 0.05 Å |

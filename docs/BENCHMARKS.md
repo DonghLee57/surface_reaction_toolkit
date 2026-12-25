@@ -63,7 +63,86 @@ are rightly two orbits.
 
 An atom placed on each metal site is no closer to any slab atom than a bond.
 
-Not covered yet: Si(111)-7x7, reconstructed and polar oxides.
+Not covered yet: Si(111)-7x7, reconstructed oxides.
+
+### Terminations of a slab
+
+`tests/surfaces/test_slabs.py`.  Expected from the stacking of the crystal: its
+planes, their formal charges, and where cutting costs the fewest bonds.  The area
+of the surface cell is compared with its formula, *a*²/4 √(h²+k²+l²) for fcc with
+all indices odd and twice that otherwise.  "Type" is Tasker's: 1 neutral planes, 2
+charged planes without a dipole, 3 with one.
+
+| Crystal | Plane | Terminations: outermost plane, type |
+|---|---|---|
+| Cu | (111), (100), (110), (211), (531) | 1 each |
+| Fe | (110) | 1 |
+| Ru | (0001) | 1 |
+| Si | (111) | 2: one bond cut per atom, or three |
+| Si | (100) | 1 |
+| GaAs | (110) | GaAs, 1 |
+| GaAs | (111), (100) | Ga, 3; As, 3 |
+| MgO | (100) | MgO, 1 |
+| MgO | (111) | Mg, 3; O, 3 |
+| TiO2 | (110) | O, 2; O, 3; TiO, 3 |
+| Al2O3 | (0001) | Al, 2; Al, 3; O, 3 |
+
+The same slabs come out of a supercell on other vectors, turned, renumbered and
+with its origin moved.
+
+### Several adsorbates in one cell
+
+`tests/surfaces/test_coverage.py`, tops only; the multiplicities add up to the
+number of ways to choose the sites.
+
+| Cell | Adsorbates | Multiplicities | Sum |
+|---|---|---|---|
+| fcc(100) 2x2 | 2 | 2, 4 | 6 |
+| fcc(111) 2x2 | 2 | 6 | 6 |
+| fcc(100) 2x2 | 3; 4 | 4; 1 | 4; 1 |
+| fcc(100) 3x3 | 2 | 18, 18 | 36 |
+| fcc(111) 3x3 | 2 | 9, 27 | 36 |
+| fcc(100) 2x2 | 1 + 1 unlike | 4, 8 | 12 |
+| fcc(111) 2x2 | 1 + 1 unlike | 12 | 12 |
+
+With bridges and hollows the orbits are compared with those of a list of every
+arrangement.  A molecule held by two atoms is compared with every pair of sites
+tried in turn (`tests/surfaces/test_bidentate.py`).
+
+### Coordination numbers
+
+`tests/surfaces/test_coordination.py`.  GCN(i) is the sum of CN(j) over the
+neighbors j of i, divided by 12 (doi:10.1126/science.aab3501); for a bridge or a
+hollow over the union of their neighbors, divided by 18, 22 or 26.  Expected
+values are counted on the fcc lattice cut by a plane, in integers.
+
+| Outermost atom of | CN | GCN |
+|---|---|---|
+| fcc(111) | 9 | 7.500 |
+| fcc(100) | 8 | 6.667 |
+| fcc(110) | 7 | 5.833 |
+| fcc(211) | 7 | 5.500 |
+| fcc(311) | 7 | 5.667 |
+| fcc(531) | 6 | 4.917 |
+| fcc(321) | 6 | 4.833 |
+
+fcc(111): bridge 7.333, fcc hollow 6.955, hcp hollow 7.500.  Every exposed atom of
+(311), (321), (531) and (210) is compared, not only the outermost.
+
+### Metal-metal bonds
+
+`tests/graphs/test_metal_bonds.py`: none in Zr2(mu-Cl)2, Al2(mu-OCH3)2, Ti-O-Ti,
+TiO2(110), MgO(100), Al2O3(0001); one in Cu2, Pt2, Mn2(CO)10, Re2Cl8 and
+Fe2(CO)9; and on the 13 metal surfaces above, all of the clean slab's, with O on
+one or on every bridge or hollow of an orbit.  The complexes are the metals and
+the atoms bonded to them, at the distances of their crystals.
+
+### One structure or two
+
+`tests/surfaces/test_structure_matcher.py`: a slab with a molecule renumbered,
+wrapped, moved, turned and on other cell vectors is itself to 1e-10 A; the four
+sites of fcc(111) are four structures; faces of a slab are not exchanged; isomers,
+rotamers and the two hands of CHFClBr are told apart.
 
 ## Tier 2: answers from a potential or an exhaustive search
 

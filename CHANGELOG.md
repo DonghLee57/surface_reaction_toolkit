@@ -176,6 +176,14 @@
 - `tests/test_api_contract.py`: every public name is documented, importing the
   package loads no heavy library, and malformed input is refused.
 - User guide: troubleshooting.
+- `surfaces.generate_slabs`: every distinct termination of a crystal plane, with
+  its faces, charge, dipole and polarity.
+- `surfaces.bidentate_candidates`, `place_bidentate`: a molecule held by two of its
+  atoms.  `surfaces.coverage_candidates`, on `symmetry.distinct_arrangements`:
+  several adsorbates in a cell.  Both with exact multiplicities.
+- `surfaces.coordination_numbers`: plain and generalized, of atoms and sites.
+- `atoms.match_structures`: whether two molecules, slabs or crystals are one
+  structure, by which motion and numbering, and if not, why.
 
 ### Changed
 
@@ -185,6 +193,9 @@
   equal highest saddles were told apart by the number of steps.
 - Coordinates, cells and settings that are not finite, empty or on the wrong
   side of zero raise a `ValueError` that names them.
+- Two metals with a non-metal between them are not bonded, unless a third metal
+  is bonded to both (`graphs.bonds.SCREENING_ANGLE_DEG`).  Bond graphs of oxides and
+  of bridged complexes lose their metal-metal bonds.
 - A slip of a pi system counts as one bond change, not as its several bonds.
 - `nudged_elastic_band(ends=)` takes the ends' energies and forces when they are
   known, and the searches of `atoms` no longer compute them again.
@@ -194,6 +205,7 @@
 
 ### Fixed
 
+- A printed verdict said the opposite of what `blind_to` holds.
 - Linear molecules a relaxation left 0.001 Å off a line: they were nonlinear, and
   the vibrational analysis lost one of their bends.
 - A coordinate that is not a number ended the process inside spglib.

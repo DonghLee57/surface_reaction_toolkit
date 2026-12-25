@@ -241,6 +241,72 @@ with tempfile.TemporaryDirectory() as directory:
         print(record.start, "->", record.end_sites, round(record.energy_eV, 3))
 ```
 
+The surface itself can come from its crystal.  `generate_slabs` returns every
+distinct termination of a plane, each with its two faces, whether they are alike,
+its charge and dipole for given oxidation states, and a verdict on its polarity:
+
+```python
+from ase.build import bulk
+from srxnkit.surfaces import generate_slabs
+
+oxide = bulk("MgO", "rocksalt", a=4.21, cubic=True)
+for miller in ((1, 0, 0), (1, 1, 1)):
+    for slab_ in generate_slabs(oxide, miller, min_thickness_A=8.0, vacuum_A=12.0,
+                                oxidation_states={"Mg": 2, "O": -2}):
+        print(miller, slab_.top, "symmetric" if slab_.symmetric else "two faces",
+              "polar" if slab_.polar else "not polar")
+```
+
+A molecule may hold the surface by two atoms, and there may be several molecules
+in the cell.  `bidentate_candidates` finds the pairs of sites as far apart as the
+two atoms; `coverage_candidates` lists the distinct arrangements.  Both say how
+many arrangements of the cell each candidate stands for:
+
+```python
+from srxnkit.surfaces import bidentate_candidates, coverage_candidates
+
+formate = Atoms("CHOO", [[0, 0, 0], [0, 0, 1.10], [1.12, 0, -0.56], [-1.12, 0, -0.56]])
+bridging = bidentate_candidates(slab, formate, kinds=("top",))
+print([(c.sites[0].label, c.sites[1].label, c.multiplicity) for c in bridging.candidates])
+
+# half a layer of O on Cu(100): side by side, or across the square
+from ase.build import fcc100
+
+square = fcc100("Cu", (2, 2, 4), vacuum=8.0)
+halves = coverage_candidates(square, [("O", 2)], kinds=("top",))
+assert sorted(c.multiplicity for c in halves.candidates) == [2, 4]
+```
+
+Arrangements in which two adsorbates are nearer than a contact are left out and
+counted (`n_crowded`); `crowded="flag"` keeps them with a failed verdict.
+
+`coordination_numbers` gives the coordination of each surface atom, plain and
+generalized (each neighbor counted by its own coordination,
+doi:10.1126/science.aab3501), and that of any site:
+
+```python
+from srxnkit.surfaces import coordination_numbers
+
+numbers = coordination_numbers(slab)
+print({site.label: round(numbers.of_site(site), 2) for site in distinct})
+# {'top1': 7.5, 'bridge2': 7.33, 'hollow3-L2': 6.95, 'hollow3-L1': 7.5}
+```
+
+`match_structures` says whether two structures are the same one, whatever their
+numbering, origin and cell vectors, and if not, why:
+
+```python
+from srxnkit.atoms import match_structures
+from srxnkit.surfaces import place_molecule
+
+on_first, on_second = (place_molecule(slab, Atoms("O"), site, height_A="bonded")
+                       for site in distinct[2:])
+moved = on_first[::-1]
+moved.positions += slab.cell[0] / 3
+assert match_structures(on_first, moved).matched
+print(match_structures(on_first, on_second).reason)     # fcc against hcp hollow
+```
+
 On a covalent surface `slab_sites` returns the dangling bonds, found from the
 valences; `find_groups` returns reactive groups such as O-H.
 
@@ -387,10 +453,12 @@ and saddles found so far with the next pair to join.
 `relax_to_minimum`, `minimum_energy_path`, `find_saddle`, `connected_path`,
 `barrier_between`, `modes_from_calculator`, `relaxed_molecule`: the layers above on
 any ASE structure and calculator, each with its checks and its artifact.
+`match_structures`: are two structures one.
 
 ### surfaces
 `slab_sites`, `find_adsorption_sites`, `find_dangling_bonds`, `find_groups`,
 `place_molecule`, `adsorption_candidates`, `dissociated_candidates`,
+`generate_slabs`, `bidentate_candidates`, `coverage_candidates`, `coordination_numbers`,
 `relax_candidates`, `scan_slab_size` with `smallest_converged`, and pictures.
 
 ### geometry
@@ -460,9 +528,12 @@ hydroxyl whose O is frozen straight above a metal atom keeps that atom from
 taking a ligand; one that may lean makes room.  Freeze the layers beneath, and
 the same ones in every state that is compared.
 
-**Two metals of a complex are bonded, and should not be.**  Bonds are read from
-distances, 1.25 times the sum of the radii; two Zr across two chlorides, 3.9 Å,
-are within it.  `radii={"Zr": 1.5}` in `graphs.bonds.bond_pairs` sets them apart.
+**Two metals are bonded, and should not be, or the other way round.**  Bonds are
+read from distances, 1.2 times the sum of the radii.  Two metals with a non-metal
+between them, which sees them at 80° or more, are bridged and not bonded, unless
+a third metal is bonded to both, as in a metal surface under oxygen.  A metal
+one atom thick and covered all over is the case this gets wrong; there, and for
+other radii, pass `radii=` to `graphs.bonds.bond_pairs`.
 
 **The cell is skewed.**  Any cell will do, left-handed ones too: distances use
 the shortest vectors of the same lattice (`numerics.reduced_lattice`).  A slab
@@ -480,6 +551,8 @@ relaxation that blew up.  The message names the atoms; look at the step before.
 - A network holds the steps its families, reach and depth allow.  ARTn can show
   that a minimum is missing, not that none is.
 - Bonds are read from distances.  A bond half broken is one or the other.
+- `generate_slabs` cuts the crystal; it does not reconstruct a surface, and only
+  flags a polar one.
 - A saddle that passes every check is a saddle of this step.  That none is
   lower is not shown; `connected_path(..., lower_routes=True)` looks for one.
 - `docs/CASE_LOG.md` lists every failure found so far and what became of it.
