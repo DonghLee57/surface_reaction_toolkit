@@ -648,6 +648,36 @@ potential was run: which steps there are, not how fast.
   `BondChange` also gives the 1,2-elimination from disilane, which valence
   allows; a barrier decides about it.
 
+## C18: oxides from trimethylaluminum or a zirconium amide, with ozone and water
+
+The half-reactions of Al2O3 and ZrO2 against published steps
+(`docs/BENCHMARKS.md`, tier 2; `tests/networks/test_oxide_ald_benchmark.py`).  No
+potential was run.
+
+### Failures
+
+| No. | Where | Symptom | Cause | Change | Kept by | Status |
+|---|---|---|---|---|---|---|
+| F92 | states and `BondChange` | O3 was refused as not closed shell; so were nitromethane, nitric acid, SO2 and N2O | found: the lone pair of the middle atom, which pays for one electron of each end, was not known | `reactions.valence.shared_lone_pairs` | `test_lone_pairs_shared_by_two_neighbors` | fixed |
+| F93 | `HydrogenTransfer` | C-O-H of an adsorbate gave its H away and kept an O with one bond | found: nothing looked at what the donor was left as | the ligand or molecule of the donor has to stay closed shell; surface atoms are free as before | `test_the_ozone_half_burns_a_methyl_to_the_observed_groups` | fixed |
+| F94 | `closed_shell` | a carbon on a metal with three other bonds paired the electrons of two O | found: an atom on a metal could take any number of pi bonds | as many as its valence leaves | the same | fixed |
+| F96 | `vsepr_directions` | on some machines an atom flattened into the plane of its three neighbors had no dangling bond | found: of two equally good fits the one with the smaller round-off won, which could point into the slab | the outward one of the equally good fits | `test_coplanar_bonds_leave_the_free_vertex_on_the_outward_side` | fixed |
+| F97 | `embed_graph` with restarts | trimethylaluminum on two O of hydroxylated alumina, one CH4 gone: noise of 1e-13 A left an O-H at 1.19 A, not a bond, in 7 of 24 builds, and on a processor of the CI | found: a wrong bond counted as much as an inverted center, and round-off in the crowding chose between the two | of equally many faults the fewer wrong bonds; 100 of 100 builds have the bonds | `test_of_equally_many_faults_the_right_bonds_are_kept` | fixed |
+
+### Choices worth knowing
+
+- **`OxygenTransfer` is an overall step**: O3 leaves an O in a bond and goes as O2.
+  The steps it stands for (O3 on the metal, `M-O-O-O-CH3`, loss of O2) come from
+  `families="bond_change"`, which finds several times as many, most of them slow.
+- **O2 is a singlet here**, as in the calculations compared with; the triplet it
+  relaxes to is not followed.
+- **Not covered**: oxygen atoms left on the bare oxide by O3, carbonates of the
+  oxide itself, and a second metal from the gas on a burnt group.
+- **On hydroxylated Al2O3(0001)** every state with the metal on one or two O
+  has a structure, for both precursors, except the first adduct of
+  trimethylaluminum, whose hydroxyl H comes 1.71 A from the Al. On three O, 10 of
+  14 have none: most join O too far apart, and `placement` says so.
+
 ## C19: two minima that are mirror images by an exchange
 
 | No. | Where | What went wrong | Cause | What was done | Held by | State |

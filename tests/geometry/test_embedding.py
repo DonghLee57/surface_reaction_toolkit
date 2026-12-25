@@ -5,7 +5,7 @@ import pytest
 
 pytest.importorskip("scipy")
 
-from srxnkit.geometry.embedding import APART_SCALE, _rank, embed_graph
+from srxnkit.geometry.embedding import APART_SCALE, Embedding, _rank, embed_graph
 from srxnkit.graphs.bonds import BOND_SCALE, bond_pairs, covalent_radius
 
 
@@ -59,6 +59,16 @@ def test_restarts_never_make_an_embedding_worse():
     if sound.sound():
         same = embed_graph(again.positions, symbols, bonds, mobile)
         np.testing.assert_allclose(sound.positions, same.positions)
+
+
+def test_of_equally_many_faults_the_right_bonds_are_kept():
+    """An inverted center has the graph asked for, a missing bond has not;
+    the crowding, which round-off changes, decides only after that (F97)."""
+    x = np.zeros((2, 3))
+    inverted = Embedding(x, (), (), 0.90, (0, 1), 0.2, (0,))
+    unbound = Embedding(x, ((0, 1),), (), 0.99, (0, 1), 0.1, ())
+    both = Embedding(x, (), (), 0.99, (0, 1), 0.1, (0, 1))
+    assert _rank(inverted) < _rank(unbound) < _rank(both)
 
 
 def test_a_molecule_with_a_zero_cell_is_embedded():

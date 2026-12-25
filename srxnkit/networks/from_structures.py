@@ -75,6 +75,7 @@ from ..reactions import (
     Molecule,
     NetworkState,
     OxidativeAddition,
+    OxygenTransfer,
     ReductiveElimination,
     SixCenterElimination,
     slipped_donors,
@@ -299,7 +300,20 @@ def coreactant_families(molecule: Molecule, *, center: str, terminal: str = "H",
                         reach: int = 2, max_doses: int = 1) -> list:
     """The co-reactant half: ``molecule`` (H2O, NH3, H2S) as an adduct on a
     surface ``center`` atom by its own center, exchange of a surface ligand
-    with its ``terminal`` atom, transfer of that atom between donors."""
+    with its ``terminal`` atom, transfer of that atom between donors.
+
+    An oxidant without that atom (O3, N2O) burns the ligands instead: its
+    oxygen goes into metal-ligand and C-H bonds (:class:`OxygenTransfer`), and
+    the pieces leave by 1,2-elimination (H2O, CO2, formaldehyde, an imine) or
+    take the hydrogen of a hydroxyl made on the way."""
+    if terminal not in molecule.symbols.values():
+        return [
+            OxygenTransfer(molecule, max_doses=max_doses),
+            Elimination12(migrating=(terminal,)),
+            LigandExchange(centers=(center,), terminal=terminal, reach=reach),
+            HydrogenTransfer(element=terminal, donors=("O",), acceptors=("O",),
+                             reach=reach + 1),
+        ]
     donor = molecule.symbols[molecule.center]
     return [
         MolecularAdsorption(molecule, parent_elements=(center,), max_doses=max_doses),

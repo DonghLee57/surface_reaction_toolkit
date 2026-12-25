@@ -1,0 +1,319 @@
+"""Atomic layer deposition of Al2O3 and ZrO2 with ozone and water: the steps a
+network finds against the published ones.
+
+* Trimethylaluminum and ozone, step by step: density functional calculations of
+  M. Kayanuma, Y. K. Choe, T. Hagiwara, N. Kameda and Y. Shimoi, ACS Omega 6,
+  26282 (2021), on molecules that stand for the surface.
+* The surface species and gases of the same process: infrared and mass spectra
+  of D. N. Goldstein, J. A. McCormick and S. M. George, J. Phys. Chem. C 112,
+  19530 (2008).
+* The amide half and the water half on hydroxyls: R. Xu et al., Front. Chem. 10,
+  1035902 (2022), for Zr(NMe2)4; here with the ethylmethylamide.
+* The gases with an ethylmethylamide (of hafnium) and ozone: M. Rose et al.,
+  ACS Appl. Mater. Interfaces 2, 347 (2010).
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+from hydroxyl_ring import FRAMEWORK, ring_operations, ring_surface, tma
+
+from srxnkit.graphs.bonds import reached_atoms
+from srxnkit.networks import enumerate_gas_network, enumerate_network
+from srxnkit.networks.from_structures import coreactant_families, default_families
+from srxnkit.reactions import (
+    BondChange,
+    LigandExchange,
+    MolecularAdsorption,
+    Molecule,
+    NetworkState,
+    OxygenTransfer,
+    closed_shell,
+    gas_species,
+    unpaired_electrons,
+)
+
+#: a group as its atoms, each hung on an earlier one (0: the metal)
+GROUPS = {
+    "CH3": "C0 H1 H1 H1", "OCH3": "O0 C1 H2 H2 H2", "OH": "O0 H1", "OH2": "O0 H1 H1",
+    "O2": "O0 O1", "O2H": "O0 O1 H2", "O3H": "O0 O1 O2 H3",
+    "O3CH3": "O0 O1 O2 C3 H4 H4 H4", "OCH2": "O0 C1 H2 H2",
+    "OCH2OOH": "O0 C1 H2 H2 O2 O5 H6", "OCH2OOH, held twice": "O0 C1 H2 H2 O2 O5+0 H6",
+    "OCHOH": "O0 C1 H2 O2 H4", "OCHO": "O0 C1 H2 O2", "OCHO, held twice": "O0 C1 H2 O2+0",
+    "OCO2H": "O0 C1 O2 O2 H4", "OCO4H": "O0 C1 O2 O2 O4 O5 H6",
+    "N(CH3)C2H5": "N0 C1 C1 C3 H2 H2 H2 H3 H3 H4 H4 H4",
+}
+
+
+def _hang(metal, group, symbols, bonds):
+    """``group`` on atom ``metal``, its atoms numbered on from the last."""
+    base = max(symbols)
+    for n, atom in enumerate(GROUPS[group].split(), start=1):
+        symbols[base + n] = atom[0]
+        for on in atom[1:].split("+"):
+            bonds.append((base + int(on) if int(on) else metal, base + n))
+
+
+def _complex(metal, *groups):
+    symbols, bonds = {0: metal}, []
+    for group in groups:
+        _hang(0, group, symbols, bonds)
+    return Molecule.from_graph({"symbols": symbols, "bonds": bonds}, 0)
+
+
+def _molecule(symbols, *bonds, center=0):
+    return Molecule.from_graph({"symbols": dict(enumerate(symbols)), "bonds": bonds}, center)
+
+
+OZONE = _molecule("OOO", (0, 1), (1, 2), center=1)
+WATER = _molecule("OHH", (0, 1), (0, 2))
+GAS = {"O3": OZONE, "O2": _molecule("OO", (0, 1)), "CO2": _molecule("OCO", (0, 1), (1, 2)),
+       "CO": _molecule("CO", (0, 1)),
+       "CH4": _molecule("CHHHH", *((0, k) for k in range(1, 5)))}
+
+#: groups on Al and gas before and after, bonds broken and formed, equivalent ways
+STEPS = [
+    # any of three CH3, either end of O3
+    ("CH3 CH3 CH3; O3", "CH3 CH3 O3CH3", 1, 2, 6),
+    ("CH3 CH3 O3CH3", "CH3 CH3 OCH3 O2", 1, 1, 1),
+    ("CH3 CH3 OCH3 O2", "CH3 CH3 OCH3; O2", 1, 0, 1),
+    # any of three H
+    ("CH3 CH3 OCH3 O2", "CH3 CH3 OCH2 O2H", 1, 1, 3),
+    ("CH3 CH3 OCH2 O2H", "CH3 CH3 OCH2OOH", 1, 1, 1),
+    ("CH3 CH3 OCH2OOH", "CH3 CH3 OCH2OOH, held twice", 0, 1, 1),
+    # either H
+    ("CH3 CH3 OCH2OOH, held twice", "CH3 CH3 OCHOH OH", 2, 1, 2),
+    ("CH3 CH3 OCHOH OH", "CH3 CH3 OCHO OH2", 1, 1, 1),
+    # either H of the water, either CH3
+    ("CH3 CH3 OCHO OH2", "CH3 OCHO OH; CH4", 2, 1, 4),
+    ("CH3 OCHO OH", "CH3 OCHO, held twice OH", 0, 1, 1),
+    ("CH3 CH3 OCH3; O3", "CH3 OCH3 O3CH3", 1, 2, 4),
+    ("CH3 OCHO OH; O3", "OCHO OH O3CH3", 1, 2, 2),
+    # either formate, either end of O3
+    ("OCHO OCHO OH; O3", "OCHO OH O3H; CO2", 2, 2, 4),
+    # either O of CO2, between Al and O3H or between the first two O of it
+    ("OCHO OH O3H; CO2", "OCHO OH OCO4H", 1, 2, 4),
+    # H to the O next to the C or to the other O of the C, or OH to the C
+    ("OCHO OH OCO4H", "OCHO OH OCO2H; O2", 2, 1, 3),
+    # OH from C to Al, or H to the O on Al
+    ("OCHO OH OCO2H", "OCHO OH OH; CO2", 2, 1, 2),
+    ("OCHO OH OCO2H", "OH OH OCO2H; CO", 2, 1, 1),
+]
+
+
+def _side(text):
+    groups, _, gas = text.partition("; ")
+    groups = groups.replace(", held twice", "_").split()
+    return [_complex("Al", *(g.replace("_", ", held twice") for g in groups)),
+            *(GAS[g] for g in gas.split())]
+
+
+@pytest.mark.parametrize("before, after, breaks, forms, ways", STEPS,
+                         ids=[f"{a} - {b}" for a, b, *_ in STEPS])
+def test_every_published_step_of_the_ozone_half_is_found(before, after, breaks, forms, ways):
+    rule = BondChange(breaks=breaks, forms=forms, reach=5, bimolecular=True)
+    net = enumerate_gas_network(_side(before), [rule], max_depth=1)
+    target = enumerate_gas_network(_side(after), [], max_depth=0).root
+    assert [e.paths for e in net.edges if (e.source, e.target) == (net.root, target)] == [ways]
+
+
+def test_lone_pairs_shared_by_two_neighbors():
+    """Closed shell: ozone, nitrous oxide, sulfur dioxide, nitromethane, nitric
+    acid.  Radicals all the same: HO3, NO2.  A carbonyl ylide is not counted."""
+    def shell(symbols, *bonds):
+        state = NetworkState.from_graph(dict(enumerate(symbols)), bonds)
+        electrons = unpaired_electrons(state.symbols, state.bonds)
+        assert closed_shell(state, state.symbols) == (electrons == 0)
+        return electrons
+    chain = (0, 1), (1, 2)
+    assert [shell(s, *chain) for s in ("OOO", "NNO", "OSO", "OCO")] == [0] * 4
+    assert shell("NOOCHHH", (0, 1), (0, 2), (0, 3), (3, 4), (3, 5), (3, 6)) == 0
+    assert shell("NOOOH", (0, 1), (0, 2), (0, 3), (3, 4)) == 0
+    assert shell("ONO", *chain) == 1
+    assert shell("HOOO", *chain, (2, 3)) == 1
+    assert shell("OCHHCHH", (0, 1), (1, 2), (1, 3), (0, 4), (4, 5), (4, 6)) == 2
+
+
+def _surface(metal, *sites):
+    """The ring with ``metal`` in place of the H of some hydroxyls, each with
+    its groups; ``(state, the metal atoms)``."""
+    ring = ring_surface()
+    symbols, bonds, metals = dict(ring.symbols), list(ring.bonds), []
+    for o, groups in enumerate(sites, start=4):
+        bonds.remove((o, o + 4))
+        del symbols[o + 4]
+        m = max(max(symbols), 11) + 1
+        symbols[m] = metal
+        bonds.append((o, m))
+        metals.append(m)
+        for group in groups:
+            _hang(m, group, symbols, bonds)
+    return NetworkState.from_graph(symbols, bonds), metals
+
+
+def _groups_on(state, metal):
+    out = []
+    for i in state.neighbors[metal] - FRAMEWORK:
+        piece = set(reached_atoms(i, state.neighbors, blocked={metal}))
+        out.append(gas_species({k: state.symbols[k] for k in piece},
+                               [b for b in state.bonds if piece.issuperset(b)]))
+    return out
+
+
+def test_the_ozone_half_burns_a_methyl_to_the_observed_groups():
+    """Methoxide, formate, bicarbonate and hydroxyl on Al; CH4, CO2 and H2O in
+    the gas.  Each group comes after as many oxygens as it needs."""
+    root, (al,) = _surface("Al", ["CH3"])
+    net = enumerate_network(root, coreactant_families(OZONE, center="Al", max_doses=4),
+                            framework=FRAMEWORK | {al}, max_depth=6)
+    assert net.verdicts[0].severity.name == "PASS"
+    wanted = {name: _groups_on(*_one(name))[0] for name in ("OCH3", "OCHO", "OCO2H", "OH")}
+    ozone = {}
+    for state in net.states.values():
+        for name, species in wanted.items():
+            if species in _groups_on(state, al):
+                used = -state.gas_dict["O3"]
+                assert state.gas_dict["O2"] == used
+                ozone[name] = min(used, ozone.get(name, 9))
+    assert ozone == {"OCH3": 1, "OCHO": 3, "OCO2H": 4, "OH": 2}
+    assert {"CH4", "CO2", "H2O"} <= {g for s in net.states.values() for g in s.gas_dict}
+
+
+def _one(group):
+    state, (metal,) = _surface("Al", [group])
+    return state, metal
+
+
+def test_the_ozone_half_burns_an_ethylmethylamide():
+    root, (zr,) = _surface("Zr", ["N(CH3)C2H5"])
+    net = enumerate_network(root, coreactant_families(OZONE, center="Zr", max_doses=4),
+                            framework=FRAMEWORK | {zr}, max_depth=5)
+    gases = {g.partition(" ")[0] for s in net.states.values() for g in s.gas_dict}
+    assert {"C3H9N", "H2O", "CO2", "CH2O", "CH3NO2"} <= gases
+
+
+@pytest.mark.parametrize("precursor, by_product", [
+    (tma(), "CH4"), (_complex("Zr", *["N(CH3)C2H5"] * 4), "C3H9N")], ids=["TMA", "TEMAZ"])
+def test_the_metal_half_loses_two_ligands_and_bridges(precursor, by_product):
+    """M-O with one by-product gone, then O-M-O with two."""
+    families = default_families(precursor, parent="O", terminal="H", acceptors=("Al",),
+                                reach=4)        # M-O-Al-Al-O: the next hydroxyl
+    net = enumerate_network(ring_surface(), families, framework=FRAMEWORK,
+                            permutations=ring_operations(), max_depth=3)
+    ligands = len(precursor.ligands())
+    seen = set()
+    for state in net.states.values():
+        for m in state.symbols:
+            if m > 11 and state.symbols[m] == precursor.symbols[precursor.center]:
+                held = state.neighbors[m]
+                seen.add((state.gas_dict.get(by_product, 0), len(held & FRAMEWORK),
+                          len(held - FRAMEWORK)))
+    assert {(0, 1, ligands), (1, 1, ligands - 1), (2, 2, ligands - 2)} <= seen
+
+
+def test_the_water_half_and_the_couplings():
+    """Two amines for two waters; then Zr-O-Zr from amide and hydroxyl, or from
+    two hydroxyls, with the amine or water leaving."""
+    amide = "N(CH3)C2H5"
+    rules = coreactant_families(WATER, center="Zr", max_doses=2)
+    root, (zr,) = _surface("Zr", [amide, amide])
+    net = enumerate_network(root, rules, framework=FRAMEWORK | {zr}, max_depth=4)
+    assert {"H2O": -2, "C3H9N": 2} in [s.gas_dict for s in net.states.values()]
+    for other, gas, ways in ((amide, "C3H9N", 1), ("OH", "H2O", 2)):
+        root, metals = _surface("Zr", [other], ["OH"])
+        net = enumerate_network(root, rules, framework=FRAMEWORK | set(metals), max_depth=1,
+                                proximity=[tuple(metals)])
+        bridged = [e.paths for e in net.edges if net.states[e.target].gas_dict == {gas: 1}
+                   and any(set(metals) <= n for n in net.states[e.target].neighbors.values())]
+        assert bridged == [ways]
+
+
+def test_an_oxidant_gives_only_an_end_oxygen_it_can_spare():
+    assert OxygenTransfer(OZONE).gives() == [0, 2]
+    assert OxygenTransfer(_molecule("NNO", (0, 1), (1, 2))).gives() == [2]
+    for other in (WATER, GAS["CO2"], GAS["O2"]):
+        if other is GAS["CO2"]:           # leaves CO: allowed by valence
+            assert OxygenTransfer(other).gives()
+        else:
+            with pytest.raises(ValueError, match="no end oxygen"):
+                OxygenTransfer(other)
+
+
+def _in_space(molecule):
+    """A structure of a molecule from its graph alone."""
+    from ase import Atoms
+
+    from srxnkit.geometry import embed_graph
+    symbols = [molecule.symbols[i] for i in range(len(molecule.symbols))]
+    start = np.random.default_rng(0).normal(scale=2.5, size=(len(symbols), 3))
+    got = embed_graph(start, symbols, molecule.bonds, range(len(symbols)), known_bonds=(),
+                      restarts=20)
+    assert got.sound()
+    return Atoms(symbols, got.positions)
+
+
+def _hydroxylated_alumina():
+    """Al2O3(0001) cut above an O plane, an H upright on every O, 2x2."""
+    from ase import Atoms
+    from ase.constraints import FixAtoms
+    from ase.spacegroup import crystal
+
+    from srxnkit.surfaces import generate_slabs
+    bulk = crystal(["Al", "O"], [(0, 0, 0.3522), (0.3064, 0, 0.25)], spacegroup=167,
+                   cellpar=[4.759, 4.759, 12.991, 90, 90, 120])
+    slab = next(t.atoms for t in generate_slabs(bulk, (0, 0, 1), min_thickness_A=4,
+                                                vacuum_A=16)
+                if t.atoms.symbols[int(np.argmax(t.atoms.positions[:, 2]))] == "O")
+    slab = slab.repeat((2, 2, 1))
+    z = slab.positions[:, 2]
+    outer = np.flatnonzero(z > z.max() - 0.1)
+    fixed = np.flatnonzero(z < z.max() - 2.5)
+    slab += Atoms(["H"] * len(outer), slab.positions[outer] + [0, 0, 0.97])
+    slab.set_constraint(FixAtoms(fixed))
+    return slab
+
+
+@pytest.mark.parametrize("precursor, by_product", [
+    (tma(), "CH4"),
+    pytest.param(_complex("Zr", *["N(CH3)C2H5"] * 4), "C3H9N", marks=pytest.mark.slow)],
+    ids=["TMA", "TEMAZ"])
+def test_the_metal_half_as_structures_on_alumina(precursor, by_product):
+    """Every state with one by-product gone, the metal on one O or on two, has
+    a structure with the bonds of its graph."""
+    pytest.importorskip("ase")
+    from srxnkit.geometry import network_structures
+    from srxnkit.networks import half_reaction_network
+    slab, gas = _hydroxylated_alumina(), _in_space(precursor)
+    metal = precursor.symbols[0]
+    net = half_reaction_network(slab, gas, max_depth=2, families=[
+        MolecularAdsorption(precursor), LigandExchange(centers=(metal,))])
+    built = network_structures(net, slab, {gas.get_chemical_formula("hill"): gas})
+    on = []
+    for key, state in net.states.items():
+        if state.gas_dict.get(by_product) == 1:
+            assert built[key]["mismatched"] == 0, built[key]["placement"].detail
+            (m,) = (i for i in state.symbols if i >= len(slab) and state.symbols[i] == metal)
+            on.append(sum(state.symbols[j] == "O" for j in state.neighbors[m]))
+    assert set(on) == {1, 2}
+
+
+@pytest.mark.parametrize("oxidant", ["O3", "N2O"])
+def test_from_structures_to_structures(oxidant):
+    pytest.importorskip("ase")
+    from ase import Atoms
+    from ase.build import fcc111, molecule
+    from ase.constraints import FixAtoms
+
+    from srxnkit.geometry import network_structures
+    from srxnkit.networks import coreactant_network
+    slab = fcc111("Al", size=(2, 2, 2), vacuum=8.0)
+    c = slab.positions[-1] + [0, 0, 1.97]
+    slab += Atoms("CH3", positions=[c, c + [1.03, 0, 0.36], c + [-0.51, 0.89, 0.36],
+                                    c + [-0.51, -0.89, 0.36]])
+    slab.set_constraint(FixAtoms(range(8)))
+    gas = molecule(oxidant)
+    net = coreactant_network(slab, gas, max_depth=2, max_doses=2)
+    built = network_structures(net, slab, {gas.get_chemical_formula("hill"): gas})
+    assert len(built) == len(net.states) > 3
+    assert not any(s["mismatched"] for s in built.values())

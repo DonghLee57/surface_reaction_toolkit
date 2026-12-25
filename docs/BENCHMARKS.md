@@ -209,6 +209,18 @@ reaches the 8 closed-shell states that two silicon and six hydrogen atoms can
 have, counted by a search of its own, and no other; every step has its reverse.
 Rates are not compared: that is tier 3, and needs barriers.
 
+**Oxides by atomic layer deposition** (`tests/networks/test_oxide_ald_benchmark.py`).
+
+| Half | Compared with | Found |
+|---|---|---|
+| Al(CH3)3, ozone, step by step | 17 steps from the calculations of M. Kayanuma et al., ACS Omega 6, 26282 (2021): O3 into Al-CH3, loss of O2, OCH3 to formate, bicarbonate, CO2, CO | all by `BondChange`, with the ways counted by hand |
+| the same, overall | groups and gases seen by D. N. Goldstein et al., J. Phys. Chem. C 112, 19530 (2008) | OCH3, OCHO, OCO2H and OH after 1, 3, 4 and 2 O3; CH4, CO2 |
+| Zr ethylmethylamide, ozone | gases seen with the Hf amide by M. Rose et al., ACS Appl. Mater. Interfaces 2, 347 (2010) | H2O, CO2, HN(CH3)C2H5; CH2O and CH3NO2 as well |
+| both precursors on hydroxyls | R. Xu et al., Front. Chem. 10, 1035902 (2022), for Zr(N(CH3)2)4 | adduct, one by-product, a second with the metal on two O |
+| water | the same | two amines for two H2O; Zr-O-Zr from amide and OH, or from two OH |
+
+The metal halves are also built as structures on hydroxylated Al2O3(0001).
+
 **Gas networks** (`tests/networks/test_network_benchmark.py`).  Sigma-bond
 metathesis with water, against a search written for the test that shares no
 code with the library; states and directed steps have to be the same, one to one:

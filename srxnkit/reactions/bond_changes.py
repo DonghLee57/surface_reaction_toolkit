@@ -47,7 +47,12 @@ from math import inf
 from ..graphs.bonds import bonded_neighbors, haptic_donors
 from ..graphs.elements import STANDARD_VALENCE
 from .states import doses_taken, gas_species
-from .valence import check_divalent, lone_pair_choices, slipped_donors
+from .valence import (
+    check_divalent,
+    paid_by_lone_pairs,
+    shared_lone_pairs,
+    slipped_donors,
+)
 
 __all__ = [
     "LONE_PAIRS",
@@ -127,9 +132,11 @@ class _Shortfalls(dict):
 
 def _pi_region(touched, graphs) -> set:
     """``touched``, and the atoms short of electrons reached from it through
-    each other in any of ``graphs``, ``(atoms that are short, neighbors)``."""
+    each other in any of ``graphs``, ``(atoms that are short, neighbors)``.  Two
+    that may share the lone pair of an atom between them reach each other."""
     region = set(touched)
-    left = [(i, neighbors[i]) for short, neighbors in graphs for i in short]
+    left = [(i, neighbors[i].union(*across.get(i, ())))
+            for short, neighbors, across in graphs for i in short]
     while True:
         far = []
         for i, near in left:
@@ -143,19 +150,23 @@ def _pi_region(touched, graphs) -> set:
         left = far
 
 
-def _unpaired(region, neighbors, short, divalent=frozenset()) -> int:
+def _unpaired(region, neighbors, short, shared=(), divalent=frozenset()) -> int:
     """The fewest unpaired electrons, over every choice of the atoms of
-    ``divalent`` that keep a lone pair."""
+    ``divalent`` that keep a lone pair and of the groups in ``shared``."""
     able = [i for i in region if i in divalent and short[i][0] >= 2]
-    return min(_unpaired_beside(lone, region, neighbors, short)
-               for lone in lone_pair_choices(able))
+    shared = [(c, ends) for c, ends in shared if ends <= region]
+    if not able and not shared:
+        return _unpaired_beside({}, region, neighbors, short)
+    lacks = {i: short[i][0] for i in region}
+    return min(_unpaired_beside(paid, region, neighbors, short)
+               for paid in paid_by_lone_pairs(lacks, able, shared))
 
 
-def _unpaired_beside(lone, region, neighbors, short) -> int:
+def _unpaired_beside(paid, region, neighbors, short) -> int:
     must, room = {}, {}
     for i in region:
         a, b = short[i]
-        a -= 2 * (i in lone)
+        a -= paid.get(i, 0)
         if a or b:
             must[i], room[i] = a, a + b
     total = sum(must.values())
@@ -184,7 +195,9 @@ def unpaired_electrons(symbols: Mapping, bonds: Iterable,
     an element in ``divalent`` may keep a lone pair (the Si of a silylene)."""
     divalent = check_divalent(divalent)
     neighbors = bonded_neighbors(symbols, bonds)
-    return _unpaired(set(symbols), neighbors, _Shortfalls(symbols, neighbors, valence),
+    short = _Shortfalls(symbols, neighbors, valence)
+    shared = shared_lone_pairs(symbols, neighbors, {i: short[i][0] for i in symbols}, valence)
+    return _unpaired(set(symbols), neighbors, short, shared,
                      {i for i in symbols if symbols[i] in divalent})
 
 
@@ -343,6 +356,7 @@ def enumerate_bond_edits(symbols: Mapping, bonds: Iterable, *,
     before = bonded_neighbors(symbols, bonds)
     short = _Shortfalls(symbols, before, valence)
     lacking = {i for i in symbols if short[i] != (0, 0)}
+    shared = shared_lone_pairs(symbols, before, {i: short[i][0] for i in lacking}, valence)
     classes = _interchangeable(symbols, before, active, set(held))
     metal = {i for i in active if symbols[i] not in valence}
     room = _Room(symbols, before, frozenset(metal), valence, lone_pairs, dict(max_bonds or {}))
@@ -390,7 +404,7 @@ def enumerate_bond_edits(symbols: Mapping, bonds: Iterable, *,
                         continue
                     after = room.with_formed(formed, nb)
                     if after is not None and _one_closed_step(
-                            broken, formed, before, after, short, lacking, metal,
+                            broken, formed, before, after, short, lacking, shared, metal,
                             extra_unpaired, min_ring, lone):
                         yield from new_edit(broken, formed)
     for broken, formed in _slips(symbols, before, metal, active, breakable,
@@ -412,23 +426,38 @@ def _slips(symbols, neighbors, metal, active, breakable, joinable) -> Iterator[t
                     yield broken, formed
 
 
-def _one_closed_step(broken, formed, before, after, short, lacking, metal,
+def _across(shared) -> dict:
+    """``{end: [ends of its groups]}`` of :func:`~.valence.shared_lone_pairs`."""
+    out = defaultdict(list)
+    for _, ends in shared:
+        for i in ends:
+            out[i].append(ends)
+    return out
+
+
+def _one_closed_step(broken, formed, before, after, short, lacking, shared, metal,
                      extra_unpaired, min_ring, divalent) -> bool:
     """The step leaves the electrons paired, hangs together, and closes no
     ring too small.  ``short`` -- the :class:`_Shortfalls` of ``before``,
-    ``lacking`` its atoms that are short."""
+    ``lacking`` its atoms that are short, ``shared`` its shared lone pairs."""
     touched = {i for b in broken + formed for i in b}
     new = short.changed(touched, after)
     lacking_after = (lacking - touched).union(i for i in touched if new[i] != (0, 0))
-    region = _pi_region(touched, ((lacking, before), (lacking_after, after)))
+    symbols, _, valence = short.of
+    shared_after = shared_lone_pairs(
+        symbols, after, {i: (new[i] if i in new else short[i])[0] for i in lacking_after},
+        valence)
+    region = _pi_region(touched, ((lacking, before, _across(shared)),
+                                  (lacking_after, after, _across(shared_after))))
     short_after = {i: new[i] if i in new else short[i] for i in region}
-    if (_unpaired(region, after, short_after, divalent)
-            - _unpaired(region, before, short, divalent)) > extra_unpaired:
+    if (_unpaired(region, after, short_after, shared_after, divalent)
+            - _unpaired(region, before, short, shared, divalent)) > extra_unpaired:
         return False
     if len(broken) + len(formed) > 1:
         links = [(i, j) for nb, less in ((before, lacking & region),
                                          (after, lacking_after & region))
                  for i in less for j in nb[i] if j in less]
+        links += [tuple(ends) for _, ends in [*shared, *shared_after] if len(ends) == 2]
         if not _connected(broken + formed, links):
             return False
     return all(i in metal or j in metal

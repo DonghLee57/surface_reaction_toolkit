@@ -1,7 +1,7 @@
 # Module map
 
-What each module answers and which function to call: 100 modules, 15.5 k lines
-of code (23.8 k with docstrings and comments).  Look here before writing a helper; change the entry with the code.
+What each module answers and which function to call: 100 modules, 15.6 k lines
+of code (24.1 k with docstrings and comments).  Look here before writing a helper; change the entry with the code.
 
 ## Where things are
 
@@ -11,13 +11,13 @@ of code (23.8 k with docstrings and comments).  Look here before writing a helpe
 | `validation` | 1272 | can a result be trusted: verdicts, checks of saddles, modes, provenance, JSON records |
 | `symmetry` | 583 | operations as data, orbits, molecules, site lattices, distinct arrangements |
 | `graphs` | 635 | bonds, walks over them, element tables, contacts, relabeling |
-| `reactions` | 1674 | states as graphs, reaction families, template-free steps |
+| `reactions` | 1799 | states as graphs, reaction families, template-free steps |
 | `geometry` | 854 | structures from graphs |
 | `saddles` | 1307 | dimer, ARTn, eigenvector following, push directions |
 | `paths` | 1498 | bands, strings, ligand images, numbering by path |
-| `atoms` | 2228 | all of the above on ASE structures, with artifacts; are two structures one |
+| `atoms` | 2245 | all of the above on ASE structures, with artifacts; are two structures one |
 | `surfaces` | 3257 | slabs, sites, coordination, dangling bonds, placement, candidates, coverage |
-| `networks` | 1874 | a network generated, relaxed, pruned, banded, drawn |
+| `networks` | 1883 | a network generated, relaxed, pruned, banded, drawn |
 
 ## One function for each question
 

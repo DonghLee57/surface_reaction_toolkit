@@ -170,7 +170,7 @@ def vsepr_directions(bonds, missing: int, outward=(0.0, 0.0, 1.0),
     # the slab, where nothing could reach it.
     least = min(f[0] for f in fits)
     tied = [f for f in fits if f[0] <= least + 1e-8 * max(1.0, least)]
-    residual, _, chosen, rotation, determined = min(tied, key=lambda f: f[:2])
+    residual, _, chosen, rotation, determined = min(tied, key=lambda f: f[1])
     rest = [i for i in range(total) if i not in chosen]
     azimuth = "bonds" if determined else "convention"
     others = (np.asarray(neighbor_bonds, float).reshape(-1, 3)

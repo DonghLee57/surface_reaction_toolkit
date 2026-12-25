@@ -5,11 +5,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from ..graphs.bonds import reached_atoms
 from ..graphs.elements import HYDROGEN_BOND_ELEMENTS, STANDARD_VALENCE, is_metal
 from .states import (
     Molecule,
     MoveContext,
     NetworkState,
+    closed_shell,
     doses_taken,
     hill_formula,
     release,
@@ -27,6 +29,7 @@ __all__ = [
     "HydrogenTransfer",
     "LigandExchange",
     "MolecularAdsorption",
+    "OxygenTransfer",
 ]
 
 
@@ -143,6 +146,69 @@ class LigandExchange:
 
 
 @dataclass(frozen=True)
+class OxygenTransfer:
+    """``A-B + O3(g) -> A-O-B + O2(g)``: an oxidant leaves one oxygen in a
+    bond of an adsorbate and goes on without it.  ``molecule`` -- any with an
+    end oxygen that is closed shell without it: O3, N2O.  ``bonds`` -- the
+    pairs of elements it goes between, ``"M"`` for any metal.
+
+    One move for what takes a few steps with the oxidant on the surface
+    (``M-CH3 + O3 -> M-O-O-O-CH3 -> M-O-CH3 + O2``); these are found by
+    :class:`~.bond_changes.BondChange`.  Bonds inside the framework and those
+    of a pi system to its metal are left alone."""
+
+    molecule: Molecule
+    bonds: tuple = (("M", "C"), ("M", "N"), ("M", "H"), ("C", "H"))
+    max_doses: int = 1
+    name: str = "oxygen_transfer"
+
+    def __post_init__(self):
+        if not self.gives():
+            raise ValueError(f"{self.molecule.formula} has no end oxygen that it can "
+                             "give and stay closed shell")
+
+    def gives(self) -> list:
+        """The end oxygens without which the molecule is closed shell."""
+        symbols, bonds = self.molecule.symbols, self.molecule.bonds
+        out = []
+        for o in sorted(symbols):
+            if symbols[o] != "O" or len(self.molecule.neighbors[o]) != 1:
+                continue
+            rest = {i: s for i, s in symbols.items() if i != o}
+            if closed_shell(NetworkState.from_graph(rest, [b for b in bonds if o not in b]),
+                            rest):
+                out.append(o)
+        return out
+
+    def moves(self, state: NetworkState, ctx: MoveContext):
+        if doses_taken(state, self.molecule) >= self.max_doses:
+            return
+        wanted = {frozenset(pair) for pair in self.bonds}
+        sym, first = state.symbols, self.gives()[0]       # equal ends are one way
+        (held,) = self.molecule.neighbors[first]
+        atoms, bonds, ids = with_molecule_added(state, self.molecule, broken=[(first, held)])
+        o = ids[first]
+
+        def kind(i):
+            return "M" if is_metal(sym[i]) else sym[i]
+
+        for i, j in sorted(state.bonds):
+            if (frozenset((kind(i), kind(j))) not in wanted or not ctx.may_break(i, j)
+                    or not (ctx.may_react(i) and ctx.may_react(j))):
+                continue
+            if any(is_metal(sym[m]) and len(state.donors(m, x)) > 1
+                   for m, x in ((i, j), (j, i))):
+                continue
+            new = state.edit(add_atoms=atoms, break_=[(i, j)],
+                             form=bonds + [(i, o), (j, o)],
+                             gas={self.molecule.species: -1})
+            if ctx.valence_ok(new, (i, j, o)):
+                a, b = sorted((i, j), key=lambda k: (not is_metal(sym[k]), sym[k]))
+                yield (f"{sym[a]}-{sym[b]} + {self.molecule.formula}(g) -> "
+                       f"{sym[a]}-O-{sym[b]}"), new
+
+
+@dataclass(frozen=True)
 class HapticityChange:
     """``M(eta-n L) -> M(eta-m L)`` and back: a pi system slips on the
     metal (element in ``centers``; any metal of the adsorbate when empty) by
@@ -178,7 +244,9 @@ class HydrogenTransfer:
     moves from a donor (element in ``donors``) to an acceptor (element in
     ``acceptors``) within ``reach`` bonds of the donor.  An acceptor whose
     bonds to non-metals already fill its valence takes none: a water on a
-    metal does not become H3O."""
+    metal does not become H3O.  Nor does an adsorbate lose one that leaves it
+    with an unpaired electron: C-O-H keeps its proton unless the O is on a
+    metal or gets a double bond."""
 
     element: str = "H"
     donors: tuple = ("O",)
@@ -209,9 +277,22 @@ class HydrogenTransfer:
                         continue
                     new = state.edit(break_=[(dn, t)], form=[(x, t)],
                                      untouch=[(t, c) for c in state.contact_neighbors[t]])
-                    if ctx.valence_ok(new, (x, t)):
+                    if ctx.valence_ok(new, (x, t)) and self._stays_closed(state, new, dn, ctx):
                         yield (f"{s} {state.symbols[dn]} -> "
                                f"{state.symbols[x]}"), new
+
+
+    @staticmethod
+    def _stays_closed(state, new, donor, ctx) -> bool:
+        """Whether the molecule or ligand of ``donor`` is closed shell in
+        ``new`` if it was; one with framework atoms is part of the surface."""
+        def ligand(of):
+            metals = {i for i, s in of.atoms if is_metal(s)}
+            return reached_atoms(donor, of.neighbors, blocked=metals)
+
+        after = set(ligand(new))
+        return bool(after & ctx.framework) or closed_shell(new, after) or not closed_shell(
+            state, ligand(state))
 
 
 def _bonded_h_of(state: NetworkState, i: int) -> bool:

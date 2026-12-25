@@ -188,6 +188,9 @@
   `BondChange`, `closed_shell` and `unpaired_electrons`: elements that may keep two
   bonds and a lone pair, so that silylenes and germylenes are states. Checked
   against the published pyrolysis of silane and disilane.
+- `OxygenTransfer`, and `coreactant_network` with an oxidant (O3, N2O): ligands
+  burnt to alkoxide, formate, bicarbonate and hydroxyl, with the gases that leave.
+  Checked against published half-reactions of Al2O3 and ZrO2 deposition.
 - `numerics.neighbors_within`: every pair of atoms within a cutoff, all periodic
   images included, in cells of any shape; `numerics.spanning_cell`.
 - `atoms.MinimumPathSettings` and `ConnectedPathSettings`: the settings of
@@ -227,6 +230,13 @@
 
 ### Fixed
 
+- O3, N2O, SO2 and molecules with a nitro or nitrate group are closed shell.
+- A hydrogen transfer no longer leaves an adsorbate with an unpaired electron, and
+  an atom on a metal takes no more pi bonds than its valence allows.
+- The dangling bond of an atom in the plane of its three neighbors points out of
+  the surface on every machine; round-off used to decide.
+- `embed_graph` with restarts keeps the result with the right bonds when another has
+  as many faults; round-off used to decide.
 - A molecule released between two atoms that then bond, as the H2 of
   `H3Si-SiH3 -> H2Si=SiH2 + H2`, no longer stays between them in the structure
   built for the products.
