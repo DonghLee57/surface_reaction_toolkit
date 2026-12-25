@@ -20,7 +20,8 @@ from ..saddles.push_design import PushDesign, soft_directions
 from ..validation.records import file_stem
 from .artifacts import local_push, over_active_atoms
 from .objective import largest_displacement, permuted_onto
-from .verify import descend_and_match, same_bonds
+from .structure_match import match_structures
+from .verify import MATCH_TOLERANCE_A, descend_and_match, same_bonds
 
 __all__ = [
     "admitted",
@@ -45,6 +46,10 @@ def metrics(objective, kind: str, permutation_invariant: bool = False):
     cell = np.asarray(objective.atoms.cell.array, float)
     pbc = np.asarray(objective.atoms.pbc, bool)
     align = kind == "all"
+
+    def sorted_distances(x):
+        return np.sort(np.linalg.norm(x[:, None] - x[None], axis=-1), axis=None)
+
     symbols = np.asarray(objective.atoms.get_chemical_symbols())[objective.active]
 
     def onto(a, b):
@@ -55,15 +60,20 @@ def metrics(objective, kind: str, permutation_invariant: bool = False):
         p, q = np.asarray(a, float).reshape(-1, 3), b.reshape(-1, 3)
         if not align:
             return permuted_onto(p, q, symbols, cell, pbc).ravel()
-        # The best rotation of the labels as they are is not unique when the
-        # exchange is a mirror image; the orientation as given is a start too.
-        best, least = None, np.inf
-        for start in (kabsch_align(p, q), q - q.mean(axis=0) + p.mean(axis=0)):
-            trial = permuted_onto(p, start, symbols, cell, pbc)
-            left = float(((kabsch_align(p, trial) - p) ** 2).sum())
-            if left < least - 1.0e-9:
-                best, least = trial, left
-        return best.ravel()
+        near = permuted_onto(p, kabsch_align(p, q), symbols, cell, pbc)
+        if (largest_displacement(p, near, align=True) <= MATCH_TOLERANCE_A
+                or np.abs(sorted_distances(p) - sorted_distances(q)).max()
+                > 2 * MATCH_TOLERANCE_A):
+            return near.ravel()
+        # As far apart from each other, yet not on each other: the rotation that
+        # fits the numbering as given was not the one that fits the atoms.
+        match = match_structures(objective.structure(p.ravel()), objective.structure(b))
+        if match.rotation is None:
+            return near.ravel()
+        laid = permuted_onto(p, q @ match.rotation.T + match.translation, symbols, cell, pbc)
+        better = (largest_displacement(p, laid, align=True)
+                  < largest_displacement(p, near, align=True))
+        return (laid if better else near).ravel()
 
     def distance(a, b):
         return largest_displacement(a, onto(a, b), cell, pbc, align=align)
