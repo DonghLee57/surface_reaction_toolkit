@@ -14,7 +14,7 @@ import numpy as np
 from ..numerics.units import MEV
 from ..saddles import FollowingSettings
 from ..validation import transition_checks as transition_guards
-from .search import relax_to_minimum
+from .relaxation import relax_to_minimum
 
 __all__ = ["GAS_VACUUM_A", "isolated", "relaxed_molecule"]
 

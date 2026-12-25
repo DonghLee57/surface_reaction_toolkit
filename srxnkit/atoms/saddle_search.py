@@ -1,0 +1,237 @@
+"""A first-order saddle from a starting point, with its evidence: the count of
+its imaginary modes and the minima it joins."""
+
+from __future__ import annotations
+
+from dataclasses import asdict, replace
+
+import numpy as np
+
+from ..saddles import (
+    artn_search,
+    dimer_search,
+    eigenvector_following,
+    leave_extra_negative_modes,
+)
+from ..saddles.objective import CountedObjective, RigidProjector
+from ..validation import transition_checks as transition_guards
+from ..validation.verdicts import GuardReport, Severity, Verdict
+from .artifacts import (
+    SADDLE_SETTINGS,
+    artifact_record,
+    local_push,
+    over_active_atoms,
+    search_setup,
+    verified_order,
+    write_artifact,
+)
+from .verify import classify_stationary_point, descend_and_match
+
+__all__ = [
+    "SADDLE_METHODS",
+    "barriers",
+    "find_saddle",
+    "first_order_saddle",
+    "run_saddle_search",
+    "saddle_record",
+]
+
+SADDLE_METHODS = ("dimer", "artn", "eigenvector")
+#: the push along a soft extra mode, and the force the search from it meets
+SOFT_PUSH_A = 0.1
+SOFT_FMAX = 0.002
+
+
+def run_saddle_search(method, counted, x0, direction, settings, kind, seed):
+    """The search ``method`` (:data:`SADDLE_METHODS`) from ``x0`` along
+    ``direction``, as a :class:`~srxnkit.saddles.results.SaddleResult`."""
+    if method == "dimer":
+        return dimer_search(counted, x0, direction, settings, rigid=kind, seed=seed)
+    if method == "artn":
+        return artn_search(counted, x0, direction, settings, rigid=kind, seed=seed)
+    return eigenvector_following(counted, x0, order=1, mode_hint=direction,
+                                 rigid=kind, **asdict(settings))
+
+
+def _classified(objective, x, *, kind, delta_A, floor_meV, label):
+    report = GuardReport(f"{label} stationary point")
+    found = classify_stationary_point(objective, x, expected_order=1, rigid=kind,
+                                      delta_A=delta_A, floor_meV=floor_meV, label=label)
+    report.extend(found.pop("report").verdicts)
+    return found, report
+
+
+def first_order_saddle(objective, saddle, kind, *, delta_A, floor_meV, label,
+                       settings_fmax):
+    """``saddle`` verified, and moved off a soft extra imaginary mode.
+
+    Returns ``(saddle, verification, report)``. When the vibrational
+    analysis counts more than one imaginary mode, the softest extra one --
+    in Cartesian displacements, as the analysis found it -- is pushed along
+    by ``SOFT_PUSH_A`` both ways, and eigenvector following
+    (:func:`~srxnkit.saddles.leave_extra_negative_modes`) converges
+    each to ``SOFT_FMAX``. The analysis is repeated at each; the one with the
+    fewest imaginary modes, then the lowest energy, replaces ``saddle`` if it
+    has fewer than it and is no higher. Either way the report says what was
+    tried.
+    """
+    found, report = _classified(objective, saddle.x, kind=kind, delta_A=delta_A,
+                                floor_meV=floor_meV, label=label)
+    modes = found.pop("modes")
+    if found["order"] <= 1:
+        return saddle, found, report
+    energies = modes.energies("meV")
+    ranked = np.argsort(energies)
+    reaction, soft = (modes.cartesian()[i].ravel() for i in ranked[:2])
+    counted = CountedObjective(objective, RigidProjector(kind))
+    trials = []
+    for sign in (1.0, -1.0):
+        moved = leave_extra_negative_modes(
+            counted, saddle.x, reaction, soft_direction=sign * soft,
+            displacement_A=SOFT_PUSH_A, fmax=min(settings_fmax, SOFT_FMAX), rigid=kind)
+        if not moved.converged or moved.energy_eV > saddle.energy_eV + 1.0e-4:
+            continue
+        again, second = _classified(objective, moved.x, kind=kind, delta_A=delta_A,
+                                    floor_meV=floor_meV, label=label)
+        again.pop("modes")
+        trials.append((again["order"], moved.energy_eV, moved, again, second))
+    best = min(trials, key=lambda t: t[:2]) if trials else None
+    kept = best is not None and best[0] < found["order"]
+    detail = (f"{label}: {found['order']} imaginary modes "
+              f"({', '.join(f'{v:.2f}' for v in found['imaginary_meV'])} meV); ")
+    if kept:
+        detail += (f"pushed {SOFT_PUSH_A} A along the softest extra one: "
+                   f"{best[0]} at {best[1] - saddle.energy_eV:+.2e} eV")
+    else:
+        detail += "the pushes along the softest extra one gave no saddle of lower order"
+    note = Verdict(
+        "transition.extra_modes_left", Severity.INFO,
+        "a saddle with a soft extra imaginary mode is moved off it",
+        float(kept), "1 when the search stopped on a soft extra mode", detail,
+        interpretation="A methyl or ether torsion at the top of its rotation is a "
+                       "second imaginary mode of a few meV beside the reaction mode: "
+                       "the same transition state in an eclipsed rotamer, a fraction "
+                       "of a meV higher. A search started symmetrically, or stopped "
+                       "at a force the torsion never exceeds, does not leave it.",
+        blind_to="an extra imaginary mode that is a second reaction: the saddle "
+                 "the push finds is kept only if it is no higher and has fewer "
+                 "imaginary modes")
+    if not kept:
+        report.add(note)
+        return saddle, found, report
+    _, _, moved, again, second = best
+    second.add(note)
+    saddle = replace(moved, method=saddle.method, steps=saddle.steps + moved.steps,
+                     force_calls=saddle.force_calls + counted.calls,
+                     history=saddle.history, start_energy_eV=saddle.start_energy_eV)
+    return saddle, again, second
+
+
+def saddle_record(objective, saddle, kind, report, *, verify, descend,
+                  endpoints, delta_A, floor_meV, tag, settings_fmax,
+                  identity="positions", true_saddle=True):
+    """``(record, verification, descent, frames)`` of a saddle found: verified,
+    moved off extra modes (``true_saddle``) and descended, as asked; its
+    verdicts go into ``report``."""
+    report.add(transition_guards.search_converged(
+        saddle.method, saddle.converged, saddle.fmax, settings_fmax,
+        saddle.force_calls, saddle.reason, tag))
+    verification = descent = None
+    if verify and saddle.converged:
+        if true_saddle:
+            saddle, verification, checked = first_order_saddle(
+                objective, saddle, kind, delta_A=delta_A, floor_meV=floor_meV,
+                label=tag, settings_fmax=settings_fmax)
+            report.extend(checked.verdicts)
+        else:
+            verification = verified_order(objective, saddle.x, expected_order=1,
+                                         rigid=kind, delta_A=delta_A,
+                                         floor_meV=floor_meV, label=tag,
+                                         report=report)
+    frames = {"saddle": objective.structure(
+        saddle.x, info=dict(energy_eV=saddle.energy_eV,
+                            curvature_eV_A2=saddle.curvature_eV_A2))}
+    if descend and saddle.converged:
+        got = descend_and_match(objective, saddle, rigid=kind,
+                                endpoints=endpoints, identity=identity)
+        report.add(got["verdict"])
+        descent = got["sides"]
+        for side, result in got["results"].items():
+            frames[f"descent_{side}"] = objective.structure(
+                result.x, info=dict(energy_eV=result.energy_eV))
+    record = dict(
+        method=saddle.method, energy_eV=saddle.energy_eV, fmax=saddle.fmax,
+        curvature_eV_A2=saddle.curvature_eV_A2, converged=saddle.converged,
+        reason=saddle.reason, steps=saddle.steps, force_calls=saddle.force_calls,
+        start_energy_eV=saddle.start_energy_eV, escaped_modes=saddle.escaped_modes,
+        mode=saddle.mode.reshape(-1, 3).tolist(), history=saddle.history)
+    return record, verification, descent, frames
+
+
+def barriers(saddle_energy, endpoint_energies: dict) -> dict:
+    """``{"initial_barrier_eV": ...}``, the saddle above each endpoint."""
+    return {f"{name}_barrier_eV": saddle_energy - energy
+            for name, energy in endpoint_energies.items()}
+
+
+def find_saddle(atoms, calculator=None, *, method: str = "dimer", direction=None,
+                active=None, rigid: str = "auto", settings=None,
+                initial=None, final=None, push_atoms=None,
+                verify: bool = True, descend: bool = True,
+                identity: str = "positions", true_saddle: bool = True,
+                delta_A: float = 0.01,
+                floor_meV: float = transition_guards.IMAGINARY_FLOOR_MEV,
+                workdir=None, tag: str = "saddle", seed: int = 0) -> dict:
+    """A first-order saddle from ``atoms``.
+
+    ``method``: ``"dimer"`` (any start; ``direction`` is the initial dimer
+    orientation), ``"artn"`` (``atoms`` should be a minimum; ``direction`` is
+    the push, random if omitted), or ``"eigenvector"`` (P-RFO with a
+    finite-difference Hessian; ``direction`` picks the mode to climb).
+    ``direction`` is per atom, ``(natoms, 3)``, or already cut to the active
+    atoms.  Without one, ``push_atoms`` (indices into ``atoms``) restricts the
+    random start to those atoms -- ARTn's local push, the usual way to choose
+    *where* an event starts.  ``initial``/``final`` are minima to check the
+    connection against; ``identity`` (``"positions"`` or ``"bond_graph"``) is
+    how the minima the descent reaches are compared with them
+    (:func:`~.verify.same_minimum`).  Each descent ends on a true minimum: a
+    stationary point with a negative curvature is left along it.
+    ``true_saddle``: a saddle whose vibrational analysis counts more than one
+    imaginary mode is pushed off the extra ones (:func:`first_order_saddle`)
+    -- a methyl torsion at the top of its rotation, beside the reaction.
+    """
+    if method not in SADDLE_METHODS:
+        raise ValueError(f"method must be one of {list(SADDLE_METHODS)}")
+    settings = settings or SADDLE_SETTINGS[method]()
+    objective, kind, counted = search_setup(atoms, calculator, active, rigid)
+    if direction is None and push_atoms is not None:
+        direction = local_push(objective, push_atoms, seed)
+    saddle = run_saddle_search(method, counted, objective.x0(),
+                         over_active_atoms(objective, direction), settings,
+                         kind, seed)
+    report = GuardReport(f"{tag} saddle search")
+    endpoints = {name: a for name, a in (("initial", initial), ("final", final))
+                 if a is not None}
+    record, verification, descent, frames = saddle_record(
+        objective, saddle, kind, report, verify=verify, descend=descend,
+        endpoints=endpoints or None, delta_A=delta_A, floor_meV=floor_meV,
+        tag=tag, settings_fmax=settings.fmax, identity=identity,
+        true_saddle=true_saddle)
+    endpoint_energies = {}
+    for name, structure in endpoints.items():
+        endpoint_energies[name] = objective(objective.x_of(structure))[0]
+    artifact = artifact_record(
+        "transition_state", tag, objective, kind,
+        dict(method=method, settings=asdict(settings), verify=verify, identity=identity,
+             true_saddle=true_saddle,
+             descend=descend, delta_A=delta_A, floor_meV=floor_meV, seed=seed,
+             push_atoms=None if push_atoms is None else
+             [int(i) for i in push_atoms],
+             endpoints=sorted(endpoints)), report,
+        method=method, settings=asdict(settings), saddle=record,
+        endpoint_energies_eV=endpoint_energies,
+        **barriers(saddle.energy_eV, endpoint_energies),
+        verification=verification, descent=descent, band=None)
+    artifact = write_artifact(artifact, workdir, tag, frames)
+    artifact["atoms"] = frames["saddle"]
+    return artifact

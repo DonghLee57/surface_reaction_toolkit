@@ -216,8 +216,7 @@ def realize_gas_network(network, molecules, calculator, *,
             continue
         _, _, _before, after = moves[0]
         src = network.states[parent]
-        changed = {i for pair in src.bonds ^ after.bonds for i in pair}
-        touched = {i for piece in src.components() if piece & changed for i in piece}
+        _, touched = _taking_part(src, after)
         fixed = [i for i, _ in src.atoms if i not in touched]
         atoms, ids, mismatch = build_structure(out[parent].atoms, src, after, _NONE,
                                                fixed_ids=fixed)
@@ -243,6 +242,13 @@ def realize_gas_network(network, molecules, calculator, *,
     return dict(states=out, levels_eV=levels, molecules=cache, guards=report)
 
 
+def _taking_part(source: NetworkState, target: NetworkState) -> tuple:
+    """``(changed, touched)``: the atoms whose bonds differ, and those of the
+    pieces of ``source`` they are in."""
+    changed = {i for pair in source.bonds ^ target.bonds for i in pair}
+    return changed, {i for piece in source.components() if piece & changed for i in piece}
+
+
 def band_complexes(source_atoms, source: NetworkState, target: NetworkState,
                    calculator, *, settings: FollowingSettings = FollowingSettings(),
                    separation_A: float = 1.5, separation_tries: int = 3,
@@ -257,14 +263,17 @@ def band_complexes(source_atoms, source: NetworkState, target: NetworkState,
     **reactant complex** is the same atoms embedded back to the source's
     graph from there (:func:`embed_graph`).  Both are relaxed.
 
+    For one edge of a network, with a calculator: one pair, always given.  For
+    several starts of a step stated as bonds, without network or calculator,
+    see :func:`srxnkit.geometry.reaction_pairs`.
+
     Returns ``reactant`` and ``product`` (relaxed ASE atoms, in the order of
     ``ids``), their energies (``reactant_energy_eV``, ``product_energy_eV``),
     whether each kept its graph (``reactant_kept``, ``product_kept``), the
     ids that ``touched`` and ``changed`` (a bond made or broken), the
     ``ids`` of the atoms and the relaxation ``runs`` by side.
     """
-    changed = {i for p in source.bonds ^ target.bonds for i in p}
-    touched = {i for piece in source.components() if piece & changed for i in piece}
+    changed, touched = _taking_part(source, target)
     built, ids, _ = build_structure(source_atoms, source, target, _NONE,
                                     fixed_ids=[i for i, _ in source.atoms
                                                if i not in touched])

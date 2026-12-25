@@ -130,6 +130,85 @@ def _nearness(x, symbols, y, others, shifts, *, own: bool) -> float:
     return float((d / limit).min())
 
 
+def _given_adsorbates(adsorbates, binding) -> tuple:
+    """``([(molecule, count, binding atom)], names)`` as they were asked for,
+    two of one formula told apart by a number."""
+    from ase import Atoms
+
+    given, names = [], []
+    for entry in adsorbates:
+        molecule, count, *atom = entry
+        if not isinstance(molecule, Atoms):
+            molecule = Atoms(molecule)
+        check_positions(molecule.get_positions(), len(molecule), what="an adsorbate's positions")
+        name = molecule.get_chemical_formula()
+        if int(count) != count or count < 1:
+            raise ValueError(f"{count!r} of {name}: a whole number of one or more")
+        given.append((molecule, int(count), atom[0] if atom else binding))
+        names.append(name if name not in names else f"{name}#{len(names) + 1}")
+    if not given:
+        raise ValueError("no adsorbates")
+    return given, names
+
+
+class _Occupied:
+    """Molecules on the sites of a slab, each pair of kind and site placed, and
+    each two of them compared, once."""
+
+    def __init__(self, slab, given, sites, cell, height_A):
+        self.slab, self.given, self.sites, self.height_A = slab, given, sites, height_A
+        reach = 2.0 * max(np.linalg.norm(m.positions - m.positions[0], axis=1).max()
+                          for m, _, _ in given) + 5.0
+        height = abs(np.linalg.det(cell[:2, :2])) / np.linalg.norm(cell[:2], axis=1)[::-1]
+        m1, m2 = 1 + np.ceil(reach / height).astype(int)
+        self.shifts = np.array([(i, j) for i in range(-m1, m1 + 1)
+                                for j in range(-m2, m2 + 1)]) @ cell[:2]
+        self._placed: dict = {}
+        self._near: dict = {}
+
+    def on(self, kind: int, site: int) -> tuple:
+        """The molecule on a site, and whether it came clear of the slab."""
+        if (kind, site) not in self._placed:
+            molecule, _, atom = self.given[kind]
+            one = place_molecule(self.slab, molecule, self.sites[site], binding=atom,
+                                 height_A=self.height_A)
+            self._placed[kind, site] = one.positions[-len(molecule):], one.info["clear"]
+        return self._placed[kind, site]
+
+    def nearness(self, a, b) -> float:
+        if (a, b) not in self._near:
+            self._near[a, b] = _nearness(
+                self.on(*a)[0], self.given[a[0]][0].get_chemical_symbols(),
+                self.on(*b)[0], self.given[b[0]][0].get_chemical_symbols(),
+                self.shifts, own=a == b)
+        return self._near[a, b]
+
+    def closest(self, taken) -> float:
+        return min(self.nearness(a, b) for a, b in
+                   itertools.combinations_with_replacement(taken, 2))
+
+    def structure(self, taken):
+        out = self.slab
+        for kind, site in taken:
+            out = slab_with(out, self.given[kind][0], self.on(kind, site)[0])
+        return out
+
+
+def _spacing_verdicts(closest: float, clear: bool) -> list:
+    """Whether the adsorbates keep a contact from each other and the slab."""
+    out = [Verdict(          # counted, not for the log
+        "coverage.adsorbates_apart", Severity.PASS if closest >= 1.0 else Severity.FAIL,
+        "no two adsorbates nearer than a contact" if closest >= 1.0 else
+        "two adsorbates nearer than a contact",
+        value=closest, expected="1 contact distance or more",
+        interpretation="" if closest >= 1.0 else "they repel, or react, at this coverage",
+        blind_to="how a molecule is turned about its site")]
+    if not clear:
+        out.append(Verdict("coverage.clear_of_surface", Severity.FAIL,
+                           "an adsorbate stays too near the surface"))
+    return out
+
+
 def coverage_candidates(slab, adsorbates, *, kinds=METAL_SITE_KINDS, binding=0,
                         height_A: float | str = "bonded",
                         min_distance_A: float | None = None, crowded: str = "drop",
@@ -151,28 +230,11 @@ def coverage_candidates(slab, adsorbates, *, kinds=METAL_SITE_KINDS, binding=0,
     ``"flag"``.  Candidates come from the roomiest to the most crowded.  More
     than ``limit`` distinct arrangements are refused.
     """
-    from ase import Atoms
-
     if crowded not in ("drop", "flag"):
         raise ValueError(f"crowded {crowded!r}: 'drop' or 'flag'")
     if min_distance_A is not None:
         check_settings(positive=dict(min_distance_A=min_distance_A))
-    given = []
-    for entry in adsorbates:
-        molecule, count, *atom = entry
-        if not isinstance(molecule, Atoms):
-            molecule = Atoms(molecule)
-        check_positions(molecule.get_positions(), len(molecule), what="an adsorbate's positions")
-        if int(count) != count or count < 1:
-            raise ValueError(f"{count!r} of {molecule.get_chemical_formula()}: a whole "
-                             "number of one or more")
-        given.append((molecule, int(count), atom[0] if atom else binding))
-    if not given:
-        raise ValueError("no adsorbates")
-    names: list = []
-    for molecule, _, _ in given:
-        name = molecule.get_chemical_formula()
-        names.append(name if name not in names else f"{name}#{len(names) + 1}")
+    given, names = _given_adsorbates(adsorbates, binding)
     if operations is None:
         operations = surface_operations(slab)
     _, every = slab_sites(slab, kinds=kinds, operations=operations, valences=valences)
@@ -193,58 +255,22 @@ def coverage_candidates(slab, adsorbates, *, kinds=METAL_SITE_KINDS, binding=0,
         total *= math.comb(left, c)
         left -= c
 
-    placed: dict = {}
-
-    def on(kind, site):
-        """The molecule on a site, and whether it came clear of the slab."""
-        if (kind, site) not in placed:
-            molecule, _, atom = given[kind]
-            one = place_molecule(slab, molecule, every[site], binding=atom, height_A=height_A)
-            placed[kind, site] = one.positions[-len(molecule):], one.info["clear"]
-        return placed[kind, site]
-
-    reach = 2.0 * max(np.linalg.norm(m.positions - m.positions[0], axis=1).max()
-                      for m, _, _ in given) + 5.0
-    height = abs(np.linalg.det(cell[:2, :2])) / np.linalg.norm(cell[:2], axis=1)[::-1]
-    m1, m2 = 1 + np.ceil(reach / height).astype(int)
-    shifts = np.array([(i, j) for i in range(-m1, m1 + 1) for j in range(-m2, m2 + 1)]) @ cell[:2]
-    near: dict = {}
-
-    def nearness(a, b):
-        if (a, b) not in near:
-            near[a, b] = _nearness(on(*a)[0], given[a[0]][0].get_chemical_symbols(),
-                                   on(*b)[0], given[b[0]][0].get_chemical_symbols(),
-                                   shifts, own=a == b)
-        return near[a, b]
-
+    occupied = _Occupied(slab, given, every, cell, height_A)
     kind_of = [k for k, c in enumerate(counts) for _ in range(c)]
     candidates, n_crowded = [], 0
     for sites, multiplicity in found:
         taken = list(zip(kind_of, sites))
-        closest = min(nearness(a, b) for a, b in
-                      itertools.combinations_with_replacement(taken, 2))
-        clear = all(on(*t)[1] for t in taken)
+        closest = occupied.closest(taken)
+        clear = all(occupied.on(*t)[1] for t in taken)
         fits = closest >= 1.0 and clear
         n_crowded += 0 if fits else multiplicity
         if not fits and crowded == "drop":
             continue
-        structure = slab
-        for kind, site in taken:
-            structure = slab_with(structure, given[kind][0], on(kind, site)[0])
         one = CoverageCandidate("", tuple(every[s] for s in sites),
-                                tuple(names[k] for k in kind_of), structure, multiplicity,
-                                closest)
+                                tuple(names[k] for k in kind_of),
+                                occupied.structure(taken), multiplicity, closest)
         one.guards.label = one.name
-        one.guards.verdicts.append(Verdict(          # counted, not for the log
-            "coverage.adsorbates_apart", Severity.PASS if closest >= 1.0 else Severity.FAIL,
-            "no two adsorbates nearer than a contact" if closest >= 1.0 else
-            "two adsorbates nearer than a contact",
-            value=closest, expected="1 contact distance or more",
-            interpretation="" if closest >= 1.0 else "they repel, or react, at this coverage",
-            blind_to="how a molecule is turned about its site"))
-        if not clear:
-            one.guards.verdicts.append(Verdict("coverage.clear_of_surface", Severity.FAIL,
-                                               "an adsorbate stays too near the surface"))
+        one.guards.verdicts += _spacing_verdicts(closest, clear)
         candidates.append(one)
     candidates.sort(key=lambda c: -round(c.closest, 6))
     for k, one in enumerate(candidates):

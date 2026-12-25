@@ -102,26 +102,26 @@ reaction).
 flowchart TB
     subgraph plain["plain data"]
         numerics --> validation --> symmetry --> graphs --> reactions
-        reactions --> saddles --> paths
+        reactions --> geometry --> saddles --> paths
     end
     subgraph structures["ASE structures and calculators"]
-        atoms --> surfaces --> geometry --> networks
+        atoms --> surfaces --> networks
     end
     paths --> atoms
 ```
 
 | Layer | Holds |
 |---|---|
-| `numerics` | shortest periodic images, rotations, units |
+| `numerics` | shortest periodic images, neighbors within a cutoff, rotations, units |
 | `validation` | can a result be trusted: verdicts, checks of saddles and paths, vibrational modes, provenance |
 | `symmetry` | space, layer and molecular point groups, orbits |
 | `graphs` | bond graphs, element tables, contact distances, relabeling |
 | `reactions` | states as bond graphs, reaction families, steps from valence alone |
+| `geometry` | structures from bond graphs |
 | `saddles` | dimer, ARTn, eigenvector following, minimization |
 | `paths` | first images, elastic bands, strings, numbering of ligands |
 | `atoms` | minima, saddles and paths of ASE structures, with their checks; comparison |
 | `surfaces` | slabs, sites, coordination, dangling bonds, reactive groups, placements, coverage |
-| `geometry` | structures from bond graphs |
 | `networks` | reaction networks: generated, relaxed, pruned, given barriers, drawn |
 
 ## Validation

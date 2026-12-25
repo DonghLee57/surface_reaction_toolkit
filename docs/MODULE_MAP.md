@@ -1,30 +1,30 @@
 # Module map
 
-What each module answers and which function to call: 86 modules, 15.0 k lines
-of code (22.8 k with docstrings and comments).  Look here before writing a helper; change the entry with the code.
+What each module answers and which function to call: 100 modules, 15.5 k lines
+of code (23.8 k with docstrings and comments).  Look here before writing a helper; change the entry with the code.
 
 ## Where things are
 
 | Layer | Code lines | Answers |
 |---|---|---|
-| `numerics` | 255 | shortest periodic image, rotations, units |
-| `validation` | 1232 | can a result be trusted: verdicts, checks of saddles, modes, provenance, JSON records |
+| `numerics` | 309 | shortest periodic image, neighbors within a cutoff, rotations, units |
+| `validation` | 1272 | can a result be trusted: verdicts, checks of saddles, modes, provenance, JSON records |
 | `symmetry` | 583 | operations as data, orbits, molecules, site lattices, distinct arrangements |
 | `graphs` | 635 | bonds, walks over them, element tables, contacts, relabeling |
-| `reactions` | 1643 | states as graphs, reaction families, template-free steps |
-| `saddles` | 1313 | dimer, ARTn, eigenvector following, push directions |
-| `paths` | 1421 | bands, strings, ligand images, numbering by path |
-| `atoms` | 2012 | all of the above on ASE structures, with artifacts; are two structures one |
-| `surfaces` | 3224 | slabs, sites, coordination, dangling bonds, placement, candidates, coverage |
-| `geometry` | 849 | structures from graphs |
-| `networks` | 1858 | a network generated, relaxed, pruned, banded, drawn |
+| `reactions` | 1674 | states as graphs, reaction families, template-free steps |
+| `geometry` | 854 | structures from graphs |
+| `saddles` | 1307 | dimer, ARTn, eigenvector following, push directions |
+| `paths` | 1498 | bands, strings, ligand images, numbering by path |
+| `atoms` | 2228 | all of the above on ASE structures, with artifacts; are two structures one |
+| `surfaces` | 3257 | slabs, sites, coordination, dangling bonds, placement, candidates, coverage |
+| `networks` | 1874 | a network generated, relaxed, pruned, banded, drawn |
 
 ## One function for each question
 
 | Question | Use | Not |
 |---|---|---|
 | shortest periodic displacement | `numerics.minimum_image`; `numerics.reduced_lattice` for the shortest vectors of a lattice | rounding fractional coordinates |
-| every image within a cutoff | `geometry.embedding._neighbors_within` (private so far) | the shortest image, in a cell under twice the cutoff |
+| every image within a cutoff | `numerics.neighbors_within`; `numerics.spanning_cell` when some directions do not repeat | the shortest image, in a cell under twice the cutoff |
 | rotate, superimpose | `numerics.rotation_about`, `rotation_onto`, `kabsch_rotation`, `kabsch_align` | |
 | is it one line of atoms | `numerics.on_one_line` | the rank of the coordinates |
 | input that is no structure | `numerics.check_positions`, `check_cell`, `check_settings`, at the function a caller hands it to | a check of its own in each module |
@@ -42,6 +42,7 @@ of code (22.8 k with docstrings and comments).  Look here before writing a helpe
 | two graphs told apart by a name | `graphs.identity.graph_name`; `refined_colorings` for one graph under many symmetry operations | |
 | a gas species | `reactions.gas_species` | its formula: isomers share it |
 | which bonds are double or triple | `reactions.multiple_bonds` | |
+| what an atom is short of, is a piece closed shell | `reactions.valence`: `closed_shell`, `radical_shell`, `bond_orders` | |
 | an ASE band that does not compute its ends again | `atoms.band_start.with_stored_ends` | |
 | a piece whole across the cell | `graphs.relabeling.whole_piece`; `unwrapped_piece` when a chain through the cell is to be cut, not refused | |
 | ligands of one center | `graphs.bonds.ligands_around`; `geometry.exchange.ligands` from positions | |
@@ -59,8 +60,9 @@ of code (22.8 k with docstrings and comments).  Look here before writing a helpe
 | positions for a graph | `geometry.embed_graph` | |
 | why a state could not be placed | `geometry.placement_verdict` | more restarts |
 | is a saddle a point | `validation.transition_checks.stationary_order` and `no_flat_direction`, both in `atoms.verify.classify_stationary_point` | the number of imaginary modes alone |
-| both ends of one step | in a network, `networks.band_complexes`; from bonds alone, `geometry.reaction_pairs` | |
+| both ends of one step | an edge of a network, relaxed: `networks.band_complexes`; several starts from bonds alone: `geometry.reaction_pairs` (see below) | |
 | minimum, saddle, band | `atoms.relax_to_minimum`, `find_saddle`, `minimum_energy_path` | |
+| the settings of a path search, kept together | `atoms.MinimumPathSettings`, `ConnectedPathSettings` | a dictionary of keywords |
 | a band whose bonds jump between two images | `atoms.minimum_energy_path` and `barrier_between` run the finer ones themselves; on plain data `paths.saddle_from_band.resolve_band` | more images over the whole path |
 | a band on each edge of a network | `networks.compute_shared.edge_bands`, given how an edge's two ends are built | |
 | a path through intermediates | `atoms.connected_path`, `barrier_between` | |
@@ -93,14 +95,44 @@ Nothing known.  Look here for two that read alike and are not the same:
   `graphs.contacts.contact_radius` gives it one, since a metal too needs a
   distance kept from it.
 
-No module imports a name with a leading underscore from another.
+No module imports a name with a leading underscore from another, and no two
+modules of a layer import each other (`tests/test_layers.py`).
+
+## Two builders of a step's ends
+
+`networks.compute_gas.band_complexes` and `geometry.reaction_pairs` were run on
+the same steps.  "Right" counts steps whose two ends have the bonds asked for;
+the contact is the nearest approach of two unbonded atoms over the least one
+allowed; the move is the median, over the steps, from one end to the other.
+
+| Steps | Builder | Right | Contact | Move, Å | Time, ms |
+|---|---|---|---|---|---|
+| TiCl4 + H2O | `band_complexes`, before relaxing | 4 of 4 | 1.00 | 0.77 | 32 |
+| | `reaction_pairs` | 4 of 4 | 1.00 | 0.68 | 574 |
+| Al(CH3)3 + H2O | `band_complexes`, before relaxing | 6 of 6 | 0.96 | 0.71 | 155 |
+| | `reaction_pairs` | 6 of 6 | 0.99 | 0.56 | 1369 |
+| TiCl4 on two OH of Pt(111) 2x2 | `build_structure` | 4 of 4 | 0.78 | 1.22 | 210 |
+| | `reaction_pairs` | 2 of 4 | 0.83 | 0.56 | 208 |
+| SiH3Cl on the same | `build_structure` | 12 of 12 | 0.83 | 0.47 | 69 |
+| | `reaction_pairs` | 4 of 12 | 0.84 | 0.27 | 252 |
+
+Both are kept, for they answer different questions:
+
+* `band_complexes`: one pair for an edge of a network, always an answer, the
+  products pushed apart, relaxed with the calculator, which has the last word.
+  On a surface `build_structure` does this part.
+* `reaction_pairs`: plain data, no network and no calculator; several
+  orientations, the ends as near each other as they can be; a pair with a contact
+  too near is refused, so a crowded surface may give none.
+
+What they share, positions from a graph, is `geometry.embed_graph`.
 
 ## Not connected
 
 | What | Lines | State |
 |---|---|---|
 | `paths.saddle_from_band`: `descend_to_ends`, `saddle_from_band` | 40 | tests only.  `atoms` calls `resolve_band` and `restarted_search`; its descents are those of `atoms.verify.descend_and_match`, which ends on true minima.  Kept: the same search on plain data, without ASE |
-| `geometry.reaction_pairs` | 124 | used by one example.  Networks build the two ends of a step with `band_complexes`, forward and then back; compare the two before keeping both |
+| `geometry.reaction_pairs` | 105 | used by one example; for programs that have a step as bonds and no network |
 | `validation.modes.match_modes`, `harmonic_state_energies`; `numerics.units.thermal_wavelength`, `pv_energy_eV` | 90 | tests only here; thermochemistry, for programs that use the library |
 | `surfaces.readback` | 45 | five functions with private names and no caller here: programs that use the library call them.  Rename them together with those |
 | `geometry.exchange`: `product_structure`, `band_end_structure` | 35 | as above; `build_structure` does the same for any step |
@@ -129,6 +161,11 @@ tens of times more moves.
 ## Checked and left alone
 
 * `bond_pairs` compares all pairs: 0.07 s for 576 atoms in a skewed cell.
+* Three searches over periodic images are not `numerics.neighbors_within`:
+  `bond_pairs` wants only the shortest image, `surfaces.coordination` the ratio to
+  every pair's own distance in whole steps of the cell, and
+  `surfaces.dangling_bonds` the bonding rule on repeated cells.
+* `geometry` depends on nothing above `reactions`, so it is placed right after it.
 * Importing a layer takes 0.1 to 0.4 s; ASE, SciPy's heavier parts, networkx and matplotlib load when used.
 * `relabel` by least motion and `match_ligands` are two steps of one method.
 * The walks left in `atoms.endpoints` (bridges, the tree below an atom), `NetworkState.distances` and `bond_changes._pi_region` ask other questions.
@@ -136,5 +173,4 @@ tens of times more moves.
 
 ## Order of work
 
-1. `band_complexes` and `reaction_pairs`: compare, keep one.
-2. The private names of `surfaces.readback`, with the programs that use them.
+1. The private names of `surfaces.readback`, with the programs that use them.

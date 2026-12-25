@@ -203,6 +203,87 @@ def atom_balance(states, reference) -> Verdict:
                  "holds for any rewiring")
 
 
+def _mutual_pairs(pairs, root: NetworkState) -> dict:
+    """``{atom: atoms near it}`` of the ``proximity`` pairs of ``root``."""
+    near: dict = {}
+    for i, j in pairs:
+        i, j = int(i), int(j)
+        if i == j or i not in root.symbols or j not in root.symbols:
+            raise ValueError(f"proximity ({i}, {j}) is not between two root atoms")
+        near.setdefault(i, set()).add(j)
+        near.setdefault(j, set()).add(i)
+    return {k: frozenset(v) for k, v in near.items()}
+
+
+@dataclass
+class _OneStep:
+    """What one more step leads to: the states ``found`` by key, the state each
+    was first reached from (``origin``), how often and as what every edge
+    ``(source, target, family)`` occurs."""
+
+    found: dict = field(default_factory=dict)
+    origin: dict = field(default_factory=dict)
+    counts: Counter = field(default_factory=Counter)
+    labels: dict = field(default_factory=dict)
+    collisions: int = 0
+
+
+def _one_step(frontier, states, templates, ctx, *, key_of, valid, verify) -> _OneStep:
+    """Every move of ``templates`` from the states of ``frontier``."""
+    out = _OneStep()
+    for src in frontier:
+        st = states[src]
+        for tmpl in templates:
+            last = ck = None
+            for label, before in tmpl.moves(st, ctx):
+                if before is last:           # one more path to the same state
+                    if ck not in (None, src):
+                        out.counts[(src, ck, tmpl.name)] += 1
+                    continue
+                last, ck = before, None
+                child = ctx.released(before)
+                if child is None or (valid is not None and not valid(child)):
+                    continue
+                ck, new_collision = verify(child, key_of(child), out.found)
+                out.collisions += new_collision
+                if ck == src:
+                    continue
+                out.counts[(src, ck, tmpl.name)] += 1
+                out.labels.setdefault((src, ck, tmpl.name), label)
+                if ck not in states and ck not in out.found:
+                    out.found[ck] = child
+                    out.origin[ck] = src
+    return out
+
+
+def _kept_states(found: dict, n_known: int, depth: int, *, beam, score,
+                 max_states: int) -> tuple:
+    """``(keys, verdicts)``: the states of ``found`` that ``beam`` and
+    ``max_states`` leave, and a verdict for each that left some out."""
+    new, verdicts = list(found), []
+    if beam is not None and len(new) > beam:
+        order = {k: n for n, k in enumerate(new)}
+        ranked = sorted(new, key=lambda k: ((score(found[k]) if score else 0.0), order[k]))
+        verdicts.append(Verdict(
+            "network.beam", Severity.INFO,
+            f"depth {depth}: kept {beam} of {len(new)} new states", float(len(new)),
+            f"at most {beam} per depth",
+            "dropped by score" if score else "dropped in discovery order",
+            blind_to="channels through the dropped states"))
+        new = ranked[:beam]
+    room = max_states - n_known
+    if len(new) > room:
+        verdicts.append(Verdict(
+            "network.size", Severity.WARN,
+            f"stopped at {max_states} states, depth {depth}", float(n_known + len(new)),
+            f"<= {max_states} states",
+            interpretation="The families branch faster than the depth "
+                           "allows; narrow the reactive atoms, lower the "
+                           "depth, or give a beam with a cheap score."))
+        new = new[:max(room, 0)]
+    return new, verdicts
+
+
 def enumerate_network(root: NetworkState, templates, *, framework,
                       permutations=None, reactive=None, max_depth: int = 2,
                       beam: int | None = None, score=None,
@@ -241,24 +322,17 @@ def enumerate_network(root: NetworkState, templates, *, framework,
     if max_depth < 0:
         raise ValueError(f"max_depth must not be negative, not {max_depth}")
     framework = frozenset(int(i) for i in framework)
-    near = {}
-    for i, j in proximity:
-        i, j = int(i), int(j)
-        if i == j or i not in root.symbols or j not in root.symbols:
-            raise ValueError(f"proximity ({i}, {j}) is not between two root atoms")
-        near.setdefault(i, set()).add(j)
-        near.setdefault(j, set()).add(i)
+    near = _mutual_pairs(proximity, root)
     perms = [list(map(int, p)) for p in (permutations or [])]
     if perms:
         check_permutations(root, framework, perms)
     ctx = MoveContext(framework=framework,
-                   root_ids=frozenset(i for i, _ in root.atoms),
-                   reactive=None if reactive is None else frozenset(reactive),
-                   max_degree=DEFAULT_MAX_DEGREE if max_degree is None else max_degree,
-                   proximity={k: frozenset(v) for k, v in near.items()},
-                   release=release,
-                   closed_shell_release=closed_shell_release,
-                   allow_metal_surface_bonds=allow_metal_surface_bonds)
+                      root_ids=frozenset(i for i, _ in root.atoms),
+                      reactive=None if reactive is None else frozenset(reactive),
+                      max_degree=DEFAULT_MAX_DEGREE if max_degree is None else max_degree,
+                      proximity=near, release=release,
+                      closed_shell_release=closed_shell_release,
+                      allow_metal_surface_bonds=allow_metal_surface_bonds)
 
     known: dict = {}
 
@@ -267,70 +341,28 @@ def enumerate_network(root: NetworkState, templates, *, framework,
             known[st] = canonical_key(st, framework, perms)
         return known[st]
 
+    def verify(child, key, found):
+        return (resolved_key(child, key, states, found, framework, perms)
+                if verify_keys else (key, 0))
+
     k0 = key_of(root)
-    states, depth, edges = {k0: root}, {k0: 0}, []
-    verdicts, truncated, collisions, parents = [], False, 0, {}
+    states, depth, edges, parents = {k0: root}, {k0: 0}, [], {}
+    verdicts, truncated, collisions = [], False, 0
     frontier = [k0]
     for d in range(max_depth):
-        found, counts, labels, origin = {}, Counter(), {}, {}
-        for src in frontier:
-            st = states[src]
-            for tmpl in templates:
-                last = ck = None
-                for label, before in tmpl.moves(st, ctx):
-                    if before is last:           # one more path to the same state
-                        if ck not in (None, src):
-                            counts[(src, ck, tmpl.name)] += 1
-                        continue
-                    last, ck = before, None
-                    child = ctx.released(before)
-                    if child is None:
-                        continue
-                    if valid is not None and not valid(child):
-                        continue
-                    ck = key_of(child)
-                    if verify_keys:
-                        ck, new_collision = resolved_key(child, ck, states, found,
-                                                     framework, perms)
-                        collisions += new_collision
-                    if ck == src:
-                        continue
-                    counts[(src, ck, tmpl.name)] += 1
-                    labels.setdefault((src, ck, tmpl.name), label)
-                    if ck not in states and ck not in found:
-                        found[ck] = child
-                        origin[ck] = src
-        new = list(found)
-        if beam is not None and len(new) > beam:
-            order = {k: n for n, k in enumerate(new)}
-            ranked = sorted(new, key=lambda k: ((score(found[k]) if score else 0.0),
-                                                order[k]))
-            verdicts.append(Verdict(
-                "network.beam", Severity.INFO,
-                f"depth {d + 1}: kept {beam} of {len(new)} new states", float(len(new)),
-                f"at most {beam} per depth",
-                "dropped by score" if score else "dropped in discovery order",
-                blind_to="channels through the dropped states"))
-            new, truncated = ranked[:beam], True
-        room = max_states - len(states)
-        if len(new) > room:
-            verdicts.append(Verdict(
-                "network.size", Severity.WARN,
-                f"stopped at {max_states} states, depth {d + 1}", float(len(states) + len(new)),
-                f"<= {max_states} states",
-                interpretation="The families branch faster than the depth "
-                               "allows; narrow the reactive atoms, lower the "
-                               "depth, or give a beam with a cheap score."))
-            new, truncated = new[:max(room, 0)], True
-        for k in new:
-            states[k] = found[k]
-            depth[k] = d + 1
-            parents[k] = origin[k]
-        for (src, ck, fam), n in counts.items():
+        step = _one_step(frontier, states, templates, ctx, key_of=key_of, valid=valid,
+                         verify=verify)
+        collisions += step.collisions
+        frontier, limits = _kept_states(step.found, len(states), d + 1, beam=beam,
+                                        score=score, max_states=max_states)
+        verdicts += limits
+        truncated |= bool(limits)
+        for k in frontier:
+            states[k], depth[k], parents[k] = step.found[k], d + 1, step.origin[k]
+        for (src, ck, fam), n in step.counts.items():
             if ck in states:
-                edges.append(NetworkEdge(src, ck, fam, labels[(src, ck, fam)], n,
+                edges.append(NetworkEdge(src, ck, fam, step.labels[(src, ck, fam)], n,
                                          depth[src]))
-        frontier = new
         if not frontier:
             break
     if verify_keys:

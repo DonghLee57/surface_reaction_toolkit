@@ -6,14 +6,8 @@ from dataclasses import dataclass
 
 from ..graphs.elements import STANDARD_VALENCE, is_metal
 from .families import covalent_piece
-from .states import (
-    MoveContext,
-    NetworkState,
-    closed_shell,
-    hill_formula,
-    radical_shell,
-    with_new_bonds,
-)
+from .states import MoveContext, NetworkState, hill_formula, with_new_bonds
+from .valence import closed_shell, radical_shell
 
 __all__ = [
     "Addition12",
