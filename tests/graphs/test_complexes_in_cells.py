@@ -80,11 +80,6 @@ CELLS = {
 }
 
 
-#: 3.9 A across two bridges is within the bond distance of two zirconium atoms
-#: by their tabulated radii; a radius of its own tells the contact from a bond
-NARROW = {"Zr": 1.5}
-
-
 def _as_set(bonds):
     return {tuple(sorted(map(int, b))) for b in bonds}
 
@@ -108,7 +103,7 @@ def test_the_bonds_are_those_it_was_built_with(name, cell):
         fractional = (y - y[0]) @ np.linalg.inv(cell) + rng.integers(0, 2, 3)
         wrapped = (fractional + rng.integers(-3, 4, (n, 3)))[order] @ cell
         here = [symbols[i] for i in order]
-        found = _as_set(bond_pairs(wrapped, here, cell, [True] * 3, radii=NARROW))
+        found = _as_set(bond_pairs(wrapped, here, cell, [True] * 3))
         assert found == {tuple(sorted((int(place[i]), int(place[j])))) for i, j in bonds}
         assert graph_name(dict(enumerate(here)), found) == free
         assert len(connected_pieces(range(n), found)) == 1
@@ -130,10 +125,13 @@ def test_a_ring_holds_by_five_beside_two_bridges():
     assert haptic_donors(0, 2, state.symbols, state.neighbors) == {2}
 
 
-def test_two_metals_across_a_bridge_are_within_reach_of_the_distance_rule():
+def test_two_metals_across_a_bridge_are_not_bonded():
+    """3.9 A is within the bond distance of two zirconium atoms by their radii;
+    without the chlorines between them they would be."""
     symbols, x, bonds = _bridged_half_sandwiches()
-    assert _as_set(bond_pairs(x, symbols)) - _as_set(bonds) == {(0, 1)}
-    assert _as_set(bond_pairs(x, symbols, radii=NARROW)) == _as_set(bonds)
+    assert _as_set(bond_pairs(x, symbols)) == _as_set(bonds)
+    bare = [i for i, s in enumerate(symbols) if s != "Cl"]
+    assert (0, 1) in bond_pairs(x[bare], [symbols[i] for i in bare])
 
 
 @pytest.mark.parametrize("name", ["octahedral, two ligands", "trigonal bipyramidal",

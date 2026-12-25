@@ -134,3 +134,8 @@ def test_describing_a_repository_does_not_write_to_it(tmp_path):
     described = provenance.git_describe(tmp_path)
     assert described["commit"] and described["dirty"] is False
     assert (tmp_path / ".git" / "index").read_bytes() == index
+
+
+def test_a_verdict_prints_what_it_cannot_see_as_such():
+    text = Verdict("a.b", Severity.PASS, "", blind_to="the solvent").format()
+    assert "does not see: the solvent" in text and "NOT affected" not in text
