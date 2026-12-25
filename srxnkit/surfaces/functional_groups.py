@@ -2,7 +2,7 @@
 
 On a hydroxylated oxide or an aminated nitride the sites a precursor reacts
 with are not the top, bridge and hollow positions of a metal layer
-(:mod:`.surface_sites`) but bonded groups: an O-H, an N-H, an Si-H.  A group
+(:mod:`.adsorption_sites`) but bonded groups: an O-H, an N-H, an Si-H.  A group
 is named by its two elements, ``"O-H"`` -- the **parent** bound to the
 surface, then the **terminal** atom a ligand exchange removes -- and found from
 the bonds, covalent radii times ``scale``, among the atoms on the chosen side

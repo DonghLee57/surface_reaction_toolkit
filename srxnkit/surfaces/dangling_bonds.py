@@ -2,7 +2,7 @@
 the missing bonds point.
 
 On a metal the places a molecule binds are the top, bridge and hollow
-positions of the outer layer (:mod:`.surface_sites`); on a hydroxylated oxide
+positions of the outer layer (:mod:`.adsorption_sites`); on a hydroxylated oxide
 they are bonded groups (:mod:`.functional_groups`).  On a covalent surface
 that has been cut and not yet terminated -- Si(100), Ge, GaAs, a nitride, an
 oxide before hydroxylation -- they are the bonds the cut broke: an atom with

@@ -22,7 +22,7 @@ band starts needs no objective, only symbols, positions and bonds.
 The minimizers, saddle searches and result records they build on are
 :mod:`srxnkit.saddles`; judgments about the results -- does a saddle connect
 the endpoints, did the band resolve its maximum -- are
-:mod:`srxnkit.evidence.transitions`.
+:mod:`srxnkit.validation.transition_checks`.
 """
 
 from __future__ import annotations

@@ -187,6 +187,28 @@ mirror images and reports the rest between them.  On Al(110) the mode next to
 the unstable one is very soft, 0.02 eV/A^2: at the usual convergence the energy
 is right to 1 meV and the saddle 0.16 A off.
 
+**Pyrolysis of silanes** (`tests/networks/test_silane_benchmark.py`).  The steps
+found from the reactants alone, with `divalent=("Si",)`, against the reaction
+types of M. T. Swihart and S. L. Girshick, J. Phys. Chem. B 103, 64 (1999),
+table 3, which build on P. Ho, M. E. Coltrin and W. G. Breiland, J. Phys. Chem.
+98, 10138 (1994).  Equivalent ways are counted by hand:
+
+| Step | Ways forward | Ways back |
+|---|---|---|
+| SiH4 = SiH2 + H2 | 6 | 1 |
+| Si2H6 = H3SiSiH + H2 | 6 | 1 |
+| Si2H6 = SiH4 + SiH2 | 6 | 4 |
+| Si3H8 = H3SiSiH + SiH4 | 4 | 4 |
+| Si3H8 = Si2H6 + SiH2 | 7 | 6; 7 with the Si-Si bond |
+| H3SiSiH = H2SiSiH2 | 3 | 4 |
+| H3SiSiHSiH2 = H2SiSiH2 + SiH2 | found | found |
+| cyclo-Si3H6 = H3SiSiH2SiH | 12 | 3 |
+
+The families and `BondChange` both find all of them.  `BondChange` on Si2H6
+reaches the 8 closed-shell states that two silicon and six hydrogen atoms can
+have, counted by a search of its own, and no other; every step has its reverse.
+Rates are not compared: that is tier 3, and needs barriers.
+
 **Gas networks** (`tests/networks/test_network_benchmark.py`).  Sigma-bond
 metathesis with water, against a search written for the test that shares no
 code with the library; states and directed steps have to be the same, one to one:
@@ -202,7 +224,7 @@ code with the library; states and directed steps have to be the same, one to one
 | allyl-PdCl + H2O | 3 | 35 | 94 |
 
 Elementary steps from valence alone have their own exhaustive search
-(`tests/networks/test_bond_changes.py`).
+(`tests/reactions/test_bond_changes.py`).
 
 **Atom numbering** (`tests/paths/test_numbering_benchmark.py`).  Seven pairs of
 structures of five complexes with amides, imides, a cyclopentadienyl,

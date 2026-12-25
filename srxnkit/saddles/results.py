@@ -3,7 +3,7 @@
 Plain records with arrays.  A record states whether its own convergence
 criterion was met (``converged``) and nothing more: whether a converged saddle
 is the right one is a separate judgment, made by
-:mod:`srxnkit.evidence.transitions` from an independent vibrational analysis.
+:mod:`srxnkit.validation.transition_checks` from an independent vibrational analysis.
 """
 
 from __future__ import annotations

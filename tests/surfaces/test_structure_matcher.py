@@ -11,7 +11,6 @@ from ase.build import add_adsorbate, bulk, fcc100, fcc111, make_supercell, molec
 from surface_cases import rutile_110
 
 from srxnkit.atoms import match_structures
-from srxnkit.evidence.verdicts import Severity
 from srxnkit.numerics import rotation_about
 from srxnkit.surfaces import (
     coverage_candidates,
@@ -21,6 +20,7 @@ from srxnkit.surfaces import (
 )
 from srxnkit.surfaces.orientations import Orientation
 from srxnkit.symmetry import crystal_operations, surface_operations
+from srxnkit.validation.verdicts import Severity
 
 METHANOL = molecule("CH3OH")
 

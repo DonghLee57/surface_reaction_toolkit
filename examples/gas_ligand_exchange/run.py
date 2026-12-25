@@ -209,15 +209,15 @@ def build(_args):
 
 
 def _network():
-    from srxnkit.geometry import gas_phase_network
+    from srxnkit.networks import gas_phase_network
     return gas_phase_network(read(OUT / "btbmmo.extxyz"), read(OUT / "cpme.extxyz"),
                              max_depth=1)
 
 
 def network(_args):
     """Every molecule of every depth-1 state relaxed alone; the levels."""
-    from srxnkit.computed_networks import realize_gas_network
-    from srxnkit.networks import molecules_of
+    from srxnkit.networks import realize_gas_network
+    from srxnkit.reactions import molecules_of
 
     t = time.time()
     net = _network()
@@ -240,7 +240,7 @@ def _complexes(edge: int):
     """The reactant and product complexes of ``edge``, as
     :func:`gas_network_bands` builds them (:func:`band_complexes`); and the
     atoms the move changes (indices into the complexes)."""
-    from srxnkit.computed_networks.gas import band_complexes, reactant_structure
+    from srxnkit.networks.compute_gas import band_complexes, reactant_structure
 
     net = _network()
     e = net.edges[edge]

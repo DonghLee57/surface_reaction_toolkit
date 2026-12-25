@@ -30,7 +30,7 @@ knows which.
                return
 
 Judgments about the results -- is it a first-order saddle, does it connect the
-endpoints -- live in :mod:`srxnkit.evidence.transitions`.
+endpoints -- live in :mod:`srxnkit.validation.transition_checks`.
 """
 
 from __future__ import annotations

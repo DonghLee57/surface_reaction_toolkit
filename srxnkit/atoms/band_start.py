@@ -17,7 +17,7 @@ The images can then be polished by IDPP.
 
 **Start check** (:func:`start_report`).  What the images do to the atoms, by
 :func:`~srxnkit.paths.image_report`;
-:func:`~srxnkit.evidence.transitions.band_start_sound` judges it.
+:func:`~srxnkit.validation.transition_checks.band_start_sound` judges it.
 """
 
 from __future__ import annotations

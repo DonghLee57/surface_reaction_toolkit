@@ -23,7 +23,7 @@
                 moved, turned and renumbered, and if not, why
 
 The searches themselves are :mod:`srxnkit.saddles` and :mod:`srxnkit.paths`,
-on flat coordinates; the judgments are :mod:`srxnkit.evidence`.  ASE is
+on flat coordinates; the judgments are :mod:`srxnkit.validation`.  ASE is
 imported lazily and is needed only to call these.
 """
 

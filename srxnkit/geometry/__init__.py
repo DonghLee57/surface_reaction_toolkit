@@ -1,15 +1,8 @@
-"""Structures for reaction networks: networks generated from a slab and a
-molecule, positions for their states' graphs, the reactant and product of
-one step, the structures of one ligand exchange.
+"""Structures from bond graphs: positions for the states of a network, the
+reactant and product of one step, the structures of one ligand exchange.
+Networks themselves are :mod:`srxnkit.networks`.
 
-    structure_networks  :func:`half_reaction_network`,
-                        :func:`coreactant_network`,
-                        :func:`coadsorbed_network`,
-                        :func:`gas_phase_network`: every state a slab and its
-                        molecules (or molecules alone) reach in a few steps,
-                        by reaction families on their bond graphs, reduced by
-                        the slab's symmetry
-    network_states      :func:`build_structure`: a state's structure from its
+    state_structures    :func:`build_structure`: a state's structure from its
                         parent's; :func:`state_of`: the state of a structure;
                         :func:`network_structures`: every state's start;
                         :func:`placement_verdict`: which bonds of a start are
@@ -24,21 +17,15 @@ one step, the structures of one ligand exchange.
 
 from __future__ import annotations
 
-from . import embedding, exchange, network_states, structure_networks
+from . import embedding, exchange, state_structures
 from .embedding import APART_SCALE, Embedding, embed_graph
 from .exchange import LIFT_A, Ligand, band_end_structure, ligands, product_structure
-from .network_states import (
+from .reaction_pairs import ReactionPair, reaction_pairs
+from .state_structures import (
     build_structure,
     network_structures,
     placement_verdict,
     state_of,
-)
-from .reaction_pairs import ReactionPair, reaction_pairs
-from .structure_networks import (
-    coadsorbed_network,
-    coreactant_network,
-    gas_phase_network,
-    half_reaction_network,
 )
 
 __all__ = [
@@ -49,19 +36,14 @@ __all__ = [
     "ReactionPair",
     "band_end_structure",
     "build_structure",
-    "coadsorbed_network",
-    "coreactant_network",
     "embed_graph",
     "embedding",
     "exchange",
-    "gas_phase_network",
-    "half_reaction_network",
     "ligands",
-    "network_states",
     "network_structures",
     "placement_verdict",
     "product_structure",
     "reaction_pairs",
     "state_of",
-    "structure_networks",
+    "state_structures",
 ]
