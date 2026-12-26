@@ -86,14 +86,14 @@ def evaluate_precursor_blocking(atoms: Atoms, free_sites: Sequence, precursor: A
                                 occupied: int | None = None) -> BlockingReport:
     """Which of ``free_sites`` of ``atoms`` the whole ``precursor`` can come to.
 
-    ``free_sites`` are records numbered as in ``atoms``, such as
-    ``GCMCResult.open_sites`` or the groups of a bare slab; there may be none.
+    ``free_sites`` are records numbered as in ``atoms``, such as those of
+    :func:`~srxnkit.surfaces.functional_groups.find_groups`; there may be none.
     ``binding_atom`` faces the site (default: the metal), ``distance_A`` from the atom
     that holds it (default:
     :func:`~srxnkit.graphs.contacts.contact_distance`), and the precursor is tilted by at
     most ``max_tilt_deg``.  ``occupied`` -- how many sites inhibitors hold; by default the
-    inhibitor groups in the roles of ``atoms``, one site each: give
-    ``len(result.occupied_sites)`` when some hold two.  The same ``seed`` tries the same
+    inhibitor groups in the roles of ``atoms``, one site each: give the number when
+    some hold two.  The same ``seed`` tries the same
     orientations, on every site, so two surfaces are compared alike.
     """
     check_settings(positive=dict(orientation_tries=orientation_tries),

@@ -7,9 +7,12 @@ pytest.importorskip("ase")
 
 from ase import Atoms
 from ase.build import fcc111
+from silylated import METHYL, branch, covered, hydroxyls
 
+from srxnkit.graphs import StructureRoles, attach_roles
 from srxnkit.surfaces.functional_groups import (
     find_groups,
+    find_ligands,
     group_clearance_A,
     group_density_per_nm2,
 )
@@ -94,3 +97,27 @@ def test_a_group_under_another_atom_has_a_narrow_channel():
     below = group_clearance_A(under, find_groups(under, "O-H", side="bottom"),
                               side="bottom")
     assert np.all(np.isinf(below))
+
+
+def test_a_whole_ligand_is_a_site():
+    """Methyls on aluminum with their hydrogens; what is held twice is no ligand, nor is
+    a piece of the solid."""
+    slab = hydroxyls(2, 7.0)
+    grown = covered(slab, range(4), Atoms(*branch(("Al", [METHYL, METHYL]))))
+    ligands = find_ligands(grown, "Al-C")
+    assert len(ligands) == 8 and [g.orbit for g in ligands] == list(range(1, 9))
+    for g in ligands:
+        assert grown[g.parent].symbol == "Al" and grown[g.terminal].symbol == "C"
+        assert [grown[i].symbol for i in g.rest] == ["H"] * 3
+        assert (grown.get_distances(g.terminal, list(g.rest), mic=True) < 1.2).all()
+    assert [(g.parent, g.terminal, g.rest) for g in find_ligands(slab, "O-H")] == [
+        (g.parent, g.terminal, ()) for g in find_groups(slab, "O-H", operations=())]
+
+    bridge = Atoms("AlOAl", [[0, 0, 5], [1.7, 0, 5.2], [3.4, 0, 5]], cell=[20, 20, 20])
+    assert find_groups(bridge, "Al-O", side="both") and not find_ligands(
+        bridge, "Al-O", side="both")
+    hydride = Atoms("SiOH", [[0, 0, 0], [0, 0, 1.63], [0, 0, 2.6]], cell=[20, 20, 20])
+    big = hydride + Atoms("Si4", [[8, 8, 0], [8, 0, 0], [0, 8, 0], [12, 12, 0]])
+    assert len(find_ligands(big, "Si-O", side="both")) == 1
+    attach_roles(big, StructureRoles.from_atoms({"substrate": range(len(big))}))
+    assert not find_ligands(big, "Si-O", side="both")

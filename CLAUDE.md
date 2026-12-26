@@ -2,6 +2,23 @@
 
 - **Rule held by a test**: each layer imports only the layers before it in
   `srxnkit.LAYERS` (`tests/test_layers.py`).
+- **Scope boundary** (`tests/test_scope.py`):
+  - **In `srxnkit`**: analysis of reactions on a potential energy surface:
+    numerics, validation by verdicts, symmetry, bond graphs and chemical
+    roles, reaction families and steps without templates, structures from
+    graphs, searches for saddles and paths, vibrational modes and descents,
+    slabs, sites, coordination and placements, geometric checks of steric
+    fit and of the sites a precursor reaches, and structure matching.
+  - **In `msdep`, or another package built on srxnkit**: thermochemistry
+    (partition functions, free energies, chemical potentials), rate
+    constants, microkinetics, grand canonical and kinetic Monte Carlo,
+    deposition cycles with their growth and selectivity, and process
+    simulation.
+  - Before adding a new module or feature, verify it belongs to PES
+    reaction/structure/geometry analysis. If it requires
+    temperature/pressure ensembles, chemical potentials, rate laws, or
+    time-evolving deposition cycles, it belongs in `msdep`, not `srxnkit`.
+  - `docs/MSDEP_HANDOFF.md` says what `msdep` imports.
 - **General code**:
   - library code works for any crystal, surface or molecule, and is reduced
     by symmetry;

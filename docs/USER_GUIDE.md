@@ -13,7 +13,8 @@ each part of the library, are in [`examples/`](../examples/README.md).
 - [5. The layers](#5-the-layers)
 - [6. Reading a result that is not trusted](#6-reading-a-result-that-is-not-trusted)
 - [7. Troubleshooting](#7-troubleshooting)
-- [8. Limits](#8-limits)
+- [8. Limits, and where `srxnkit` stops and `msdep` begins](#8-limits-and-where-srxnkit-stops-and-msdep-begins)
+  - [8.2 What `msdep` imports](#82-what-msdep-imports)
 - [9. Settings on one page](#9-settings-on-one-page)
 - [10. Speed](#10-speed)
 
@@ -517,113 +518,64 @@ assert np.allclose(adduct.positions[14:19], surface.positions[14:19])
 - Atoms that the symmetry of the surface exchanges must have the same role;
   otherwise the network is refused, and `symmetry=False` builds it.
 
-### 4.7 How much an inhibitor covers, and what it leaves open
+### 4.7 What an inhibitor leaves open
 
-`run_off_lattice_gcmc` fills the reactive groups of a surface by grand canonical Monte
-Carlo.  The groups need no order: an amorphous surface is as good as a crystal.  An
-inhibitor is what it leaves (`fragment`) and what it comes as (`intact`), and both must
-find room; two inhibitors that leave the same group can so cover a surface differently
-(G. Kim, S. Han and Y. Kang, arXiv:2610.22911).  `evaluate_precursor_blocking` then
-says which of the groups left a precursor still reaches.  SiCl<sub>4</sub> on 16 hydroxyls,
-which leaves SiCl<sub>3</sub>:
+`surfaces.steric_fit` says whether a rigid molecule has room on a site, among all that is
+there, periodic images included.  The sites need no order: an amorphous surface is as good
+as a crystal.  Here eight of 16 hydroxyls get an SiCl<sub>3</sub>, each in the first of 24
+orientations that is clear:
 
 ```python
 import numpy as np
 from ase import Atoms
 from ase.build import molecule
-from srxnkit.surfaces import (
-    GCMCSettings,
-    GCMCSpecies,
-    evaluate_precursor_blocking,
-    run_off_lattice_gcmc,
-)
+from srxnkit.graphs.contacts import CONTACT_SCALE
+from srxnkit.surfaces import evaluate_precursor_blocking, find_groups
+from srxnkit.surfaces.steric_fit import Body, Surroundings, anchors_of, random_turns
 
 flat = np.array([[4.6 * i, 4.6 * j, 5.0] for i in range(4) for j in range(4)])
 silica = Atoms("Si16O16H16", np.vstack([flat, flat + [0, 0, 1.63], flat + [0, 0, 2.60]]),
                cell=[18.4, 18.4, 25.0], pbc=(True, True, False))
-whole = molecule("SiCl4")                              # Si first
-species = GCMCSpecies("SiCl3", fragment=whole[:4], intact=whole, intact_binding=4,
-                      reaction_energy_eV=-0.8)
-settings = GCMCSettings(temperature_K=423.0, delta_mu_eV=0.0, n_steps=600)
-covered = run_off_lattice_gcmc(silica, species, settings)
-print(len(covered.occupied_sites), round(covered.coverage_nm2, 2), covered.acceptance_rates)
+body, rng = Body.of(molecule("SiCl4")[:4]), np.random.default_rng(0)       # Si binds
 
-x = 1.96 * np.array([[0, 0, 0], [1, 0, 0], [-0.5, 0.75**0.5, 0], [-0.5, -0.75**0.5, 0]])
-probe = Atoms("AlC3", x)                               # Al(CH3)3 without its H
-left = evaluate_precursor_blocking(covered.atoms, covered.open_sites, probe)
-assert left.total_sites == 16 and left.unreacted_sites == len(covered.free_sites)
-print(left.accessible_sites, round(left.blocking_efficiency, 2))
+covered, held = silica.copy(), 0
+for oxygen in range(16, 32, 2):
+    group = next(g for g in find_groups(covered, "O-H", side="both", operations=())
+                 if g.parent == oxygen)
+    anchor, = anchors_of(covered, [group])
+    x, there = covered.get_positions(), np.ones(len(covered), bool)
+    there[list(anchor.leaving)] = False                                    # its H goes
+    center = x[oxygen] + anchor.offset(covered, "Si")
+    poses = body.x @ (anchor.axis @ random_turns(rng, 24, 60.0)).transpose(0, 2, 1)
+    around = Surroundings(covered.get_chemical_symbols(), covered.cell[:], covered.pbc)
+    clear = around.fits(body, poses, center, x, there,
+                        Surroundings.bonds_from(covered, [anchor]), CONTACT_SCALE)
+    if clear.any():
+        covered = covered[there] + Atoms(body.symbols, center + poses[clear.argmax()])
+        held += 1
 ```
 
-- **`delta_mu_eV`** is the chemical potential of the inhibitor less that of the byproduct.
-  Pressures and entropies go into it, and srxnkit does not calculate it.
-- **Energies.**  Without a potential `reaction_energy_eV` stands for every site.  With
-  `energy=`, an ASE calculator or a function of the structure, it is only what the gas side
-  adds; `relax_steps` relaxes each trial, a relaxation for every step that finds room.
-- **`mean_fraction()`** is an average over the second half of the run.  It is one over
-  arrangements only while molecules come and go.  Far above the reaction energy they only
-  come, `gcmc.reversible` says so, and the coverage is where the layer stopped: compare
-  the means of several `seed`s.  Below that, `intact` changes how often a step succeeds
-  and not the average.
-- **One after the other.**  Give the next inhibitor `covered.atoms` and
-  `sites=covered.open_sites`; the first stays where it is.
-- **`covered.atoms` has roles**, so `half_reaction_network` goes on from it with the
-  inhibitor left alone.
-- Example 07 compares two silylating agents.
-
-### 4.8 Several species, two sites at once, rates, and cycles
-
-`run_off_lattice_gcmc` takes a list of species as well.  They compete for the sites, each at
-its own `delta_mu_eV`.  One with `denticity=2` holds two neighboring sites: by one atom
-between them, or by the two atoms of `binding`.
-
-`run_off_lattice_kmc` fills the same sites by rates, for a time.  The rates come from you;
-`clear_fraction` is the part of the orientations tried that have room.
-
-`run_deposition_cycles` runs such pulses one after the other.  Each finds its sites on the
-surface the last one left: here SiCl<sub>4</sub> on hydroxyls, then water where chlorine is.
+`evaluate_precursor_blocking` puts a whole precursor on each hydroxyl that is left, as near
+as two atoms that are not bonded come, and calls the site blocked when no orientation is
+clear (the probe of G. Kim, S. Han and Y. Kang, arXiv:2610.22911):
 
 ```python
-from srxnkit.surfaces import (
-    DepositionSettings,
-    KMCSettings,
-    PulseSpec,
-    find_groups,
-    run_deposition_cycles,
-    run_off_lattice_kmc,
-)
-
-bridge = GCMCSpecies("SiCl2", Atoms("SiCl2", [[0, 0, 0], [0, 1.66, 1.2], [0, -1.66, 1.2]]),
-                     denticity=2, pair_distance_A=4.6, bond_length_A=2.5,
-                     reaction_energy_eV=-1.0, delta_mu_eV=-0.1)
-both = run_off_lattice_gcmc(silica, [species, bridge], settings)
-print({name: (c.n_adsorbed, round(c.coverage_nm2, 2)) for name, c in both.by_species.items()})
-
-pulse = run_off_lattice_kmc(silica, species, sites=find_groups(silica, "O-H"),
-                            rate_fn=lambda site, one, clear_fraction, state: 2.0 * clear_fraction,
-                            settings=KMCSettings(pulse_time_s=5.0, max_events=100))
-print(pulse.stopped, pulse.coverage_at([0.1, 1.0, 5.0]).round(2))
-
-hydroxyl = GCMCSpecies("OH", Atoms("OH", [[0, 0, 0], [0.5, 0, 0.83]]), reaction_energy_eV=-0.8)
-grown = run_deposition_cycles(silica, [
-    PulseSpec("SiCl4", species, site_finder="O-H", gcmc_settings=settings),
-    PulseSpec("H2O", hydroxyl, site_finder="Si-Cl", gcmc_settings=settings, role="coreactant"),
-], settings=DepositionSettings(n_cycles=2, impurity_elements=("Cl", "H")))
-for c in grown.cycles:
-    print(c.cycle, c.pulse_counts, round(c.gpc_A, 2), c.site_counts)
-assert grown.verdicts.trusted and len(grown.trajectory) == 5
+left = find_groups(covered, "O-H", side="both", operations=())
+flat_methyls = 1.96 * np.array([[0, 0, 0], [1, 0, 0], [-0.5, 0.75**0.5, 0],
+                                [-0.5, -0.75**0.5, 0]])
+probe = Atoms("AlC3", flat_methyls)                    # Al(CH3)3 without its H
+report = evaluate_precursor_blocking(covered, left, probe, occupied=held)
+assert report.total_sites == 16 == held + report.unreacted_sites
+print(held, report.accessible_sites, round(report.blocking_efficiency, 2))
 ```
 
-- **`site_finder`** is a pair of elements, the atom that stays and the one that leaves with
-  all it holds (`find_ligands`), `"dangling"`, or your own function of the structure.
-- **Nothing moves between pulses** unless `relax_steps` or `post_pulse_hook` does it: a
-  relaxation, or a short anneal with your calculator.  Without that thickness and
-  composition are those of stacked fragments.
-- **`selectivity(on_one, on_other)`** compares two runs, cycle by cycle.
-- **A two-site species needs its own reaction energy**, for both bonds.  Its orientations
-  are a rock about the line of the two sites and a half turn (any turn when one atom binds).
-- `gcmc.bonds_kept` fails when a relaxation took a fragment or an inhibitor apart.
-- Example 08 does this with Al(CH<sub>3</sub>)<sub>3</sub> and water, with and without an inhibitor.
+- **`occupied`** is how many sites inhibitors hold.  When the surface carries roles it is
+  the number of inhibitor groups.
+- **Geometry only.**  Nothing bends or moves aside, and nothing is weighed by an energy.
+  The verdict `blocking.orientations` warns when many sites were reached in one orientation
+  only: raise `orientation_tries`.
+- **Which sites an inhibitor takes** at a temperature and a pressure is for `msdep`
+  ([8.2](#82-what-msdep-imports)).
 
 ## 5. The layers
 
@@ -709,8 +661,7 @@ artifact as types (`MinimumArtifact`, `SaddleArtifact`, `PathArtifact`,
 `place_molecule`, `adsorption_candidates`, `dissociated_candidates`,
 `generate_slabs`, `bidentate_candidates`, `coverage_candidates`, `coordination_numbers`,
 `relax_candidates`, `scan_slab_size` with `smallest_converged`,
-`run_off_lattice_gcmc`, `run_off_lattice_kmc`, `run_deposition_cycles`, `selectivity`,
-`evaluate_precursor_blocking`, and pictures.
+`find_ligands`, `evaluate_precursor_blocking`, `steric_fit`, and pictures.
 
 ### networks
 A reaction network from beginning to end.
@@ -800,14 +751,10 @@ coordinates.
 **`ValueError`: ... not finite.**  A coordinate is not a number, mostly from a
 relaxation that blew up.  The message names the atoms; look at the step before.
 
-## 8. Limits
+## 8. Limits, and where `srxnkit` stops and `msdep` begins
 
-- No thermochemistry: partition functions, free energies, rates and
-  microkinetics are left to other packages.
-- `run_off_lattice_gcmc` counts what fits and pays, not how fast it comes.  Its molecules
-  are rigid unless relaxed, and hold one group or two.  No step turns a molecule on one
-  site into one on two: they come and go, as competing species.
-- `run_off_lattice_kmc` knows no barrier, pressure or diffusion: only the rates it is given.
+### 8.1 Limits
+
 - A network holds the steps its families, reach and depth allow.  ARTn can show
   that a minimum is missing, not that none is.
 - Bonds are read from distances.  A bond half broken is one or the other.
@@ -815,7 +762,48 @@ relaxation that blew up.  The message names the atoms; look at the step before.
   flags a polar one.
 - A saddle that passes every check is a saddle of this step.  That none is
   lower is not shown; `connected_path(..., lower_routes=True)` looks for one.
+- `surfaces.steric_fit` and `evaluate_precursor_blocking` take molecules as rigid.
 - `docs/CASE_LOG.md` lists every failure found so far and what became of it.
+
+### 8.2 What `msdep` imports
+
+- **In `srxnkit`**: analysis of reactions on a potential energy surface: numerics,
+  validation by verdicts, symmetry, bond graphs and chemical roles, reaction families
+  and steps without templates, structures from graphs, searches for saddles and paths,
+  vibrational modes and descents, slabs, sites, coordination and placements, geometric
+  checks of steric fit and of the sites a precursor reaches, and structure matching.
+- **In `msdep`, or another package built on srxnkit**: thermochemistry (partition
+  functions, free energies, chemical potentials), rate constants, microkinetics, grand
+  canonical and kinetic Monte Carlo, deposition cycles with their growth and
+  selectivity, and process simulation.
+
+What is meant to be imported from outside, and stays where it is:
+
+| From | Names |
+|---|---|
+| `srxnkit.surfaces` | `generate_slabs`, `find_adsorption_sites`, `find_dangling_bonds`, `find_groups`, `find_ligands`, `coordination_numbers`, `evaluate_precursor_blocking`, `vacuum_gap` |
+| `srxnkit.surfaces.steric_fit` | `Body`, `Surroundings`, `anchors_of`, `random_turns`, `random_pair_turns` |
+| `srxnkit.graphs` | `StructureRoles`, `AtomRole`, `attach_roles`, `read_roles` |
+| `srxnkit.graphs.bonds`, `srxnkit.graphs.contacts` | `bond_pairs`; `contact_distance` |
+| `srxnkit.numerics` | `neighbors_within`, `minimum_image` |
+| `srxnkit.atoms` | `minimum_energy_path`, `find_saddle`, `modes_from_calculator`, `match_structures` |
+| `srxnkit.networks` | `half_reaction_network`, `coreactant_network`, `explore_network` |
+| `srxnkit.geometry` | `placement_verdict` |
+| `srxnkit.validation.verdicts` | `Verdict`, `GuardReport` |
+| `srxnkit.validation.role_checks` | `inhibitor_intact` |
+
+What `msdep` adds:
+
+| It calculates | From |
+|---|---|
+| chemical potentials $\Delta\mu(T, P)$, free energies | energies of minima and their modes |
+| rates $k(T, P)$ by transition state theory | barriers, modes at the saddle, the verdicts on both |
+| coverages, by GCMC and kMC off any lattice | sites, `steric_fit`, energies of a calculator |
+| deposition cycles: growth per cycle, roughness, selectivity | all of these, pulse after pulse |
+
+A result carries its verdicts along: `GuardReport.absorb` takes those of what it was
+built from, and `trusted` is false when one of them failed.  The equations and exact tests
+for the sampling are in [MSDEP_HANDOFF.md](MSDEP_HANDOFF.md).
 
 ## 9. Settings on one page
 
@@ -829,9 +817,6 @@ Every search and network takes its settings as keywords, or as one frozen record
 | a saddle from a guess | `atoms.find_saddle` | `atoms.SaddleSearchSettings` | `method`, `settings`, `true_saddle` |
 | a barrier between two minima | `atoms.minimum_energy_path` | `atoms.MinimumPathSettings` | `settings`, `refine`, `max_bands` |
 | a path through intermediates | `atoms.connected_path` | `atoms.ConnectedPathSettings` | `max_cycles`, `explore`, `lower_routes` |
-| an inhibitor's coverage | `surfaces.run_off_lattice_gcmc` | `surfaces.GCMCSettings`, always | `delta_mu_eV`, `n_steps`, `relax_steps`, `seed` |
-| a pulse by rates | `surfaces.run_off_lattice_kmc` | `surfaces.KMCSettings`, always | `pulse_time_s`, `max_events` |
-| deposition cycles | `surfaces.run_deposition_cycles` | `surfaces.DepositionSettings`, always; each `PulseSpec` its own | `n_cycles`, `min_vacuum_A`, `growth_elements` |
 | precursor on a surface | `networks.half_reaction_network` | `networks.HalfReactionSettings` | `group`, `max_depth`, `families`, `reactive_roles` |
 | co-reactant on what is left | `networks.coreactant_network` | `networks.CoreactantSettings` | `center`, `reach` |
 | two molecules on one surface | `networks.coadsorbed_network` | `networks.CoadsorptionSettings` | `reach_A`, `allow_radicals` |

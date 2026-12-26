@@ -23,22 +23,18 @@
   card, under MPI, with files in one directory, or that does not pickle is used in one
   process, with a warning (`numerics.calculator_parallel_safe`, `calculator_workers`);
   one that does not pickle was an error.
-- `surfaces.run_off_lattice_gcmc`: how much of a surface an inhibitor covers, by grand
-  canonical Monte Carlo on reactive groups without order, where both the whole molecule
-  and what it leaves must find room (after arXiv:2610.22911).
-  `surfaces.evaluate_precursor_blocking`: which of the groups left a precursor reaches.
-  Example 07.
-- `run_off_lattice_gcmc` with several species that compete, each at its chemical potential,
-  and with molecules on two sites (`GCMCSpecies.denticity`); `GCMCResult.by_species`,
-  `mean_counts`, and the verdict `gcmc.bonds_kept` after a relaxation.
-- `surfaces.run_off_lattice_kmc`: the same sites filled by rates that the caller gives.
-- `surfaces.run_deposition_cycles`: pulses in cycles, each on the sites the last one left,
-  with growth, loading, composition, impurities and roughness by cycle;
-  `surfaces.selectivity`. `surfaces.find_ligands`: ligands as sites. Example 08.
+- `surfaces.evaluate_precursor_blocking`: which of the sites an inhibitor leaves a whole
+  precursor still reaches (after arXiv:2610.22911); `surfaces.steric_fit`: whether a rigid
+  molecule has room on one site or two, on any surface. `surfaces.find_ligands`: ligands
+  with all they hold, as sites.
+- The scope in writing: thermochemistry, rates, Monte Carlo and deposition cycles belong to
+  `msdep`, a package built on this one (`docs/MSDEP_HANDOFF.md`, `tests/test_scope.py`).
+  Monte Carlo and deposition cycles were in the repository between releases and are gone
+  again; they are at commit `d027391`.
 - The keys of every artifact as types: `atoms.artifact_types`,
   `networks.artifact_types`.
 - User guide: roles, all settings on one page, speed.
-- Eight examples that check their own results and write the same set of files (tables,
+- Six examples that check their own results and write the same set of files (tables,
   JSON, structures, figures): slabs and sites, adsorption and coverage, bands and
   saddles, roles in a network, connected paths and matching, speed.
   `tests/test_examples.py` runs them.

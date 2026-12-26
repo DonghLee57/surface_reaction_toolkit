@@ -35,9 +35,25 @@ other:
 * **Comparison**: whether two structures are the same one, moved, turned and
   renumbered, and if not, why.
 
-Any ASE calculator can be used. Thermochemistry is out of scope: partition
-functions, free energies, rates and microkinetics belong to the packages that
-build on srxnkit.
+* **Steric access**: whether a rigid molecule has room on a site, and which sites
+  an inhibitor leaves to a precursor.
+
+Any ASE calculator can be used.
+
+## Scope and boundaries
+
+| In `srxnkit` | Out of scope: `msdep`, or another package built on srxnkit |
+|---|---|
+| analysis of reactions on a potential energy surface: numerics, validation by verdicts, symmetry, bond graphs and chemical roles, reaction families and steps without templates, structures from graphs, searches for saddles and paths, vibrational modes and descents, slabs, sites, coordination and placements, geometric checks of steric fit and of the sites a precursor reaches, and structure matching. | thermochemistry (partition functions, free energies, chemical potentials), rate constants, microkinetics, grand canonical and kinetic Monte Carlo, deposition cycles with their growth and selectivity, and process simulation. |
+
+srxnkit hands over structures (`Atoms` that carry their `StructureRoles`), barriers,
+vibrational modes, the evidence for each (`Verdict`, `GuardReport`), and which sites
+a molecule fits on. `msdep`, a separate package for simulating deposition, is where
+temperature, pressure and time come in: it takes these to calculate thermochemistry
+and rates, sample coverages by GCMC and kMC, and run deposition cycles. srxnkit never
+imports it. The names meant for it are in the
+[user guide](docs/USER_GUIDE.md#82-what-msdep-imports), the equations and tests in
+[docs/MSDEP_HANDOFF.md](docs/MSDEP_HANDOFF.md).
 
 ## Install
 
@@ -131,7 +147,7 @@ flowchart TB
 | `saddles` | dimer, ARTn, eigenvector following, minimization |
 | `paths` | first images, elastic bands, strings, numbering of ligands |
 | `atoms` | minima, saddles and paths of ASE structures, with their checks; comparison |
-| `surfaces` | slabs, sites, coordination, dangling bonds, reactive groups, placements, coverage |
+| `surfaces` | slabs, sites, coordination, dangling bonds, reactive groups, placements, coverages, steric access |
 | `networks` | reaction networks: generated, relaxed, pruned, given barriers, drawn |
 
 ## Validation

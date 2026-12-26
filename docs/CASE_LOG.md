@@ -746,7 +746,10 @@ What one item costs where processes are used, and what starting them costs (Wind
 
 ## C24: an inhibitor on silanols by Monte Carlo
 
-DMATMS and HMDS on disordered silanols, 4.1 per nm2, rigid molecules (example 07).
+DMATMS and HMDS on disordered silanols, 4.1 per nm2, rigid molecules.
+The Monte Carlo and the cycles of this section were taken out of srxnkit afterwards, as out
+of scope; code, tests and example are at commit `d027391`, the rules in
+`docs/MSDEP_HANDOFF.md`.  F105 is still held by a test here.
 
 | No. | Where | What went wrong | Cause | What was done | Held by | State |
 |---|---|---|---|---|---|---|
@@ -762,7 +765,10 @@ DMATMS and HMDS on disordered silanols, 4.1 per nm2, rigid molecules (example 07
 
 ## C25: Al(CH3)3 and water in cycles on silanols
 
-Rigid molecules, one or two hydroxyls for each aluminum, water for the methyls (example 08).
+Rigid molecules, one or two hydroxyls for each aluminum, water for the methyls.
+The Monte Carlo and the cycles of this section were taken out of srxnkit afterwards, as out
+of scope; code, tests and example are at commit `d027391`, the rules in
+`docs/MSDEP_HANDOFF.md`.
 
 | No. | Where | What went wrong | Cause | What was done | Held by | State |
 |---|---|---|---|---|---|---|

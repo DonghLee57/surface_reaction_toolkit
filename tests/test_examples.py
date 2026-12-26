@@ -115,8 +115,8 @@ def numbers(value):
         yield value
 
 
-def test_there_are_eight_numbered_examples():
-    assert len(NUMBERED) == 8
+def test_there_are_six_numbered_examples():
+    assert len(NUMBERED) == 6
 
 
 @pytest.mark.parametrize("name", NUMBERED)

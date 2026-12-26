@@ -28,7 +28,8 @@ def test_the_programs_run(name):
             exec(program, names)  # noqa: S102 -- our own text
 
 
-@pytest.mark.parametrize("name", ["README.md", "docs/USER_GUIDE.md", "docs/MODULE_MAP.md"])
+@pytest.mark.parametrize("name", ["README.md", "docs/USER_GUIDE.md", "docs/MODULE_MAP.md",
+                                  "docs/MSDEP_HANDOFF.md"])
 def test_every_name_of_the_library_exists(name):
     """``layer.module.name`` and ``layer.name`` in code marks can be found."""
     import importlib

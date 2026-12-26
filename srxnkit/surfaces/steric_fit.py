@@ -11,6 +11,22 @@ atoms apart by a scale times their van der Waals radii
 
 Atoms joined by one or two bonds, across the bond to the site too, are never a
 contact.  Nothing here needs the sites to repeat: they are looked at one by one.
+
+Which of 24 orientations of ``fragment`` have room on the first of ``groups``::
+
+    anchor = anchors_of(atoms, groups)[0]
+    body, x = Body.of(fragment), atoms.get_positions()
+    around = Surroundings(atoms.get_chemical_symbols(), atoms.cell[:], atoms.pbc)
+    there = np.ones(len(atoms), bool)
+    there[list(anchor.leaving)] = False
+    turns = random_turns(np.random.default_rng(0), 24, 60.0)
+    poses = body.x @ (anchor.axis @ turns).transpose(0, 2, 1)
+    center = x[anchor.parent] + anchor.offset(atoms, body.symbols[body.binding[0]])
+    clear = around.fits(body, poses, center, x, there,
+                        Surroundings.bonds_from(atoms, [anchor]), CONTACT_SCALE)
+
+``center + poses[k]`` is where the atoms go.  The functions choose nothing by energy
+and keep no state: whoever fills a surface decides what comes next.
 """
 
 from __future__ import annotations
