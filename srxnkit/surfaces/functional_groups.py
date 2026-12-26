@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from ..graphs.bonds import BOND_SCALE, radii_of
+from ..graphs.roles import AtomRole, read_roles
 from ..numerics import check_positions, minimum_image
 
 if TYPE_CHECKING:
@@ -56,6 +57,19 @@ def _parse(pattern: str) -> tuple:
     return parts[0], parts[1]
 
 
+def _middle(atoms, z: np.ndarray) -> float:
+    """The height that parts the two sides of a slab: the mean over its atoms, without
+    what the roles kept with it say is no part of the solid.  A layer of inhibitor would
+    lift the mean above the groups under it."""
+    try:
+        roles = read_roles(atoms)
+    except ValueError:                                  # of another structure
+        roles = None
+    solid = [] if roles is None else sorted(roles.of(AtomRole.SUBSTRATE,
+                                                     AtomRole.REACTIVE_GROUP))
+    return float(z[solid].mean() if solid else z.mean())
+
+
 def find_groups(atoms: Atoms, pattern: str = "O-H", *, side: str = "top",
                 operations: Iterable[SymmetryOperation] | None = None,
                 scale: float = BOND_SCALE) -> list:
@@ -65,6 +79,8 @@ def find_groups(atoms: Atoms, pattern: str = "O-H", *, side: str = "top",
     ``operations`` -- the slab's layer operations -- are found from the slab
     when not given (:func:`srxnkit.symmetry.surface_operations`); ``()``
     makes each group its own orbit, for a caller that only counts them.
+    A side is what lies beyond the mean height of the atoms, those of the solid
+    alone when the slab carries roles (:func:`~srxnkit.graphs.roles.read_roles`).
 
     A terminal atom bonded to two parents -- a bridging hydrogen -- belongs to
     the nearer one; a parent carrying two terminals is two groups.
@@ -76,7 +92,7 @@ def find_groups(atoms: Atoms, pattern: str = "O-H", *, side: str = "top",
     x = check_positions(atoms.get_positions())
     cell = np.asarray(atoms.cell, float)
     pbc = np.asarray(atoms.pbc, bool)
-    mid = float(x[:, 2].mean())
+    mid = _middle(atoms, x[:, 2])
     r = radii_of(symbols)
     parents = np.array([i for i, s in enumerate(symbols) if s == parent_el], int)
     pairs = []

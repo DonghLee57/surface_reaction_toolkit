@@ -517,6 +517,60 @@ assert np.allclose(adduct.positions[14:19], surface.positions[14:19])
 - Atoms that the symmetry of the surface exchanges must have the same role;
   otherwise the network is refused, and `symmetry=False` builds it.
 
+### 4.7 How much an inhibitor covers, and what it leaves open
+
+`run_off_lattice_gcmc` fills the reactive groups of a surface by grand canonical Monte
+Carlo.  The groups need no order: an amorphous surface is as good as a crystal.  An
+inhibitor is what it leaves (`fragment`) and what it comes as (`intact`), and both must
+find room; two inhibitors that leave the same group can so cover a surface differently
+(G. Kim, S. Han and Y. Kang, arXiv:2610.22911).  `evaluate_precursor_blocking` then
+says which of the groups left a precursor still reaches.  SiCl<sub>4</sub> on 16 hydroxyls,
+which leaves SiCl<sub>3</sub>:
+
+```python
+import numpy as np
+from ase import Atoms
+from ase.build import molecule
+from srxnkit.surfaces import (
+    GCMCSettings,
+    GCMCSpecies,
+    evaluate_precursor_blocking,
+    run_off_lattice_gcmc,
+)
+
+flat = np.array([[4.6 * i, 4.6 * j, 5.0] for i in range(4) for j in range(4)])
+silica = Atoms("Si16O16H16", np.vstack([flat, flat + [0, 0, 1.63], flat + [0, 0, 2.60]]),
+               cell=[18.4, 18.4, 25.0], pbc=(True, True, False))
+whole = molecule("SiCl4")                              # Si first
+species = GCMCSpecies("SiCl3", fragment=whole[:4], intact=whole, intact_binding=4,
+                      reaction_energy_eV=-0.8)
+settings = GCMCSettings(temperature_K=423.0, delta_mu_eV=0.0, n_steps=600)
+covered = run_off_lattice_gcmc(silica, species, settings)
+print(len(covered.occupied_sites), round(covered.coverage_nm2, 2), covered.acceptance_rates)
+
+x = 1.96 * np.array([[0, 0, 0], [1, 0, 0], [-0.5, 0.75**0.5, 0], [-0.5, -0.75**0.5, 0]])
+probe = Atoms("AlC3", x)                               # Al(CH3)3 without its H
+left = evaluate_precursor_blocking(covered.atoms, covered.open_sites, probe)
+assert left.total_sites == 16 and left.unreacted_sites == len(covered.free_sites)
+print(left.accessible_sites, round(left.blocking_efficiency, 2))
+```
+
+- **`delta_mu_eV`** is the chemical potential of the inhibitor less that of the byproduct.
+  Pressures and entropies go into it, and srxnkit does not calculate it.
+- **Energies.**  Without a potential `reaction_energy_eV` stands for every site.  With
+  `energy=`, an ASE calculator or a function of the structure, it is only what the gas side
+  adds; `relax_steps` relaxes each trial, a relaxation for every step that finds room.
+- **`mean_fraction()`** is an average over the second half of the run.  It is one over
+  arrangements only while molecules come and go.  Far above the reaction energy they only
+  come, `gcmc.reversible` says so, and the coverage is where the layer stopped: compare
+  the means of several `seed`s.  Below that, `intact` changes how often a step succeeds
+  and not the average.
+- **One after the other.**  Give the next inhibitor `covered.atoms` and
+  `sites=covered.open_sites`; the first stays where it is.
+- **`covered.atoms` has roles**, so `half_reaction_network` goes on from it with the
+  inhibitor left alone.
+- Example 07 compares two silylating agents.
+
 ## 5. The layers
 
 | To get | Start in |
@@ -600,7 +654,8 @@ artifact as types (`MinimumArtifact`, `SaddleArtifact`, `PathArtifact`,
 `slab_sites`, `find_adsorption_sites`, `find_dangling_bonds`, `find_groups`,
 `place_molecule`, `adsorption_candidates`, `dissociated_candidates`,
 `generate_slabs`, `bidentate_candidates`, `coverage_candidates`, `coordination_numbers`,
-`relax_candidates`, `scan_slab_size` with `smallest_converged`, and pictures.
+`relax_candidates`, `scan_slab_size` with `smallest_converged`,
+`run_off_lattice_gcmc`, `evaluate_precursor_blocking`, and pictures.
 
 ### networks
 A reaction network from beginning to end.
@@ -694,6 +749,8 @@ relaxation that blew up.  The message names the atoms; look at the step before.
 
 - No thermochemistry: partition functions, free energies, rates and
   microkinetics are left to other packages.
+- `run_off_lattice_gcmc` counts what fits and pays, not how fast it comes.  Its molecules
+  are rigid unless relaxed, and hold one group each.
 - A network holds the steps its families, reach and depth allow.  ARTn can show
   that a minimum is missing, not that none is.
 - Bonds are read from distances.  A bond half broken is one or the other.
@@ -715,6 +772,7 @@ Every search and network takes its settings as keywords, or as one frozen record
 | a saddle from a guess | `atoms.find_saddle` | `atoms.SaddleSearchSettings` | `method`, `settings`, `true_saddle` |
 | a barrier between two minima | `atoms.minimum_energy_path` | `atoms.MinimumPathSettings` | `settings`, `refine`, `max_bands` |
 | a path through intermediates | `atoms.connected_path` | `atoms.ConnectedPathSettings` | `max_cycles`, `explore`, `lower_routes` |
+| an inhibitor's coverage | `surfaces.run_off_lattice_gcmc` | `surfaces.GCMCSettings`, always | `delta_mu_eV`, `n_steps`, `relax_steps`, `seed` |
 | precursor on a surface | `networks.half_reaction_network` | `networks.HalfReactionSettings` | `group`, `max_depth`, `families`, `reactive_roles` |
 | co-reactant on what is left | `networks.coreactant_network` | `networks.CoreactantSettings` | `center`, `reach` |
 | two molecules on one surface | `networks.coadsorbed_network` | `networks.CoadsorptionSettings` | `reach_A`, `allow_radicals` |
