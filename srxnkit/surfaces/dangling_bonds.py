@@ -56,6 +56,7 @@ from __future__ import annotations
 import itertools
 from dataclasses import dataclass, field
 from math import comb
+from typing import TYPE_CHECKING
 
 import numpy as np
 
@@ -75,6 +76,14 @@ from ..numerics import (
     rotation_about,
 )
 from ..symmetry import orbits
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Mapping, Sequence
+
+    from ase import Atoms
+    from numpy.typing import ArrayLike
+
+    from ..symmetry.operations import SymmetryOperation
 
 __all__ = [
     "IDEAL_DOMAINS",
@@ -121,8 +130,10 @@ class DanglingBond:
     label: str = field(default="")
 
 
-def vsepr_directions(bonds, missing: int, outward=(0.0, 0.0, 1.0),
-                     reference=(1.0, 0.0, 0.0), *, neighbor_bonds=None,
+def vsepr_directions(bonds: Sequence[ArrayLike], missing: int,
+                     outward: ArrayLike = (0.0, 0.0, 1.0),
+                     reference: ArrayLike = (1.0, 0.0, 0.0), *,
+                     neighbor_bonds: Iterable[ArrayLike] | None = None,
                      conformation: str = "staggered") -> dict:
     """Directions of ``missing`` bonds of an atom whose existing bonds point
     along ``bonds`` (k, 3), not necessarily normalized.
@@ -289,7 +300,8 @@ def _bonds_wanted(symbols, found, valences) -> dict:
     return {**TYPICAL_VALENCE, **four, **(valences or {})}
 
 
-def undercoordinated_atoms(atoms, *, valences=None, scale: float = BOND_SCALE,
+def undercoordinated_atoms(atoms: Atoms, *, valences: Mapping[str, int] | None = None,
+                           scale: float = BOND_SCALE,
                            radii: dict | None = None) -> list:
     """Every atom with fewer bonds than its valence, on either side and at any
     depth: ``[(index, symbol, bonded, missing, depth_A, side)]``.
@@ -316,8 +328,10 @@ def undercoordinated_atoms(atoms, *, valences=None, scale: float = BOND_SCALE,
     return out
 
 
-def find_dangling_bonds(atoms, *, valences=None, side: str = "top",
-                        depth_A: float = 2.0, elements=None, operations=None,
+def find_dangling_bonds(atoms: Atoms, *, valences: Mapping[str, int] | None = None,
+                        side: str = "top", depth_A: float = 2.0,
+                        elements: Iterable[str] | None = None,
+                        operations: Iterable[SymmetryOperation] | None = None,
                         scale: float = BOND_SCALE, radii: dict | None = None,
                         min_outward: float = 0.0, tol_deg: float = 5.0,
                         conformation: str = "staggered") -> list:
@@ -406,7 +420,9 @@ class _Perm:
     permutation: np.ndarray
 
 
-def bond_permutations(bonds, operations, tol_deg: float = 5.0) -> list:
+def bond_permutations(bonds: Iterable[DanglingBond],
+                      operations: Iterable[SymmetryOperation],
+                      tol_deg: float = 5.0) -> list:
     """The permutation each operation induces on ``bonds``.
 
     Bond ``b`` on atom ``a`` along ``d`` goes to the bond on atom
@@ -440,7 +456,7 @@ def bond_permutations(bonds, operations, tol_deg: float = 5.0) -> list:
     return found
 
 
-def probe_position(atoms, bond: DanglingBond, element: str = "H",
+def probe_position(atoms: Atoms, bond: DanglingBond, element: str = "H",
                    length_A: float | None = None) -> np.ndarray:
     """Where an atom of ``element`` bonded along ``bond`` sits: the sum of
     covalent radii from the parent atom unless ``length_A`` is given."""
@@ -449,8 +465,8 @@ def probe_position(atoms, bond: DanglingBond, element: str = "H",
     return np.asarray(atoms.get_positions()[bond.atom], float) + length_A * bond.direction
 
 
-def passivate(atoms, bonds, element: str = "H", *, length_A: float | None = None,
-              clearance: float = 0.75):
+def passivate(atoms: Atoms, bonds: Iterable[DanglingBond], element: str = "H", *,
+              length_A: float | None = None, clearance: float = 0.75) -> Atoms:
     """``atoms`` with an ``element`` atom capping each of ``bonds``, appended last.
 
     Refuses -- rather than returning a structure with two atoms on top of each
@@ -484,7 +500,8 @@ def passivate(atoms, bonds, element: str = "H", *, length_A: float | None = None
     return result
 
 
-def distinct_choices(n_bonds: int, count: int, permutations=(),
+def distinct_choices(n_bonds: int, count: int,
+                     permutations: Iterable[Sequence[int]] = (),
                      limit: int = 20000) -> list:
     """Symmetry-distinct ways to choose ``count`` of ``n_bonds`` dangling bonds:
     ``[(indices, multiplicity)]``, multiplicity the number of equivalent

@@ -23,10 +23,20 @@ reaction moved) in color over the rest.
 from __future__ import annotations
 
 import math
+from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from .adsorption_sites import slab_layers
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
+    from typing import Any
+
+    from ase import Atoms
+
+    from .candidates import AdsorptionCandidates
 
 __all__ = ["plot_candidates", "plot_sites", "plot_structures"]
 
@@ -140,7 +150,9 @@ def _element_handles(used):
             for e, c in used.items()]
 
 
-def plot_sites(result, path, site_names=None, title=None):
+def plot_sites(result: AdsorptionCandidates, path: str | Path,
+               site_names: Mapping[str, str] | None = None,
+               title: str | None = None) -> str | Path:
     """Every site of the slab by orbit, the representatives named; saved to
     ``path``.  ``result`` is :func:`.candidates.adsorption_candidates`'s."""
     from matplotlib.lines import Line2D
@@ -215,8 +227,10 @@ def _molecule(ax, center, x, bonds, color, scale, lw, size, zorder, dashed=False
                    edgecolor=color, lw=1.0, zorder=zorder + 1 + float(x[i, 2]) / 100)
 
 
-def plot_candidates(result, path, site_names=None, title=None, scale=1.0, columns=2,
-                    per="site"):
+def plot_candidates(result: AdsorptionCandidates, path: str | Path,
+                    site_names: Mapping[str, str] | None = None,
+                    title: str | None = None, scale: float = 1.0, columns: int = 2,
+                    per: str = "site") -> str | Path:
     """Per representative site, every candidate's molecule in color and the
     arrangements equivalent to it in grey; saved to ``path``.  ``scale``
     magnifies the molecules about their site (1 = true size).  ``per=
@@ -353,8 +367,9 @@ def _adsorbate_view(structure, atoms):
     return x, symbols, bonds, n
 
 
-def plot_structures(structures, adsorbates, path, titles=None, title=None,
-                    columns=3, legend=None):
+def plot_structures(structures: Sequence[Atoms], adsorbates: Sequence, path: str | Path,
+                    titles: Sequence[str] | None = None, title: str | None = None,
+                    columns: int = 3, legend: Any = None) -> str | Path:
     """A panel per structure seen from above, zoomed on its adsorbate: the
     atoms of ``adsorbates[k]`` (indices into ``structures[k]``) in their
     element colors with their bonds, to each other and to the surface, the

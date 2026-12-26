@@ -28,6 +28,7 @@ Needs RDKit (``pip install rdkit``), imported when a drawing is made.
 from __future__ import annotations
 
 import html
+from typing import TYPE_CHECKING
 
 from ..reactions import (
     NetworkState,
@@ -36,6 +37,11 @@ from ..reactions import (
     hill_formula,
     molecules_of,
 )
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+
+    from .enumeration import ReactionNetwork
 
 __all__ = ["BREAK_COLOR", "FAMILY_NAMES", "FORM_COLOR", "path_svgs",
            "paths_html", "state_svg"]
@@ -134,7 +140,8 @@ def _formula(state: NetworkState, framework) -> str:
     return " + ".join(out)
 
 
-def state_svg(state: NetworkState, *, breaking=(), formed=(), framework=(),
+def state_svg(state: NetworkState, *, breaking: Iterable[tuple] = (),
+              formed: Iterable[tuple] = (), framework: Iterable[int] = (),
               hydrogens: str = "heteroatoms", width: int = 330,
               height: int = 250) -> str:
     """The state as an SVG structural formula; ``breaking`` / ``formed``
@@ -175,7 +182,7 @@ def state_svg(state: NetworkState, *, breaking=(), formed=(), framework=(),
     return svg.replace("#000000", "currentColor")
 
 
-def path_svgs(network, key: str, **draw) -> list:
+def path_svgs(network: ReactionNetwork, key: str, **draw) -> list:
     """Panels for the route to ``key``: ``[{"svg", "formula", "family",
     "label"}, ...]``, the first the root (no family).  Each panel highlights
     the bonds the previous step formed and the next step breaks; a by-product
@@ -229,8 +236,9 @@ figcaption, .lbl {{ font-family:ui-monospace, monospace; font-size:.72rem; color
 {routes}</main></body></html>"""
 
 
-def paths_html(network, routes: dict, *, title: str = "Reaction routes",
-               family_names: dict | None = None, **draw) -> str:
+def paths_html(network: ReactionNetwork, routes: dict, *,
+               title: str = "Reaction routes", family_names: dict | None = None,
+               **draw) -> str:
     """A self-contained HTML page of ``routes`` -- ``{heading: state key}`` --
     each drawn by :func:`path_svgs` as a scheme with the family and the bond
     change on every arrow."""

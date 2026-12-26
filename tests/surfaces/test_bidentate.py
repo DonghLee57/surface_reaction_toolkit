@@ -175,3 +175,21 @@ def test_what_cannot_be_placed_is_refused():
         bidentate_candidates(slab, molecule("CH4"))
     with pytest.raises(ValueError, match="distance_tol_A"):
         bidentate_candidates(slab, FORMATE, distance_tol_A=-1.0)
+
+
+def test_a_molecule_on_two_sites_relaxes_whole_and_equal_minima_are_merged(tmp_path):
+    """O2 from top and bridge, and from bridge and hollow, on a surface whose
+    pull on O is largest in the hollow: over it, whole, both times."""
+    from ase.constraints import FixAtoms
+    from pair_morse import PairMorse
+
+    from srxnkit.surfaces import relax_candidates
+    slab = fcc100("Cu", (2, 2, 2), a=3.6, vacuum=7.0)
+    slab.set_constraint(FixAtoms(range(len(slab))))
+    found = bidentate_candidates(slab, Atoms("O2", [[0, 0, 0], [1.25, 0, 0]]), donors=(0, 1))
+    potential = PairMorse({("O", "O"): (5.0, 2.0, 1.25), ("Cu", "O"): (0.6, 1.5, 2.0)},
+                          valence={}, k_valence=0.0)
+    records = relax_candidates(found, potential, tmp_path)
+    assert len(records) == len(found.candidates) > 1
+    assert all(r.is_minimum and r.pieces == ("O2",) for r in records)
+    assert [r.same_as for r in records] == [None] + [0] * (len(records) - 1)

@@ -44,10 +44,20 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from ..numerics import reduced_lattice
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterable, Sequence
+    from pathlib import Path
+
+    from ase import Atoms
+    from ase.calculators.calculator import Calculator
+
+    from ..saddles.following import FollowingSettings
 
 __all__ = ["SizePoint", "scan_slab_size", "smallest_converged", "vacuum_gap",
            "wide_enough", "write_size_scan"]
@@ -73,10 +83,11 @@ class SizePoint:
 
     @property
     def label(self) -> str:
+        """Cells along each side and layers: ``3x3x4``."""
         return f"{self.size[0]}x{self.size[1]}x{self.layers}"
 
 
-def vacuum_gap(atoms) -> float:
+def vacuum_gap(atoms: Atoms) -> float:
     """The empty height between the highest atom and the periodic image of
     the lowest, A (the cell's third vector taken along z)."""
     z = atoms.positions[:, 2]
@@ -100,8 +111,11 @@ def _seconds_per_call(atoms, calculator, repeats: int = 3) -> float:
     return (time.perf_counter() - start) / repeats
 
 
-def scan_slab_size(build, place, calculator, gas_energy_eV: float, *, layers,
-                   sizes, settings=None, directory=None) -> list:
+def scan_slab_size(build: Callable, place: Callable, calculator: Calculator,
+                   gas_energy_eV: float, *, layers: Sequence[int],
+                   sizes: Sequence[tuple[int, int]],
+                   settings: FollowingSettings | None = None,
+                   directory: str | Path | None = None) -> list:
     """The probe's adsorption energy on every ``(layers, size)`` pair of the
     scan: ``layers`` thicknesses at ``sizes[0]``... -- pass a single size to
     scan thickness, a single thickness to scan the cell.  ``build(layers,
@@ -137,7 +151,8 @@ def scan_slab_size(build, place, calculator, gas_energy_eV: float, *, layers,
     return points
 
 
-def carry_adsorbate(adsorbed, n_slab: int, slab, scale: float = 1.0):
+def carry_adsorbate(adsorbed: Atoms, n_slab: int, slab: Atoms,
+                    scale: float = 1.0) -> Atoms:
     """``slab`` with the adsorbate of ``adsorbed`` (its atoms past the first
     ``n_slab``) put where it sat: in-plane from the first atom of the top
     layer, height from the top layer, both times ``scale`` (the ratio of the two slabs'
@@ -161,7 +176,8 @@ def carry_adsorbate(adsorbed, n_slab: int, slab, scale: float = 1.0):
     return out
 
 
-def smallest_converged(points, key, tolerance_eV: float):
+def smallest_converged(points: Iterable[SizePoint], key: Callable,
+                       tolerance_eV: float) -> SizePoint | None:
     """The cheapest point whose adsorption energy is within ``tolerance_eV``
     of every larger one along ``key`` (``lambda p: p.layers``), or ``None``
     when none is, or fewer than three were tried."""
@@ -175,7 +191,8 @@ def smallest_converged(points, key, tolerance_eV: float):
     return None
 
 
-def wide_enough(points, converged, extent_A: float):
+def wide_enough(points: Iterable[SizePoint], converged: SizePoint,
+                extent_A: float) -> SizePoint | None:
     """The cheapest point whose cell keeps an adsorbate ``extent_A`` across
     -- the two H of a split H2 -- as far from its images as the probe was
     at ``converged``: image distance at least ``converged``'s plus
@@ -185,11 +202,12 @@ def wide_enough(points, converged, extent_A: float):
     return min(wide, key=lambda p: p.n_atoms) if wide else None
 
 
-def write_size_scan(thickness, lateral, path, *, tolerance_eV: float, title: str,
+def write_size_scan(thickness: Iterable[SizePoint], lateral: Iterable[SizePoint],
+                    path: str | Path, *, tolerance_eV: float, title: str,
                     cutoff_A: float | None = None, gap_A: float | None = None,
                     force_calls_per_candidate: int | None = None,
-                    n_candidates: int | None = None, current=None,
-                    extent_A: float = 0.0):
+                    n_candidates: int | None = None, current: str | None = None,
+                    extent_A: float = 0.0) -> tuple:
     """The scans as a Markdown table, each size's difference from the
     largest, the decision and its reasons; returns ``(thickness choice,
     lateral choice)``."""

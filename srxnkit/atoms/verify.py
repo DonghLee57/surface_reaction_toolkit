@@ -10,6 +10,9 @@ Two measurements, neither of which the search itself made:
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from typing import TYPE_CHECKING
+
 import numpy as np
 
 from ..graphs.bonds import bond_graph_mapping, molecule_bonds
@@ -23,6 +26,10 @@ from ..validation import transition_checks as transition_guards
 from ..validation.verdicts import GuardReport, Severity, Verdict
 from .objective import largest_displacement, zero_modes
 from .vibrations import modes_from_calculator
+
+if TYPE_CHECKING:
+    from ..saddles.results import SaddleResult
+    from .objective import AtomsObjective
 
 __all__ = [
     "CM1_PER_MEV",
@@ -57,8 +64,8 @@ _MODE_CHECKS = frozenset({
 CM1_PER_MEV = 8.065543937
 
 
-def classify_stationary_point(objective, x, *, expected_order: int, rigid: str,
-                              delta_A: float = 0.01,
+def classify_stationary_point(objective: AtomsObjective, x: np.ndarray, *,
+                              expected_order: int, rigid: str, delta_A: float = 0.01,
                               floor_meV: float = transition_guards.IMAGINARY_FLOOR_MEV,
                               label: str = "structure") -> dict:
     """Count the imaginary modes at ``x`` and judge them against ``expected_order``.
@@ -130,7 +137,7 @@ def classify_stationary_point(objective, x, *, expected_order: int, rigid: str,
         report=report, modes=modes)
 
 
-def same_bonds(objective):
+def same_bonds(objective: AtomsObjective) -> Callable:
     """``same(a, b)``: whether two sets of bonded pairs of ``objective``'s
     structure are one state -- the same pairs, or the same bonds on exchanged
     active atoms of one element
@@ -146,7 +153,7 @@ def same_bonds(objective):
     return same
 
 
-def same_minimum(objective, identity: str, rigid: str):
+def same_minimum(objective: AtomsObjective, identity: str, rigid: str) -> Callable:
     """``same(x, atoms)``: whether active coordinates ``x`` and the structure
     ``atoms`` are the same minimum.
 
@@ -181,10 +188,10 @@ def same_minimum(objective, identity: str, rigid: str):
     return same
 
 
-def descend_and_match(objective, saddle, *, rigid: str, endpoints: dict | None,
-                      displacement_A: float = 0.1, fmax: float = 0.01,
-                      max_steps: int = 5000, true_minima: bool = True,
-                      identity: str = "positions") -> dict:
+def descend_and_match(objective: AtomsObjective, saddle: SaddleResult, *, rigid: str,
+                      endpoints: dict | None, displacement_A: float = 0.1,
+                      fmax: float = 0.01, max_steps: int = 5000,
+                      true_minima: bool = True, identity: str = "positions") -> dict:
     """Relax off ``saddle`` both ways and name the minima that were reached.
 
     ``endpoints`` maps ``"initial"``/``"final"`` to atoms objects; a side that

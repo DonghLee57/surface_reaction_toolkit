@@ -12,10 +12,12 @@ from __future__ import annotations
 from collections.abc import Iterable
 from itertools import islice, permutations, product
 from math import factorial
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from ..graphs.relabeling import fragment_map
+from ..graphs.roles import StructureRoles
 from ..numerics import kabsch_rotation, rotation_about, unit_vector
 from .ligand_ways import (
     PATH_STEPS,
@@ -27,6 +29,11 @@ from .ligand_ways import (
     split_pieces,
     unwrapped_onto,
 )
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from numpy.typing import ArrayLike
 
 __all__ = ["match_ligands"]
 
@@ -41,14 +48,17 @@ class _TwoEnds:
     """Both ends as they are numbered, and their ligands: ``here`` those of the
     first, ``there`` those of the last."""
 
-    def __init__(self, positions, final, symbols, bonds, bonds_final, held, cell, pbc):
-        a, b, self.mobile, self.image = checked_ends(positions, final, symbols, held, cell, pbc)
+    def __init__(self, positions, final, symbols, bonds, bonds_final, held, cell, pbc,
+                 roles=None):
+        a, b, self.mobile, self.image = checked_ends(positions, final, symbols, held, cell,
+                                                     pbc, roles)
+        self.roles = roles
         self.symbols, self.n = symbols, len(a)
         self.first, self.last = bond_set(bonds), bond_set(bonds_final)
         self.a = unwrapped_onto(a, a, self.first, self.mobile, self.image)
         self.b = unwrapped_onto(self.a, b, self.last, self.mobile, self.image)
-        self.here = split_pieces(symbols, self.first, self.mobile)
-        self.there = split_pieces(symbols, self.last, self.mobile)
+        self.here = split_pieces(symbols, self.first, self.mobile, roles)
+        self.there = split_pieces(symbols, self.last, self.mobile, roles)
         # a donor is not the same as an atom of its element that is none; one
         # list for both ends, the final one shifted
         self._tags = [(s, i in donors) for donors in (
@@ -103,7 +113,8 @@ class _TwoEnds:
             y = unwrapped_onto(self.a, self.b[order], shared, self.mobile, self.image)
             times = np.linspace(0.0, 1.0, PATH_STEPS + 1)
             self._prices[key] = cheapest_motion(
-                self.symbols, self.a, y, shared, self.mobile, self.image, times)[0]
+                self.symbols, self.a, y, shared, self.mobile, self.image, times,
+                self.roles)[0]
         return self._prices[key]
 
     def price_of(self, maps) -> tuple:
@@ -186,10 +197,12 @@ def _cheapest_numbering(ends: _TwoEnds, assignments) -> tuple:
     return best
 
 
-def match_ligands(positions, final, symbols, bonds: Iterable,
-                  bonds_final: Iterable, *, held: Iterable = (), keep: Iterable = (),
-                  exchange_ligands: bool = True, cell=None, pbc=(False, False, False),
-                  tried: int = 8) -> tuple[list[int], dict]:
+def match_ligands(positions: ArrayLike, final: ArrayLike, symbols: Sequence[str],
+                  bonds: Iterable, bonds_final: Iterable, *, held: Iterable = (),
+                  keep: Iterable = (), exchange_ligands: bool = True,
+                  cell: ArrayLike | None = None,
+                  pbc: Sequence[bool] = (False, False, False), tried: int = 8,
+                  roles: StructureRoles | None = None) -> tuple[list[int], dict]:
     """``(order, record)``: ``final[order]`` is numbered like ``positions``.
 
     ``bonds_final`` is in the numbering of ``final``.  Exchanged are ligands
@@ -200,13 +213,15 @@ def match_ligands(positions, final, symbols, bonds: Iterable,
     ``exchange_ligands`` false the numbers do say which ligand goes where, and
     only equal atoms inside a ligand are exchanged.  ``tried``
     assignments of the ligands, the best by superposition and the best by
-    displacement, are followed through :func:`ligand_images`.
+    displacement, are followed through :func:`ligand_images`.  ``roles`` are as
+    there, of the atoms as numbered at both ends: a group has the same numbers in
+    ``final``, whichever ligand is where.
 
     ``record``: ``price`` of the numbering taken and ``given`` that of the
     numbering as it was (``None`` where its bonds do not even agree), A;
     ``assignments`` -- how many there were; ``exchanged`` -- atoms renumbered.
     """
-    ends = _TwoEnds(positions, final, symbols, bonds, bonds_final, held, cell, pbc)
+    ends = _TwoEnds(positions, final, symbols, bonds, bonds_final, held, cell, pbc, roles)
     kinds = _exchangeable(ends, set(keep), exchange_ligands)
     free = {i for ks in kinds.values() for k in ks for i in ends.here[k].atoms}
     if (free != {i for hs in kinds for h in hs for i in ends.there[h].atoms}

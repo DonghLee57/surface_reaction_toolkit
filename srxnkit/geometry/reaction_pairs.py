@@ -22,6 +22,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 import numpy as np
 
@@ -30,6 +31,11 @@ from ..graphs.contacts import contact_distance
 from ..graphs.relabeling import unwrapped_piece
 from ..numerics import kabsch_align, minimum_image, rotation_about, rotation_onto
 from .embedding import Embedding, embed_graph
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from numpy.typing import ArrayLike
 
 __all__ = ["ReactionPair", "reaction_pairs"]
 
@@ -46,10 +52,11 @@ class ReactionPair:
     start: int
 
 
-def reaction_pairs(positions, symbols, bonds: Iterable, broken: Iterable,
-                   formed: Iterable, held: Iterable, *, cell=None,
-                   pbc=(False, False, False), normal=(0.0, 0.0, 1.0),
-                   starts: int = 12, seed: int = 0,
+def reaction_pairs(positions: ArrayLike, symbols: Sequence[str], bonds: Iterable,
+                   broken: Iterable, formed: Iterable, held: Iterable, *,
+                   cell: ArrayLike | None = None,
+                   pbc: Sequence[bool] = (False, False, False),
+                   normal: ArrayLike = (0.0, 0.0, 1.0), starts: int = 12, seed: int = 0,
                    distinct_A: float = 0.5) -> list[ReactionPair]:
     """Ends of the step that breaks ``broken`` and forms ``formed``.
 

@@ -3,9 +3,16 @@ a height."""
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import numpy as np
 
 from ..numerics import minimum_image
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+
+    from numpy.typing import ArrayLike
 
 __all__ = [
     "minimum_image_distances",
@@ -15,7 +22,7 @@ __all__ = [
 ]
 
 
-def perpendicular_widths(cell) -> np.ndarray:
+def perpendicular_widths(cell: ArrayLike) -> np.ndarray:
     """The three distances between opposite faces of a cell, in A.
 
     Not the lattice-vector lengths: for a sheared cell those overstate how far
@@ -31,7 +38,8 @@ def perpendicular_widths(cell) -> np.ndarray:
     return out
 
 
-def minimum_image_distances(positions, cell, centers,
+def minimum_image_distances(positions: ArrayLike, cell: ArrayLike,
+                            centers: Iterable[int],
                             periodic: bool = True) -> np.ndarray:
     """Distance from every atom to its nearest of ``centers``, in A."""
     x = np.asarray(positions, float).reshape(-1, 3)
@@ -44,8 +52,8 @@ def minimum_image_distances(positions, cell, centers,
     return np.linalg.norm(d, axis=2).min(axis=1)
 
 
-def region_within_radius(positions, cell, centers, radius_A,
-                         periodic: bool = True) -> tuple:
+def region_within_radius(positions: ArrayLike, cell: ArrayLike, centers: Iterable[int],
+                         radius_A: float, periodic: bool = True) -> tuple:
     """Every atom within ``radius_A`` of any center, the centers included.
 
     The PHVA region for an adsorbate or a defect: the thing itself plus the
@@ -72,7 +80,7 @@ def region_within_radius(positions, cell, centers, radius_A,
                         | {int(i) for i in centers}))
 
 
-def region_above_height(positions, offset_A, axis: int = 2) -> tuple:
+def region_above_height(positions: ArrayLike, offset_A: float, axis: int = 2) -> tuple:
     """Atoms at least ``offset_A`` above the lowest one along ``axis``.
 
     The other way a slab's PHVA region is drawn: freeze the bottom layers and

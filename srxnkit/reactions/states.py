@@ -6,10 +6,11 @@ from __future__ import annotations
 
 import re
 from collections import Counter, deque
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from functools import cached_property
 from itertools import product
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
 from ..graphs.bonds import (
     bonded_neighbors,
@@ -19,6 +20,7 @@ from ..graphs.bonds import (
 )
 from ..graphs.elements import HYDROGEN_BOND_ELEMENTS, is_metal
 from ..graphs.identity import graph_name
+from ..graphs.roles import StructureRoles
 from .valence import (
     bond_orders,
     check_divalent,
@@ -28,6 +30,9 @@ from .valence import (
     radical_shell,
     slipped_donors,
 )
+
+if TYPE_CHECKING:
+    from typing import Any
 
 __all__ = [
     "DEFAULT_MAX_DEGREE",
@@ -60,7 +65,7 @@ DEFAULT_MAX_DEGREE = {"H": 1, "F": 1, "Cl": 1, "Br": 1, "I": 1,
 # formulas
 
 
-def hill_formula(symbols) -> str:
+def hill_formula(symbols: Iterable[str]) -> str:
     """Hill formula: C, then H, then the rest alphabetically; with no carbon,
     all alphabetically (``CH4``, ``C3H9Al``, ``ClH``, ``Cl4Ti``) -- the same
     strings as ASE's ``Formula(...).format("hill")``."""
@@ -87,7 +92,7 @@ class GasSpecies(NamedTuple):
     graph: str
 
 
-def gas_species(symbols: dict, bonds) -> GasSpecies:
+def gas_species(symbols: dict, bonds: Iterable[tuple]) -> GasSpecies:
     """The species of the molecule with these atoms and bonds."""
     return GasSpecies(hill_formula(symbols.values()), graph_name(symbols, bonds))
 
@@ -106,7 +111,7 @@ def _by_formula(ledger: dict) -> tuple:
                  for counts in (gas, species))
 
 
-def species_names(species) -> dict:
+def species_names(species: Iterable) -> dict:
     """A name for each of ``species``: the formula, with the first letters of
     its graph's name where two of them share it."""
     species = set(species)
@@ -151,7 +156,9 @@ class NetworkState:
     here.  Both enter the canonical key; :attr:`ledger` has all of it, to give
     to another state.  ``contacts`` --
     hydrogen bonds ``{(i, j)}``, ``i < j``: not covalent (no valence), but
-    they hold a piece on the surface and enter the canonical key.
+    they hold a piece on the surface and enter the canonical key.  ``roles`` --
+    what the atoms are there for, by id (:class:`~srxnkit.graphs.roles.StructureRoles`);
+    an atom without one came from the gas.  A new state keeps them.
     """
 
     atoms: tuple
@@ -159,6 +166,7 @@ class NetworkState:
     gas: tuple = ()
     contacts: frozenset = frozenset()
     species: tuple = ()
+    roles: StructureRoles | None = field(default=None, hash=False)
 
     @staticmethod
     def _pairs(pairs, ids, what):
@@ -172,33 +180,41 @@ class NetworkState:
         return frozenset(out)
 
     @classmethod
-    def from_graph(cls, symbols: dict, bonds, gas: dict | None = None,
-                   contacts=()):
+    def from_graph(cls, symbols: dict, bonds: Iterable[tuple], gas: dict | None = None,
+                   contacts: Iterable[tuple] = (),
+                   roles: StructureRoles | None = None) -> NetworkState:
         """From ``{id: symbol}`` and bonded pairs, as
         ``srxnkit.graphs.bonds.graph_data`` gives them.  ``gas`` counts
         molecules by :class:`GasSpecies`, or by formula when only that is
-        known."""
+        known.  ``roles`` are of these ids."""
         atoms = tuple(sorted((int(k), str(v)) for k, v in symbols.items()))
         ids = {k for k, _ in atoms}
+        if roles is not None and not roles.by_atom.keys() <= ids:
+            raise ValueError(f"roles are given to atoms {sorted(roles.by_atom.keys() - ids)[:6]}"
+                             ", which the state has not")
         bonds = cls._pairs(bonds, ids, "bond")
         contacts = cls._pairs(contacts, ids, "contact") - bonds
         by_formula, species = _by_formula(gas or {})
-        return cls(atoms, bonds, by_formula, contacts, species)
+        return cls(atoms, bonds, by_formula, contacts, species, roles)
 
     @cached_property
     def symbols(self) -> dict:
+        """``{id: element}``."""
         return dict(self.atoms)
 
     @cached_property
     def neighbors(self) -> dict:
+        """``{id: ids}`` bonded to it."""
         return bonded_neighbors((i for i, _ in self.atoms), self.bonds)
 
     @cached_property
     def contact_neighbors(self) -> dict:
+        """``{id: ids}`` in contact with it without a bond."""
         return bonded_neighbors((i for i, _ in self.atoms), self.contacts)
 
     @property
     def gas_dict(self) -> dict:
+        """``{formula: molecules}`` the gas gained, or lost when negative."""
         return dict(self.gas)
 
     @property
@@ -214,9 +230,11 @@ class NetworkState:
 
     @property
     def next_id(self) -> int:
+        """The first id no atom has."""
         return max((i for i, _ in self.atoms), default=-1) + 1
 
     def composition(self) -> Counter:
+        """``{element: atoms}``, without the gas."""
         return Counter(s for _, s in self.atoms)
 
     def balance(self) -> Counter:
@@ -259,9 +277,10 @@ class NetworkState:
             near = {i: near[i] | self.contact_neighbors[i] for i in near}
         return _pieces((i for i, _ in self.atoms), near)
 
-    def edit(self, *, add_atoms: dict | None = None, form=(), break_=(),
-             remove=(), gas: dict | None = None, touch=(),
-             untouch=()) -> NetworkState:
+    def edit(self, *, add_atoms: dict | None = None, form: Iterable[tuple] = (),
+             break_: Iterable[tuple] = (), remove: Iterable[int] = (),
+             gas: dict | None = None, touch: Iterable[tuple] = (),
+             untouch: Iterable[tuple] = ()) -> NetworkState:
         """A new state: atoms added (``{id: symbol}``) and removed, bonds
         broken and formed, contacts formed (``touch``) and broken
         (``untouch``), ``gas`` added to the ledger."""
@@ -288,7 +307,7 @@ class NetworkState:
         by_formula, species = _by_formula(dict(ledger))
         atoms = tuple(sorted(symbols.items())) if add_atoms or gone else self.atoms
         out = NetworkState(atoms, frozenset(bonds), by_formula,
-                           frozenset(contacts - bonds), species)
+                           frozenset(contacts - bonds), species, self.roles)
         # the neighbors too, from those of this state: a set is never changed
         near = {**dict.fromkeys(symbols, frozenset()), **self.neighbors}
         for i, j in self.bonds - bonds:
@@ -300,7 +319,7 @@ class NetworkState:
         out.__dict__["neighbors"] = near           # the cached property
         return out
 
-    def adsorbate_formula(self, framework) -> str:
+    def adsorbate_formula(self, framework: Iterable[int]) -> str:
         """Formula of the atoms that are not framework."""
         return hill_formula(s for i, s in self.atoms if i not in framework)
 
@@ -315,17 +334,20 @@ class Molecule:
     center: int
 
     @classmethod
-    def from_graph(cls, graph: dict, center: int):
+    def from_graph(cls, graph: dict, center: int) -> Molecule:
+        """From ``{"symbols": {id: element}, "bonds": pairs}`` and its center."""
         return cls(dict(graph["symbols"]),
                    tuple(sorted((min(i, j), max(i, j)) for i, j in graph["bonds"])),
                    int(center))
 
     @property
     def formula(self) -> str:
+        """In Hill order."""
         return hill_formula(self.symbols.values())
 
     @cached_property
     def species(self) -> GasSpecies:
+        """What the gas ledger calls it: its formula and which isomer."""
         return gas_species(self.symbols, self.bonds)
 
     def ligands(self) -> list:
@@ -334,6 +356,7 @@ class Molecule:
 
     @cached_property
     def neighbors(self) -> dict:
+        """``{id: ids}`` bonded to it."""
         return bonded_neighbors(self.symbols, self.bonds)
 
     def donors(self, atom: int) -> frozenset:
@@ -348,6 +371,10 @@ class Molecule:
 
 @dataclass
 class MoveContext:
+    """What a family has to know of the network beside the state: which atoms are
+    the surface, which may react, and how far a partner may be.
+    """
+
     framework: frozenset
     root_ids: frozenset
     reactive: frozenset | None
@@ -363,6 +390,16 @@ class MoveContext:
     #: an adsorbate metal touching a framework metal is bonded to it (a bare
     #: metal substrate); False reads such a contact as no bond (an oxide)
     allow_metal_surface_bonds: bool = False
+    #: atoms of the root that keep every bond they have and gain none
+    protected: frozenset = frozenset()
+
+    def moves(self, family: Any, state: NetworkState) -> Iterable:
+        """The moves of ``family`` from ``state`` that leave the bonds of the
+        ``protected`` atoms alone, whatever the family looks at."""
+        if not self.protected:
+            return family.moves(state, self)
+        return ((label, new) for label, new in family.moves(state, self)
+                if not any(self.protected & set(b) for b in state.bonds ^ new.bonds))
 
     def distances(self, state: NetworkState, source: int, limit: int) -> dict:
         """Steps from ``source`` of every atom within ``limit``: bonds,
@@ -385,10 +422,12 @@ class MoveContext:
 
     def may_react(self, i: int) -> bool:
         """Atoms of the root outside ``reactive`` keep their bonds; atoms that
-        came from the gas always may react."""
+        came from the gas always may react, and ``protected`` ones never do."""
+        if i in self.protected:
+            return False
         return self.reactive is None or i in self.reactive or i not in self.root_ids
 
-    def released(self, state: NetworkState):
+    def released(self, state: NetworkState) -> NetworkState | None:
         """``state`` after a move, its pieces off the framework sent to the
         gas; None when a released piece would be a radical and
         ``closed_shell_release`` forbids it.  The gas phase (``release``
@@ -404,7 +443,10 @@ class MoveContext:
         adsorbate/gas reaction families."""
         return not (i in self.framework and j in self.framework)
 
-    def valence_ok(self, state: NetworkState, atoms) -> bool:
+    def valence_ok(self, state: NetworkState, atoms: Iterable[int]) -> bool:
+        """Whether none of ``atoms`` has more neighbors than ``max_degree`` allows its
+        element.
+        """
         for i in atoms:
             limit = self.max_degree.get(state.symbols[i])
             if limit is not None and state.coordination(i) > limit:
@@ -446,7 +488,7 @@ def _piece_species(state: NetworkState, piece) -> GasSpecies:
                        {(i, j) for i in piece for j in state.neighbors[i] if i < j})
 
 
-def release(state: NetworkState, framework) -> NetworkState:
+def release(state: NetworkState, framework: Iterable[int]) -> NetworkState:
     """``state`` with every piece that reaches no ``framework`` atom moved to
     the gas ledger, what the network does after every move: stale
     hydrogen-bond contacts are dropped first, and each released covalent
@@ -480,7 +522,7 @@ def _releases_closed_shell(state: NetworkState, framework) -> bool:
     )
 
 
-def doses_taken(state: NetworkState, molecule) -> int:
+def doses_taken(state: NetworkState, molecule: Molecule) -> int:
     """How many of ``molecule`` the state holds, in whatever shape: one that
     left as its isomer is still taken."""
     ledger = state.ledger
@@ -488,7 +530,8 @@ def doses_taken(state: NetworkState, molecule) -> int:
                - ledger.get(molecule.formula, 0))
 
 
-def removable_ligands(state: NetworkState, center: int, framework) -> list:
+def removable_ligands(state: NetworkState, center: int,
+                      framework: Iterable[int]) -> list:
     """``(binding atom, atoms)`` of the ligands of an adsorbed center that
     contain no framework atom and hold it by one bond or by one pi system
     (chelating ligands are skipped); a pi system once for each of its atoms."""
@@ -498,8 +541,8 @@ def removable_ligands(state: NetworkState, center: int, framework) -> list:
             for b in sorted(state.donors(center, start))]
 
 
-def with_new_bonds(state: NetworkState, center: int, leaving, *, break_=(),
-                    **changes) -> NetworkState:
+def with_new_bonds(state: NetworkState, center: int, leaving: Iterable[int], *,
+                   break_: Iterable[tuple] = (), **changes) -> NetworkState:
     """``state.edit`` with the bonds of ``center`` to the atoms ``leaving``
     broken, each of which forms a new bond in ``form``.
 
@@ -526,7 +569,8 @@ def with_new_bonds(state: NetworkState, center: int, leaving, *, break_=(),
     return edited(single)
 
 
-def with_molecule_added(state: NetworkState, molecule: Molecule, broken=()):
+def with_molecule_added(state: NetworkState, molecule: Molecule,
+                        broken: Iterable[tuple] = ()) -> tuple:
     """The molecule's atoms with fresh ids; returns (edit kwargs, id map)."""
     base = state.next_id
     ids = {k: base + n for n, k in enumerate(sorted(molecule.symbols))}

@@ -4,13 +4,20 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from ..graphs.bonds import bonded_neighbors, covalent_radius
 from ..graphs.contacts import contact_distance
 from ..graphs.elements import is_metal
+from ..numerics.accel import compiled, threads
 from .ligand_ways import bond_set, checked_ends
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from numpy.typing import ArrayLike
 
 __all__ = ["ImageReport", "image_report"]
 
@@ -52,9 +59,20 @@ class ImageReport:
                 and self.stretch < 1.25 and self.squeeze > 0.75)
 
 
-def image_report(images, symbols, bonds: Iterable, bonds_final: Iterable | None = None,
-                 *, held: Iterable = (), cell=None,
-                 pbc=(False, False, False)) -> ImageReport:
+def _nearest_along(d, step) -> tuple[np.ndarray, np.ndarray]:
+    """How near each pair comes on the straight lines from ``d[k]`` to ``d[k] +
+    step[k]``, and its distance at every ``k``."""
+    if compiled() is not None:
+        return compiled().nearest_along(d, step, threads())
+    s = np.clip(-(d[:-1] * step).sum(-1) / np.maximum((step**2).sum(-1), 1e-12), 0, 1)
+    nearest = np.linalg.norm(d[:-1] + s[..., None] * step, axis=-1).min(axis=0)
+    return nearest, np.linalg.norm(d, axis=-1)
+
+
+def image_report(images: np.ndarray, symbols: Sequence[str], bonds: Iterable,
+                 bonds_final: Iterable | None = None, *, held: Iterable = (),
+                 cell: ArrayLike | None = None,
+                 pbc: Sequence[bool] = (False, False, False)) -> ImageReport:
     """Measure ``images``, ``(images, atoms, 3)``, ends included.  Between two
     images every atom is taken to move in a straight line, so that a crossing
     is seen even when no image falls on it."""
@@ -73,9 +91,7 @@ def image_report(images, symbols, bonds: Iterable, bonds_final: Iterable | None 
     i, j = i[some], j[some]
     d = image(x[:, j] - x[:, i])
     step = image(d[1:] - d[:-1])
-    s = np.clip(-(d[:-1] * step).sum(-1) / np.maximum((step**2).sum(-1), 1e-12), 0, 1)
-    nearest = np.linalg.norm(d[:-1] + s[..., None] * step, axis=-1).min(axis=0)
-    r = np.linalg.norm(d, axis=-1)
+    nearest, r = _nearest_along(d, step)
     pairs = list(zip(i.tolist(), j.tolist()))
     metal = np.array([is_metal(symbols[p]) != is_metal(symbols[q]) for p, q in pairs])
     radius = np.array([covalent_radius(s) for s in symbols])

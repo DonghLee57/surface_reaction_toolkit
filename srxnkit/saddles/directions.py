@@ -28,15 +28,25 @@ double-ended path is the better start there.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import numpy as np
 
 from ..numerics import minimum_image
 
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Mapping, Sequence
+
+    from numpy.typing import ArrayLike
+
 __all__ = ["bond_change_direction"]
 
 
-def bond_change_direction(positions, forming=(), breaking=(), *, cell=None,
-                          pbc=(False, False, False), groups=None) -> np.ndarray:
+def bond_change_direction(positions: ArrayLike, forming: Iterable[tuple] = (),
+                          breaking: Iterable[tuple] = (), *,
+                          cell: ArrayLike | None = None,
+                          pbc: Sequence[bool] = (False, False, False),
+                          groups: Mapping[int, Sequence[int]] | None = None) -> np.ndarray:
     """Unit direction ``(natoms, 3)`` that forms ``forming`` and breaks
     ``breaking``.
 

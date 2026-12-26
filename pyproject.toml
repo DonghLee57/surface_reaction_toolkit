@@ -24,6 +24,8 @@ dependencies = ["numpy>=1.24", "scipy>=1.10", "ase>=3.23", "spglib>=2.1",
 [project.optional-dependencies]
 draw = ["rdkit>=2023.9"]
 plot = ["matplotlib>=3.7"]
+# compiles the optional inner loops: python -m srxnkit.numerics.build_kernels
+accel = ["pybind11>=2.12"]
 # ruff is pinned: its default rule set changes between versions
 dev = ["pytest>=7", "pytest-xdist>=3", "ruff==0.16.4"]
 
@@ -32,6 +34,9 @@ version = {attr = "srxnkit.__version__"}
 
 [tool.setuptools.packages.find]
 include = ["srxnkit*"]
+
+[tool.setuptools.package-data]
+srxnkit = ["numerics/kernels.cpp"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

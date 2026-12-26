@@ -4,11 +4,13 @@ by name instead of coming back as a number."""
 
 from __future__ import annotations
 
+import ast
 import importlib
 import inspect
 import subprocess
 import sys
 import warnings
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -75,6 +77,48 @@ def test_every_public_name_is_there_and_documented(layer):
         assert text, f"{layer}.{name} has no docstring"
         # the signature a dataclass writes for itself says nothing
         assert not text.startswith(f"{name}("), f"{layer}.{name} has no docstring"
+
+
+def _public_definitions():
+    """``(where, node)`` of every function, class and method that the package
+    defines under a public name, as :mod:`ast` nodes."""
+    root = Path(srxnkit.__file__).parent
+    for path in sorted(root.rglob("*.py")):
+        for node in ast.parse(path.read_text(encoding="utf-8")).body:
+            if not isinstance(node, (ast.FunctionDef, ast.ClassDef)) or node.name[0] == "_":
+                continue
+            where = f"{path.relative_to(root).as_posix()}: {node.name}"
+            yield where, node
+            if isinstance(node, ast.ClassDef):
+                yield from ((f"{where}.{m.name}", m) for m in node.body
+                            if isinstance(m, ast.FunctionDef) and m.name[0] != "_")
+
+
+def test_every_public_function_says_what_it_does_takes_and_gives():
+    defined = list(_public_definitions())
+    assert len(defined) > 600
+    assert not [where for where, node in defined if not ast.get_docstring(node)]
+    functions = [(where, node) for where, node in defined if isinstance(node, ast.FunctionDef)]
+    assert not [where for where, node in functions if node.returns is None]
+    assert not [f"{where}({a.arg})" for where, node in functions
+                for a in (*node.args.args, *node.args.kwonlyargs)
+                if a.annotation is None and a.arg not in ("self", "cls")]
+
+
+#: seconds; about twice what it takes on a desktop with nothing else to do
+IMPORT_LIMITS = {"srxnkit": 0.05, "srxnkit.atoms": 0.6, "srxnkit.networks": 0.7}
+
+
+@pytest.mark.parametrize("module", IMPORT_LIMITS)
+def test_a_layer_is_imported_quickly(module):
+    """And without the parts of SciPy and Python that only some calls need."""
+    code = (f"import time, sys; t = time.perf_counter(); import {module}; "
+            "print(time.perf_counter() - t, *[m for m in ('ase', 'matplotlib', 'rdkit', "
+            "'networkx', 'spglib', 'scipy', 'multiprocessing') if m in sys.modules])")
+    runs = [subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
+                           check=True).stdout.split() for _ in range(3)]
+    assert all(len(r) == 1 for r in runs), runs
+    assert min(float(r[0]) for r in runs) <= IMPORT_LIMITS[module]
 
 
 def test_importing_the_package_is_quick_and_brings_no_heavy_library():

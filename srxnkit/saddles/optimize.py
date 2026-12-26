@@ -12,12 +12,18 @@ the direction it follows changes discontinuously.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from ..numerics import check_settings
 from .objective import as_counted, max_atom_norm
 from .results import MinimizationResult
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from numpy.typing import ArrayLike
 
 __all__ = ["Fire", "minimize"]
 
@@ -49,7 +55,10 @@ class Fire:
         self.dt = self._dt0
         self._n_positive = 0
 
-    def step(self, x, forces) -> np.ndarray:
+    def step(self, x: np.ndarray, forces: np.ndarray) -> np.ndarray:
+        """The next coordinates from ``x`` and the ``forces`` there; the velocity is
+        kept from call to call.
+        """
         x = np.asarray(x, float)
         f = np.asarray(forces, float)
         if self._v is None or self._v.shape != f.shape:
@@ -78,8 +87,9 @@ class Fire:
         return x + dr
 
 
-def minimize(objective, x0, *, fmax: float = 0.01, max_steps: int = 2000,
-             max_step: float = 0.2, rigid: str = "none") -> MinimizationResult:
+def minimize(objective: Callable, x0: ArrayLike, *, fmax: float = 0.01,
+             max_steps: int = 2000, max_step: float = 0.2,
+             rigid: str = "none") -> MinimizationResult:
     """Relax ``x0`` downhill until no atom feels more than ``fmax`` eV/A.
 
     A minimizer stops on *any* stationary point, a saddle included, because the

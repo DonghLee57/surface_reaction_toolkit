@@ -25,9 +25,11 @@ pairs.
 from __future__ import annotations
 
 from collections.abc import Iterable
+from typing import TYPE_CHECKING
 
 import numpy as np
 
+from ..graphs.roles import StructureRoles
 from .image_checks import ImageReport, image_report
 from .ligand_numbering import ASSIGNMENTS_LISTED, MAPS_TRIED, match_ligands
 from .ligand_ways import (
@@ -45,6 +47,11 @@ from .ligand_ways import (
     checked_ends,
     unwrapped_onto,
 )
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from numpy.typing import ArrayLike
 
 __all__ = [
     "ASSIGNMENTS_LISTED",
@@ -65,10 +72,11 @@ __all__ = [
 ]
 
 
-def ligand_images(positions, final, symbols, bonds: Iterable,
-                  bonds_final: Iterable | None = None, *, n_images: int = 7,
-                  held: Iterable = (), cell=None, pbc=(False, False, False),
-                  unwrap: bool = True) -> np.ndarray:
+def ligand_images(positions: ArrayLike, final: ArrayLike, symbols: Sequence[str],
+                  bonds: Iterable, bonds_final: Iterable | None = None, *,
+                  n_images: int = 7, held: Iterable = (), cell: ArrayLike | None = None,
+                  pbc: Sequence[bool] = (False, False, False), unwrap: bool = True,
+                  roles: StructureRoles | None = None) -> np.ndarray:
     """``(n_images + 2, atoms, 3)``: images from ``positions`` to ``final``,
     both included, atoms in one order (:func:`match_ligands` finds it).
 
@@ -77,10 +85,14 @@ def ligand_images(positions, final, symbols, bonds: Iterable,
     substrate, interpolated as they are.  In a periodic cell each molecule of
     the final end is taken in the image nearest the initial one, unless
     ``unwrap`` is false: then the ends are taken where they are.
+
+    ``roles`` -- what the atoms are there for.  Its ligands go around the
+    precursor's atom that holds them, a metal or not, each group a ligand; the
+    substrate, inhibitors, spectators and frozen atoms are ``held``, and in the way.
     """
     if n_images < 1:
         raise ValueError("a band needs at least one image between its ends")
-    a, b, mobile, image = checked_ends(positions, final, symbols, held, cell, pbc)
+    a, b, mobile, image = checked_ends(positions, final, symbols, held, cell, pbc, roles)
     first = bond_set(bonds)
     shared = first if bonds_final is None else first & bond_set(bonds_final)
     if unwrap:
@@ -90,7 +102,7 @@ def ligand_images(positions, final, symbols, bonds: Iterable,
         b[still] = a[still] + image(b[still] - a[still])
     between = -(-PATH_STEPS // (n_images + 1))        # looked at between images too
     times = np.linspace(0.0, 1.0, (n_images + 1) * between + 1)
-    _, x = cheapest_motion(symbols, a, b, shared, mobile, image, times)
+    _, x = cheapest_motion(symbols, a, b, shared, mobile, image, times, roles)
     x = x[::between]
     x[0], x[-1] = a, b
     return x

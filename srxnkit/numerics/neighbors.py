@@ -2,15 +2,23 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import numpy as np
 
+from .accel import compiled, threads
 from .checks import check_positions, check_settings
 from .primitives import reduced_lattice
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Sequence
+
+    from numpy.typing import ArrayLike
 
 __all__ = ["neighbors_within", "spanning_cell"]
 
 
-def spanning_cell(cell, pbc) -> np.ndarray:
+def spanning_cell(cell: ArrayLike, pbc: Sequence[bool]) -> np.ndarray:
     """``cell`` with each axis that is not periodic and has no length (a
     molecule's zero cell) replaced by a unit vector off the others, so that
     it can be inverted; a periodic axis is never changed."""
@@ -28,8 +36,10 @@ def spanning_cell(cell, pbc) -> np.ndarray:
     return cell
 
 
-def neighbors_within(positions, cutoff: float, *, cell=None, pbc=(False, False, False),
-                     of=None) -> tuple:
+def neighbors_within(positions: ArrayLike, cutoff: float, *,
+                     cell: ArrayLike | None = None,
+                     pbc: Sequence[bool] = (False, False, False),
+                     of: Iterable[int] | None = None) -> tuple:
     """``(i, j, shift)``: the pairs within ``cutoff``, of the atoms ``of``
     (indices; default: all) and any atom, each pair once.
 
@@ -43,7 +53,6 @@ def neighbors_within(positions, cutoff: float, *, cell=None, pbc=(False, False, 
     pairs, not its square of the atoms, and long vectors that span a small cell
     cost nothing more (:func:`~.primitives.reduced_lattice`).
     """
-    from scipy.spatial import cKDTree
     check_settings(positive=dict(cutoff=cutoff))
     if not np.isfinite(cutoff):
         raise ValueError("cutoff must be finite")
@@ -62,8 +71,16 @@ def neighbors_within(positions, cutoff: float, *, cell=None, pbc=(False, False, 
     spread = np.ptp(x @ inverse, axis=0)
     counts = np.where(pbc, np.ceil(cutoff / height + spread).astype(int), 0)
     steps = np.array([np.array(k) - counts for k in np.ndindex(*(2 * counts + 1))])
+    shifts = steps @ cell
+    fast = compiled()
+    if fast is not None:
+        # a step forward is one whose first component that is not 0 is above it
+        forward = np.array([tuple(s) > (0, 0, 0) for s in steps.tolist()], bool)
+        i, j, which = fast.neighbor_pairs(x, of, shifts, forward, cutoff, threads())
+        return i, j, shifts[which]
+    from scipy.spatial import cKDTree
     low, high = x[of].min(axis=0) - cutoff, x[of].max(axis=0) + cutoff
-    images = (x[None] + (steps @ cell)[:, None]).reshape(-1, 3)
+    images = (x[None] + shifts[:, None]).reshape(-1, 3)
     inside = np.flatnonzero(((images >= low) & (images <= high)).all(axis=1))
     found = cKDTree(images[inside]).query_ball_point(x[of], cutoff)
     i = np.repeat(of, [len(f) for f in found])
@@ -74,4 +91,4 @@ def neighbors_within(positions, cutoff: float, *, cell=None, pbc=(False, False, 
     looked[of] = True
     # an atom finds itself, unmoved, and that is no pair: not forward either
     once = np.where(looked[j], np.where(i == j, forward, i < j), True)
-    return i[once], j[once], (step @ cell)[once]
+    return i[once], j[once], shifts[which[once] // len(x)]

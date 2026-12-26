@@ -21,6 +21,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 from itertools import pairwise
+from typing import TYPE_CHECKING
 
 import numpy as np
 
@@ -28,6 +29,11 @@ from ..numerics import check_settings
 from ..saddles.objective import as_counted, max_atom_norm
 from ..saddles.optimize import Fire
 from ..saddles.results import NEBResult
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Sequence
+
+    from numpy.typing import ArrayLike
 
 __all__ = [
     "NEBSettings",
@@ -80,7 +86,7 @@ class NEBSettings:
                                          climb_after_fmax=self.climb_after_fmax))
 
 
-def interpolate(x_initial, x_final, n_images: int) -> list:
+def interpolate(x_initial: ArrayLike, x_final: ArrayLike, n_images: int) -> list:
     """Straight-line images, endpoints included: ``n_images + 2`` arrays."""
     a = np.asarray(x_initial, float).ravel()
     b = np.asarray(x_final, float).ravel()
@@ -89,7 +95,8 @@ def interpolate(x_initial, x_final, n_images: int) -> list:
     return [a + (b - a) * k / (n_images + 1) for k in range(n_images + 2)]
 
 
-def tangent(previous, current, following, e_previous, e_current, e_following):
+def tangent(previous: np.ndarray, current: np.ndarray, following: np.ndarray,
+            e_previous: float, e_current: float, e_following: float) -> np.ndarray:
     """The improved tangent at ``current``, unit length."""
     plus = following - current
     minus = current - previous
@@ -114,8 +121,9 @@ def tangent(previous, current, following, e_previous, e_current, e_following):
     return t / norm
 
 
-def band_forces(images, energies, forces, spring: float,
-                climbing_index: int | None):
+def band_forces(images: Sequence[ArrayLike], energies: np.ndarray,
+                forces: Sequence[ArrayLike], spring: float,
+                climbing_index: int | None) -> tuple:
     """NEB forces on the movable images and the tangent at each of them."""
     effective, tangents = [], []
     for i in range(1, len(images) - 1):
@@ -134,9 +142,11 @@ def band_forces(images, energies, forces, spring: float,
     return effective, tangents
 
 
-def nudged_elastic_band(objective, x_initial, x_final,
+def nudged_elastic_band(objective: Callable, x_initial: ArrayLike, x_final: ArrayLike,
                         settings: NEBSettings = NEBSettings(), *,
-                        images=None, ends=None, rigid: str = "none") -> NEBResult:
+                        images: Sequence[ArrayLike] | None = None,
+                        ends: Sequence[tuple] | None = None,
+                        rigid: str = "none") -> NEBResult:
     """Relax a band from ``x_initial`` to ``x_final``.
 
     This is the band relaxation alone, on flat coordinate arrays: it starts
@@ -238,12 +248,12 @@ def nudged_elastic_band(objective, x_initial, x_final,
                      climb_stopped=climb_stopped)
 
 
-def path_length(images) -> float:
+def path_length(images: Sequence[ArrayLike]) -> float:
     """The length of the band as a polyline through its images, A."""
     return float(sum(np.linalg.norm(b - a) for a, b in pairwise(images)))
 
 
-def band_maxima(energies, tolerance_eV: float = 1.0e-3) -> list:
+def band_maxima(energies: ArrayLike, tolerance_eV: float = 1.0e-3) -> list:
     """The interior images that are local maxima of the band, highest first.
 
     An image counts when it is above the image before it, not below the one

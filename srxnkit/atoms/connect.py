@@ -41,6 +41,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import asdict
+from typing import TYPE_CHECKING
 
 import numpy as np
 
@@ -50,6 +51,7 @@ from ..saddles import ARTnSettings
 from ..saddles.results import SaddleResult
 from ..validation.transition_checks import IMAGINARY_FLOOR_MEV
 from ..validation.verdicts import GuardReport, Severity, Verdict
+from .artifact_types import ConnectedPathArtifact, StepRecord
 from .artifacts import (
     SADDLE_SETTINGS,
     artifact_record,
@@ -74,6 +76,14 @@ from .path_settings import MAX_BANDS, ConnectedPathSettings, settings_from
 from .saddle_search import first_order_saddle
 from .search import minimum_energy_path
 from .verify import MATCH_TOLERANCE_A
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Sequence
+    from pathlib import Path
+    from typing import Any
+
+    from ase import Atoms
+    from ase.calculators.calculator import Calculator
 
 __all__ = ["barrier_between", "connected_path"]
 
@@ -288,22 +298,24 @@ class _Search:
                 for x, e in zip(xs, path.energies_eV)]
 
 
-def connected_path(initial, final, calculator=None, *, active=None, rigid: str = "auto",
+def connected_path(initial: Atoms, final: Atoms, calculator: Calculator | None = None,
+                   *, active: Iterable[int] | None = None, rigid: str = "auto",
                    settings: NEBSettings = NEBSettings(), interpolation: str = "idpp",
-                   relabel="auto",
-                   refine: str = "dimer", refine_settings=None,
-                   max_cycles: int = 10, max_attempts: int = 2, max_candidates: int = 4,
-                   max_bands: int = MAX_BANDS,
-                   tolerance_A: float = MATCH_TOLERANCE_A,
-                   minima=(), explore: int = 0, explore_atoms=None,
+                   relabel: str | bool | Sequence = "auto", refine: str = "dimer",
+                   refine_settings: Any = None, max_cycles: int = 10,
+                   max_attempts: int = 2, max_candidates: int = 4,
+                   max_bands: int = MAX_BANDS, tolerance_A: float = MATCH_TOLERANCE_A,
+                   minima: Sequence[Atoms] = (), explore: int = 0,
+                   explore_atoms: Iterable[int] | None = None,
                    explore_settings: ARTnSettings | None = None,
                    explore_design: str = "random", lower_routes: bool = False,
-                   lower_tolerance_eV: float = 1.0e-3, permutation_invariant: bool = False,
-                   identity: str = "positions", seed: int = 0,
-                   verify: bool = True, true_saddle: bool = True, delta_A: float = 0.01,
-                   floor_meV: float = IMAGINARY_FLOOR_MEV,
-                   workdir=None, tag: str = "connected", resume: bool = False,
-                   options: ConnectedPathSettings | None = None) -> dict:
+                   lower_tolerance_eV: float = 1.0e-3,
+                   permutation_invariant: bool = False, identity: str = "positions",
+                   seed: int = 0, verify: bool = True, true_saddle: bool = True,
+                   delta_A: float = 0.01, floor_meV: float = IMAGINARY_FLOOR_MEV,
+                   workdir: str | Path | None = None, tag: str = "connected",
+                   resume: bool = False,
+                   options: ConnectedPathSettings | None = None) -> ConnectedPathArtifact:
     """The chain of saddles and minima joining ``initial`` to ``final``.
 
     ``initial`` and ``final`` are minima of the same atoms, as for
@@ -451,13 +463,13 @@ def _lowest_verdict(search: _Search, exhausted: bool | None) -> Verdict:
                  "without an interior maximum cannot join")
 
 
-def barrier_between(initial, final, calculator, *, active=None, rigid: str = "auto",
-                    settings=None, refine="dimer",
+def barrier_between(initial: Atoms, final: Atoms, calculator: Calculator, *,
+                    active: Iterable[int] | None = None, rigid: str = "auto",
+                    settings: NEBSettings | None = None, refine: str | None = "dimer",
                     connect: bool = False, max_cycles: int = 10,
-                    max_bands: int = MAX_BANDS,
-                    identity: str = "positions", delta_A: float = 0.01,
-                    floor_meV: float = IMAGINARY_FLOOR_MEV,
-                    tag: str = "step") -> dict:
+                    max_bands: int = MAX_BANDS, identity: str = "positions",
+                    delta_A: float = 0.01, floor_meV: float = IMAGINARY_FLOOR_MEV,
+                    tag: str = "step") -> StepRecord:
     """The barrier of the step from ``initial`` to ``final``, from one band or,
     with ``connect``, from the chain of steps through its intermediates.
 

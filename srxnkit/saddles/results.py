@@ -31,6 +31,7 @@ class MinimizationResult:
 
     @property
     def fmax(self) -> float:
+        """The largest force on an atom, eV/A."""
         from .objective import max_atom_norm
         return max_atom_norm(self.forces)
 
@@ -65,6 +66,7 @@ leave_extra_negative_modes`).  ``hessian_refreshes`` counts the times a
 
     @property
     def fmax(self) -> float:
+        """The largest force on an atom, eV/A."""
         from .objective import max_atom_norm
         return max_atom_norm(self.forces)
 
@@ -89,11 +91,13 @@ class MinimumResult:
 
     @property
     def fmax(self) -> float:
+        """The largest force on an atom, eV/A."""
         from .objective import max_atom_norm
         return max_atom_norm(self.forces)
 
     @property
     def escaped_saddles(self) -> int:
+        """How many times it came to rest on a saddle and was pushed off."""
         return sum(1 for cycle in self.cycles if cycle.get("displaced"))
 
 
@@ -118,20 +122,25 @@ class NEBResult:
 
     @property
     def peak_index(self) -> int:
+        """Of the highest image, the ends counted."""
         return int(np.argmax(self.energies_eV))
 
     @property
     def forward_barrier_eV(self) -> float:
+        """The highest image over the first."""
         return float(self.energies_eV.max() - self.energies_eV[0])
 
     @property
     def reverse_barrier_eV(self) -> float:
+        """The highest image over the last."""
         return float(self.energies_eV.max() - self.energies_eV[-1])
 
     @property
     def reaction_energy_eV(self) -> float:
+        """The last image over the first."""
         return float(self.energies_eV[-1] - self.energies_eV[0])
 
     def reaction_coordinate(self) -> np.ndarray:
+        """The length of the path up to each image."""
         steps = [np.linalg.norm(b - a) for a, b in zip(self.images, self.images[1:])]
         return np.concatenate([[0.0], np.cumsum(steps)])

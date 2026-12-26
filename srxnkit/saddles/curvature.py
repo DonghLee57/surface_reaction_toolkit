@@ -26,10 +26,16 @@ the size of its imaginary frequency does.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from ..numerics import unit_vector
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterable
+
+    from numpy.typing import ArrayLike
 
 __all__ = [
     "DEFAULT_SEPARATION_A",
@@ -49,6 +55,8 @@ DEFAULT_SEPARATION_A = 0.01
 
 @dataclass
 class LowestMode:
+    """The direction of least curvature, and what finding it took."""
+
     curvature_eV_A2: float
     vector: np.ndarray
     force_calls: int
@@ -56,7 +64,8 @@ class LowestMode:
     iterations: int
 
 
-def hessian_vector(objective, x, forces, v, h: float = DEFAULT_SEPARATION_A,
+def hessian_vector(objective: Callable, x: np.ndarray, forces: np.ndarray,
+                   v: np.ndarray, h: float = DEFAULT_SEPARATION_A,
                    central: bool = False) -> np.ndarray:
     """``H v`` by finite difference of the forces along the unit vector ``v``."""
     v = unit_vector(np.ravel(v), "a mode")
@@ -73,7 +82,8 @@ def _project(objective, v, x):
     return projector(v, x) if projector else np.asarray(v, float)
 
 
-def lanczos_lowest(objective, x, forces, start, *, h: float = DEFAULT_SEPARATION_A,
+def lanczos_lowest(objective: Callable, x: np.ndarray, forces: np.ndarray,
+                   start: np.ndarray, *, h: float = DEFAULT_SEPARATION_A,
                    max_iterations: int = 20, tolerance: float = 1.0e-2,
                    min_iterations: int = 2) -> LowestMode:
     """The lowest eigenpair of the Hessian at ``x`` by Lanczos.
@@ -122,9 +132,10 @@ def lanczos_lowest(objective, x, forces, start, *, h: float = DEFAULT_SEPARATION
                       converged=converged, iterations=iteration)
 
 
-def rotate_dimer(objective, x, forces, mode, *, h: float = DEFAULT_SEPARATION_A,
-                 max_rotations: int = 10, angle_tolerance: float = np.radians(2.0),
-                 ) -> LowestMode:
+def rotate_dimer(objective: Callable, x: np.ndarray, forces: np.ndarray,
+                 mode: np.ndarray, *, h: float = DEFAULT_SEPARATION_A,
+                 max_rotations: int = 10,
+                 angle_tolerance: float = np.radians(2.0)) -> LowestMode:
     """Rotate a dimer at ``x`` toward the lowest-curvature direction.
 
     Each rotation costs one force call: ``H n`` is carried forward by
@@ -163,8 +174,9 @@ def rotate_dimer(objective, x, forces, mode, *, h: float = DEFAULT_SEPARATION_A,
                       converged=converged, iterations=rotations)
 
 
-def finite_difference_hessian(objective, x, delta: float = DEFAULT_SEPARATION_A,
-                              coordinates=None) -> tuple[np.ndarray, int]:
+def finite_difference_hessian(objective: Callable, x: np.ndarray,
+                              delta: float = DEFAULT_SEPARATION_A,
+                              coordinates: Iterable[int] | None = None) -> tuple[np.ndarray, int]:
     """The symmetrized central-difference Hessian, eV/A^2, and its cost in
     force calls, two per coordinate.  ``coordinates`` (flat indices) asks for
     the block over them only, the others held."""
@@ -182,7 +194,8 @@ def finite_difference_hessian(objective, x, delta: float = DEFAULT_SEPARATION_A,
     return 0.5 * (hessian + hessian.T), 2 * chosen.size
 
 
-def project_rigid_hessian(hessian, positions, masses, kind: str) -> np.ndarray:
+def project_rigid_hessian(hessian: np.ndarray, positions: ArrayLike, masses: np.ndarray,
+                          kind: str) -> np.ndarray:
     """The Cartesian Hessian with rigid translations/rotations projected out.
 
     The projection is done in mass-weighted coordinates about the center of

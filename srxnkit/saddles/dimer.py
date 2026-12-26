@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 import numpy as np
 
@@ -34,6 +35,11 @@ from .curvature import DEFAULT_SEPARATION_A, rotate_dimer
 from .objective import as_counted, max_atom_norm
 from .optimize import Fire
 from .results import SaddleResult
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from numpy.typing import ArrayLike
 
 logger = logging.getLogger(__name__)
 
@@ -66,7 +72,8 @@ class DimerSettings:
                        not_negative=dict(fmax=self.fmax, max_steps=self.max_steps))
 
 
-def modified_force(forces, mode, curvature: float) -> np.ndarray:
+def modified_force(forces: np.ndarray, mode: np.ndarray,
+                   curvature: float) -> np.ndarray:
     """The force a minimum-mode search follows.
 
     Negative curvature: the component along the mode inverted, so the search
@@ -80,8 +87,9 @@ def modified_force(forces, mode, curvature: float) -> np.ndarray:
     return -parallel * mode
 
 
-def dimer_search(objective, x0, mode0=None, settings: DimerSettings = DimerSettings(),
-                 *, rigid: str = "none", seed: int = 0) -> SaddleResult:
+def dimer_search(objective: Callable, x0: ArrayLike, mode0: ArrayLike | None = None,
+                 settings: DimerSettings = DimerSettings(), *, rigid: str = "none",
+                 seed: int = 0) -> SaddleResult:
     """Converge onto a first-order saddle from ``x0``.
 
     ``mode0`` is the initial dimer orientation; without one it is random

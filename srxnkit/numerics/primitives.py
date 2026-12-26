@@ -1,6 +1,6 @@
 """Numerical primitives shared across layers, with no physical meaning.
 
-A dependency leaf: this module imports NumPy and nothing else.  It holds only what more than one domain needs and what no domain owns -- a
+A dependency leaf: this module imports NumPy and :mod:`.accel` alone.  It holds only what more than one domain needs and what no domain owns -- a
 library-version compatibility binding, the shortest periodic image of a
 displacement, rotations -- not a physical estimator.  A function that knows
 about work, modes or phases belongs in that domain instead.
@@ -19,8 +19,16 @@ is the same molecule, never its mirror image.
 from __future__ import annotations
 
 from functools import lru_cache
+from typing import TYPE_CHECKING
 
 import numpy as np
+
+from .accel import compiled, threads
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from numpy.typing import ArrayLike
 
 #: NumPy renamed ``trapz`` to ``trapezoid`` in 2.0 and removed the old name, so
 #: neither spelling works on both.  Bind once here rather than branching at
@@ -30,6 +38,7 @@ import numpy as np
 trapezoid = getattr(np, "trapezoid", None) or np.trapz
 
 __all__ = [
+    "compiled_lattice",
     "kabsch_align",
     "kabsch_rotation",
     "minimum_image",
@@ -42,7 +51,7 @@ __all__ = [
 ]
 
 
-def reduced_lattice(cell, pbc) -> np.ndarray:
+def reduced_lattice(cell: ArrayLike, pbc: Sequence[bool]) -> np.ndarray:
     """``cell`` with its periodic rows replaced by the shortest vectors that
     span the same lattice (Minkowski-reduced), the others as they are.  A cell
     that is reduced already comes back unchanged."""
@@ -73,7 +82,7 @@ def _reduced(raw: bytes, shape: tuple, axes: tuple) -> tuple:
     return tuple(c.ravel().tolist())
 
 
-def minimum_image(d, cell, pbc):
+def minimum_image(d: ArrayLike, cell: ArrayLike, pbc: Sequence[bool]) -> np.ndarray:
     """The shortest image of each displacement ``d`` (..., k) in the lattice
     whose rows are ``cell`` (k, k), along the axes where ``pbc`` is true --
     k = 3 for a crystal or slab, k = 2 for in-plane vectors of a surface.
@@ -94,39 +103,90 @@ def minimum_image(d, cell, pbc):
         return d.copy()
     if not np.isfinite(d).all():
         raise ValueError("a displacement is not finite")
-    c = reduced_lattice(cell, pbc)
-    try:
-        f = d @ np.linalg.inv(c)
-    except np.linalg.LinAlgError:
-        raise ValueError("the vectors of the cell do not span a lattice") from None
+    c = np.asarray(cell, float)
+    lattice = _lattice(c.tobytes(), c.shape, tuple(pbc.tolist()))
+    fast = compiled()
+    if fast is not None and c.shape == (3, 3) and d.size:
+        return fast.minimum_image(d.reshape(-1, 3), compiled_lattice(cell, pbc),
+                                  threads()).reshape(d.shape)
+    c, inverse, steps, sure = lattice
+    f = _times(d, inverse)
     f[..., pbc] -= np.round(f[..., pbc])
-    best = f @ c
-    gram = c @ c.T
-    if np.abs(gram - np.diag(np.diag(gram))).max() <= 1.0e-12 * gram.max():
-        return best                          # orthogonal: rounding is exact
-    # nearer than half the shortest lattice vector, there is no shorter image
-    steps = np.array([v for v in np.ndindex(*(3 if p else 1 for p in pbc))], float)
-    steps[:, pbc] -= 1.0
-    lattice = np.linalg.norm(steps[np.any(steps != 0.0, axis=1)] @ c, axis=1)
+    best = _times(f, c)
+    if not len(steps):
+        return best
     shape, best = best.shape, best.reshape(-1, best.shape[-1])
-    unsure = np.flatnonzero(np.linalg.norm(best, axis=1) >= lattice.min() / 2)
+    unsure = np.flatnonzero(np.linalg.norm(best, axis=1) >= sure)
     if len(unsure):
         best[unsure] = _nearest_image(f.reshape(best.shape)[unsure], c, steps)
     return best.reshape(shape)
 
 
+@lru_cache(maxsize=256)
+def _lattice(raw: bytes, shape: tuple, pbc: tuple) -> tuple:
+    """``(cell, inverse, steps, sure)``: the cell of shortest vectors, the
+    lattice steps to compare after rounding, none where that is exact, and
+    the length under which a vector has no shorter image."""
+    along = np.array(pbc)
+    c = reduced_lattice(np.frombuffer(raw).reshape(shape), along)
+    try:
+        inverse = np.linalg.inv(c)
+    except np.linalg.LinAlgError:
+        raise ValueError("the vectors of the cell do not span a lattice") from None
+    gram = c @ c.T
+    if np.abs(gram - np.diag(np.diag(gram))).max() <= 1.0e-12 * gram.max():
+        steps, sure = np.zeros((0, len(c))), np.inf    # orthogonal: rounding is exact
+    else:
+        steps = np.array([v for v in np.ndindex(*(3 if p else 1 for p in pbc))], float)
+        steps[:, along] -= 1.0
+        steps = steps[np.any(steps != 0.0, axis=1)]
+        # nearer than half the shortest lattice vector, there is no shorter image
+        sure = float(np.linalg.norm(steps @ c, axis=1).min() / 2)
+    for part in (c, inverse, steps):
+        part.flags.writeable = False
+    return c, inverse, steps, sure
+
+
+def compiled_lattice(cell: ArrayLike, pbc: Sequence[bool]) -> object:
+    """The lattice as :func:`~.accel.compiled` loops take it."""
+    c = np.asarray(cell, float)
+    return _compiled_lattice(c.tobytes(), c.shape, tuple(np.asarray(pbc, bool).tolist()))
+
+
+@lru_cache(maxsize=256)
+def _compiled_lattice(raw: bytes, shape: tuple, pbc: tuple):
+    c, inverse, steps, sure = _lattice(raw, shape, pbc)
+    return compiled().Lattice(c, inverse, np.array(pbc), steps, sure)
+
+
+def _times(f, m) -> np.ndarray:
+    """``f @ m`` added up row by row of ``m``: a library's product rounds as its
+    processor and the length of ``f`` have it, and of two images as short as
+    each other one or the other would be taken."""
+    if f.size > 1500:              # by column: the same sums, long loops
+        out = np.empty(f.shape)
+        for c in range(len(m)):
+            total = f[..., 0] * m[0, c]
+            for k in range(1, len(m)):
+                total += f[..., k] * m[k, c]
+            out[..., c] = total
+        return out
+    out = f[..., :1] * m[0]
+    for k in range(1, len(m)):
+        out += f[..., k:k + 1] * m[k]
+    return out
+
+
 def _nearest_image(f, c, steps):
-    """The shortest of ``(f + step) @ c`` over ``steps``, for each row."""
-    best = f @ c
+    """The shortest of ``(f + step) @ c`` over ``steps`` and none, for each row."""
+    best = _times(f, c)
     if len(f) * len(steps) < 1000:             # few: all at once is quicker
-        every = np.concatenate([best[None], (f[None] + steps[:, None]) @ c])
+        every = np.concatenate([best[None], _times(f[None] + steps[:, None], c)])
         which = np.linalg.norm(every, axis=-1).argmin(axis=0)
         return every[which, np.arange(len(f))]
     best_n = np.linalg.norm(best, axis=-1)
     for s in steps:
-        if not s.any():
-            continue
-        trial = (f + s) @ c
+        trial = _times(f + s, c)
         n = np.linalg.norm(trial, axis=-1)
         better = n < best_n
         best[better] = trial[better]
@@ -134,7 +194,7 @@ def _nearest_image(f, c, steps):
     return best
 
 
-def unit_vector(v, what: str = "a direction") -> np.ndarray:
+def unit_vector(v: ArrayLike, what: str = "a direction") -> np.ndarray:
     """``v``, of any shape, over its length; one too short to have a
     direction is refused by the name ``what``."""
     v = np.asarray(v, float)
@@ -154,7 +214,7 @@ def _cross_matrix(v) -> np.ndarray:
 LINEAR_TOLERANCE_A = 0.02
 
 
-def on_one_line(positions, tolerance_A: float = LINEAR_TOLERANCE_A) -> bool:
+def on_one_line(positions: ArrayLike, tolerance_A: float = LINEAR_TOLERANCE_A) -> bool:
     """Whether every point is within ``tolerance_A`` of one line, the best
     fit through their center.  A linear molecule is never exactly so after a
     relaxation, and its bends are two for each, not one and a rotation."""
@@ -169,7 +229,7 @@ def on_one_line(positions, tolerance_A: float = LINEAR_TOLERANCE_A) -> bool:
     return bool(np.linalg.norm(off, axis=1).max() <= tolerance_A)
 
 
-def rotation_about(axis, angle) -> np.ndarray:
+def rotation_about(axis: ArrayLike, angle: ArrayLike) -> np.ndarray:
     """The rotation by ``angle`` (radians) about ``axis`` (Rodrigues); for an
     array of angles, one rotation each, ``(..., 3, 3)``."""
     k = _cross_matrix(unit_vector(axis, "a rotation axis"))
@@ -179,7 +239,7 @@ def rotation_about(axis, angle) -> np.ndarray:
     return np.eye(3) + np.sin(angle) * k + (1.0 - np.cos(angle)) * (k @ k)
 
 
-def rotation_onto(vector, target) -> np.ndarray:
+def rotation_onto(vector: ArrayLike, target: ArrayLike) -> np.ndarray:
     """The smallest rotation taking the direction of ``vector`` onto that of
     ``target``.  When they are opposite it is a half turn about an axis
     perpendicular to both -- a rotation, not the inversion ``-1``, which would
@@ -199,7 +259,8 @@ def rotation_onto(vector, target) -> np.ndarray:
     return np.eye(3) + k + k @ k * (1.0 / (1.0 + c))
 
 
-def kabsch_rotation(source, target) -> tuple[np.ndarray, np.ndarray]:
+def kabsch_rotation(source: np.ndarray,
+                    target: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """The proper rotation ``R`` minimizing ``sum |R s_i - t_i|^2`` over the
     rows of ``source`` and ``target`` (no translation), and the singular
     values of their covariance: fewer than two non-zero ones mean the points
@@ -212,7 +273,7 @@ def kabsch_rotation(source, target) -> tuple[np.ndarray, np.ndarray]:
     return vt.T @ np.diag([1.0, 1.0, d]) @ u.T, s
 
 
-def kabsch_align(reference_positions, positions) -> np.ndarray:
+def kabsch_align(reference_positions: ArrayLike, positions: ArrayLike) -> np.ndarray:
     """``positions`` rotated and translated onto ``reference_positions``."""
     p = np.asarray(positions, float)
     q = np.asarray(reference_positions, float)

@@ -696,3 +696,50 @@ Pt(111), N2 on Ni(111) and CO on Pt(111), relaxed with EMT, a toy here.
 - **The limit is 0.5 A, not 0.3 A.**  Two copies of one H pair on Cu(111) were 0.31 A
   apart at fmax 0.02 eV/A, and 0.02 A at 0.002 eV/A: a flat potential, not another
   state.  The two CO are 1.5 A apart.  The other five cases are merged as before.
+
+## C21: work shared out over processes
+
+A half-reaction network of 33 states relaxed with EMT, a toy here, and the 92
+structures of one of TiCl4, in 1, 2, 4 and 8 processes.  Neither fault was in a release.
+
+| No. | Where | What went wrong | Cause | What was done | Held by | State |
+|---|---|---|---|---|---|---|
+| F99 | `realize_network`, bands, `explore_network` with `n_workers` | stopped with a `TypeError` for ASE's EMT, also for a new one | found: the clean surface and the gas are relaxed first, by the process that was started, and an EMT that has calculated does not pickle; nor does a structure it is attached to | that process calculates with a copy; structures travel without their calculator. A calculator that was used before the call is still refused, with the reason | `test_a_network_computed`, `test_a_structure_travels_without_its_calculator` | fixed |
+| F100 | `n_workers` | eight processes were slower than one: 8.6 s, and 3.3 s of it work | found: what is shared, 0.24 MB, was written to each process as it was started, which on Windows waits until that process reads it, a second later; they started one after another | it goes by a file; 2.5 s | `test_what_is_shared_does_not_travel_with_each_process` | fixed |
+
+- **One process is slower than it need be** when NumPy's linear algebra has all cores:
+  6.4 s for the 92 structures, 2.8 s with `OPENBLAS_NUM_THREADS=1`.  Processes that
+  are started always have one thread.  Not set by the library: a calculator may want
+  them.
+
+## C22: several adsorbates relaxed like one
+
+O on Cu(100) 2x2, one and two in the cell, relaxed with EMT, a toy here; formate
+and ethylene with a model that keeps them whole.
+
+| No. | Where | What went wrong | Cause | What was done | Held by | State |
+|---|---|---|---|---|---|---|
+| F101 | `relax_candidates` with coverages, as first extended | a second call did not find the files the first had written | found: the name of an arrangement, `O@top1+O@top1`, was in the file's name, and ASE reads what follows `@` as the number of a structure in the file | `@` is replaced, and a name cut to 80 characters: that of sixteen O is 159 | `test_arrangements_relax_and_equal_minima_are_merged`, `test_a_full_layer_has_a_file_name_that_fits` | fixed |
+
+- **EMT tears molecules**: CO on Cu(100) came apart and ethylene lost H. It has no
+  parameters for bonds inside a molecule. Example 02 relaxes O with it, not molecules.
+
+## C23: processes for work that is done sooner without them
+
+What one item costs where processes are used, and what starting them costs (Windows,
+12 cores, Python 3.11).
+
+| No. | Where | What went wrong | Cause | What was done | Held by | State |
+|---|---|---|---|---|---|---|
+| F102 | `n_workers` of the searches | the 24 804 arrangements of three CO on Cu(111) 3x3 took 0.5 s in one process and 1.5 s in two | found: two processes were started for any two items; starting two to four takes 1.1 s, eight 1.6 s | `min_items`, for each function by the time of its items | `test_small_searches_start_no_process` | fixed |
+
+| Item | Time | Processes from |
+|---|---|---|
+| a distinct arrangement of `coverage_candidates` | 0.08 ms | 20 000 |
+| a pair of sites of `bidentate_candidates` | 1 to 5 ms | 512 |
+| a restart of `embed_graph` | 3 ms (21 atoms), 50 ms (157, 349) | 32 |
+| a structure of `network_structures` | 30 to 200 ms | 32 |
+| a site of `adsorption_candidates` | 63 ms (water, Cu(111)) to 2.4 s (ethanol, Cu(211)) | 200 atoms put down |
+
+- **Sites cannot be counted alone.**  Ethanol by any of its atoms on the 14 sites of
+  Cu(211) is 34 s of work.  A limit of 64 sites would have kept it in one process.

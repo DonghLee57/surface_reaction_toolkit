@@ -26,12 +26,14 @@ The three meet here; the band search is assembled from :mod:`.endpoints`
 from __future__ import annotations
 
 from dataclasses import asdict
+from typing import TYPE_CHECKING
 
 from ..paths.neb import NEBSettings
 from ..paths.strings import StringSettings
 from ..saddles.results import SaddleResult
 from ..validation.transition_checks import IMAGINARY_FLOOR_MEV
 from ..validation.verdicts import GuardReport
+from .artifact_types import PathArtifact
 from .artifacts import SADDLE_SETTINGS, artifact_record, search_setup, write_artifact
 from .band_search import (
     MAX_RESTARTS,
@@ -58,6 +60,14 @@ from .saddle_search import (
     first_order_saddle,
     saddle_record,
 )
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Sequence
+    from pathlib import Path
+    from typing import Any
+
+    from ase import Atoms
+    from ase.calculators.calculator import Calculator
 
 __all__ = [
     "INTERPOLATIONS",
@@ -111,20 +121,21 @@ def _path_arguments(options: MinimumPathSettings, string_record, refine_settings
         delta_A=options.delta_A, floor_meV=options.floor_meV)
 
 
-def minimum_energy_path(initial, final, calculator=None, *, active=None,
-                        rigid: str = "auto",
+def minimum_energy_path(initial: Atoms, final: Atoms,
+                        calculator: Calculator | None = None, *,
+                        active: Iterable[int] | None = None, rigid: str = "auto",
                         settings: NEBSettings = NEBSettings(),
-                        interpolation: str = "idpp", images=None,
-                        relabel="auto",
+                        interpolation: str = "idpp",
+                        images: Sequence[Atoms] | None = None,
+                        relabel: str | bool | Sequence = "auto",
                         string_settings: StringSettings | None = None,
-                        refine: str | None = "dimer", refine_settings=None,
+                        refine: str | None = "dimer", refine_settings: Any = None,
                         refine_start: str = "spline", max_bands: int = MAX_BANDS,
                         verify: bool = True, descend: bool = True,
                         identity: str = "positions", true_saddle: bool = True,
-                        delta_A: float = 0.01,
-                        floor_meV: float = IMAGINARY_FLOOR_MEV,
-                        workdir=None, tag: str = "path",
-                        options: MinimumPathSettings | None = None) -> dict:
+                        delta_A: float = 0.01, floor_meV: float = IMAGINARY_FLOOR_MEV,
+                        workdir: str | Path | None = None, tag: str = "path",
+                        options: MinimumPathSettings | None = None) -> PathArtifact:
     """A climbing-image band between two minima, and the saddle at its top.
 
     This is the transition-state search to call: it works the same for an

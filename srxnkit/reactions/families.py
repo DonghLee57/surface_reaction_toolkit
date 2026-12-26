@@ -3,6 +3,7 @@ reaches -- adsorption, exchange, hydrogen transfer, hydrogen-bonded adsorption."
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass
 
 from ..graphs.bonds import reached_atoms
@@ -44,7 +45,8 @@ class MolecularAdsorption:
     max_doses: int = 1
     name: str = "molecular_adsorption"
 
-    def moves(self, state: NetworkState, ctx: MoveContext):
+    def moves(self, state: NetworkState, ctx: MoveContext) -> Iterator:
+        """``(label, state)`` of every way to have the molecule bonded to a surface atom, whole."""
         if doses_taken(state, self.molecule) >= self.max_doses:
             return
         atoms, bonds, ids = with_molecule_added(state, self.molecule)
@@ -72,7 +74,8 @@ class DissociativeAdsorption:
     max_doses: int = 1
     name: str = "dissociative_adsorption"
 
-    def moves(self, state: NetworkState, ctx: MoveContext):
+    def moves(self, state: NetworkState, ctx: MoveContext) -> Iterator:
+        """``(label, state)`` of every way to have the molecule split over its center and a surface atom."""
         if doses_taken(state, self.molecule) >= self.max_doses:
             return
         c = self.molecule.center
@@ -116,7 +119,8 @@ class LigandExchange:
     require_release: bool = True
     name: str = "ligand_exchange"
 
-    def moves(self, state: NetworkState, ctx: MoveContext):
+    def moves(self, state: NetworkState, ctx: MoveContext) -> Iterator:
+        """``(label, state)`` of every way to have a ligand handed to another group and that group taken."""
         fw = ctx.framework
         for m, s in state.atoms:
             if s not in self.centers or not ctx.may_react(m):
@@ -180,7 +184,8 @@ class OxygenTransfer:
                 out.append(o)
         return out
 
-    def moves(self, state: NetworkState, ctx: MoveContext):
+    def moves(self, state: NetworkState, ctx: MoveContext) -> Iterator:
+        """``(label, state)`` of every way to have an oxygen handed on."""
         if doses_taken(state, self.molecule) >= self.max_doses:
             return
         wanted = {frozenset(pair) for pair in self.bonds}
@@ -221,7 +226,8 @@ class HapticityChange:
     elements: tuple = ("C",)
     name: str = "hapticity_change"
 
-    def moves(self, state: NetworkState, ctx: MoveContext):
+    def moves(self, state: NetworkState, ctx: MoveContext) -> Iterator:
+        """``(label, state)`` of every way to have a ring ligand holding on by more or fewer atoms."""
         for m, s in state.atoms:
             if (not is_metal(s) or (self.centers and s not in self.centers)
                     or m in ctx.framework or not ctx.may_react(m)):
@@ -257,7 +263,8 @@ class HydrogenTransfer:
     unsaturated_only: bool = False
     name: str = "hydrogen_transfer"
 
-    def moves(self, state: NetworkState, ctx: MoveContext):
+    def moves(self, state: NetworkState, ctx: MoveContext) -> Iterator:
+        """``(label, state)`` of every way to have a hydrogen handed from donor to acceptor."""
         for t, s in state.atoms:
             if s != self.element or not ctx.may_react(t):
                 continue
@@ -317,7 +324,8 @@ class HydrogenBondAdsorption:
     max_doses: int = 1
     name: str = "hydrogen_bond_adsorption"
 
-    def moves(self, state: NetworkState, ctx: MoveContext):
+    def moves(self, state: NetworkState, ctx: MoveContext) -> Iterator:
+        """``(label, state)`` of every way to have the molecule held by a hydrogen bond."""
         if doses_taken(state, self.molecule) >= self.max_doses:
             return
         atoms, bonds, ids = with_molecule_added(state, self.molecule)
@@ -368,7 +376,8 @@ class ContactExchange:
     groups: tuple = ("C", "Si")
     name: str = "contact_exchange"
 
-    def moves(self, state: NetworkState, ctx: MoveContext):
+    def moves(self, state: NetworkState, ctx: MoveContext) -> Iterator:
+        """``(label, state)`` of every way to have the exchange of a molecule held by a contact."""
         fw = ctx.framework
         sym, nb = state.symbols, state.neighbors
         for a, h in sorted(state.contacts):
@@ -394,6 +403,7 @@ class ContactExchange:
 
 
 def covalent_piece(state: NetworkState, i: int) -> set:
+    """The atoms joined to ``i`` by bonds, itself included."""
     for piece in state.components():
         if i in piece:
             return piece

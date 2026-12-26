@@ -26,8 +26,16 @@ from __future__ import annotations
 import itertools
 import math
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 import numpy as np
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Sequence
+
+    from numpy.typing import ArrayLike
+
+    from .operations import SymmetryOperation
 
 __all__ = ["PairClass", "SurfaceLattice", "distinct_arrangements"]
 
@@ -74,7 +82,8 @@ class SurfaceLattice:
         self.basis_orbit = self._basis_orbits()
 
     @classmethod
-    def from_sites(cls, cell, sites, operations=None) -> SurfaceLattice:
+    def from_sites(cls, cell: ArrayLike, sites: Iterable,
+                   operations: Iterable[SymmetryOperation] | None = None) -> SurfaceLattice:
         """From site records -- anything with ``position`` and ``label``, as
         a site record has -- and the slab cell."""
         c = np.asarray(cell, float)
@@ -84,20 +93,24 @@ class SurfaceLattice:
     # -- geometry ----------------------------------------------------------------
     @property
     def n_basis(self) -> int:
+        """Sites in a cell."""
         return len(self.basis)
 
     @property
     def n_operations(self) -> int:
+        """Operations it was given, or the identity alone."""
         return len(self._maps)
 
     @property
     def cell_area_A2(self) -> float:
+        """Of one cell."""
         return float(abs(np.linalg.det(self.a)))
 
-    def position(self, n1, n2, b) -> np.ndarray:
+    def position(self, n1: int, n2: int, b: int) -> np.ndarray:
+        """In the plane, of site ``b`` in cell ``(n1, n2)``."""
         return self.basis[b] + self.a @ np.array([n1, n2], float)
 
-    def locate(self, xy) -> tuple:
+    def locate(self, xy: ArrayLike) -> tuple:
         """``(n1, n2, b)`` of the site at ``xy``."""
         for b, p in enumerate(self.basis):
             f = self.a_inv @ (np.asarray(xy, float)[:2] - p)
@@ -139,6 +152,7 @@ class SurfaceLattice:
 
     @property
     def n_orbits(self) -> int:
+        """Sites of a cell that no operation takes onto each other."""
         return int(self.basis_orbit.max()) + 1
 
     def _image(self, op_map, n, b):
@@ -175,11 +189,14 @@ class SurfaceLattice:
         return best
 
     # -- supercells --------------------------------------------------------------
-    def site_index(self, size, n1, n2, b) -> int:
+    def site_index(self, size: Sequence[int], n1: int, n2: int, b: int) -> int:
+        """The number of site ``b`` of cell ``(n1, n2)`` in a periodic supercell of
+        ``size``; :meth:`unravel` is the way back.
+        """
         l1, l2 = size
         return ((n1 % l1) * l2 + n2 % l2) * self.n_basis + b
 
-    def neighbors(self, size, classes) -> list:
+    def neighbors(self, size: Sequence[int], classes: Iterable[PairClass]) -> list:
         """For each site of a periodic ``size`` supercell, ``(site, class)``
         for every partner, periodic images included (a small cell can list a
         neighbor, or the site itself, more than once -- which is what the
@@ -197,7 +214,7 @@ class SurfaceLattice:
                                   for c, d1, d2, k in by_basis[b]])
         return table
 
-    def supercell_permutations(self, size) -> np.ndarray:
+    def supercell_permutations(self, size: Sequence[int]) -> np.ndarray:
         """Site permutations of a ``size`` supercell under the operations that
         are compatible with it, composed with its translations."""
         l1, l2 = size
@@ -221,14 +238,16 @@ class SurfaceLattice:
                 perms.append(shift[base])
         return np.unique(np.array(perms), axis=0)
 
-    def unravel(self, size, s) -> tuple:
+    def unravel(self, size: Sequence[int], s: int) -> tuple:
+        """``(n1, n2, b)`` of site number ``s`` of a supercell of ``size``."""
         _l1, l2 = size
         cell, b = divmod(int(s), self.n_basis)
         return cell // l2, cell % l2, b
 
 
-def distinct_arrangements(permutations, counts, *, allowed=None, apart=None,
-                          limit: int = 20000) -> list:
+def distinct_arrangements(permutations: Iterable[Sequence[int]], counts: Sequence[int],
+                          *, allowed: Sequence[Sequence[int]] | None = None,
+                          apart: np.ndarray | None = None, limit: int = 20000) -> list:
     """``[(sites, multiplicity), ...]``: one arrangement of every orbit of the
     ways to put ``counts[k]`` adsorbates of kind ``k`` on different sites.
 

@@ -25,6 +25,13 @@ import time
 from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+    from typing import Any
+
+    from ase.calculators.calculator import Calculator
 
 __all__ = ["calculator_record", "check_unread", "environment", "git_describe",
            "package_versions", "record", "runtime_metadata", "sha256"]
@@ -34,7 +41,8 @@ __all__ = ["calculator_record", "check_unread", "environment", "git_describe",
 GIT_KEPT_S = 60.0
 
 
-def sha256(path) -> str | None:
+def sha256(path: str | Path) -> str | None:
+    """The hash of a file's bytes; ``None`` when there is no such file."""
     p = Path(path)
     if not p.exists():
         return None
@@ -45,7 +53,7 @@ def sha256(path) -> str | None:
     return h.hexdigest()
 
 
-def git_describe(cwd=None) -> dict:
+def git_describe(cwd: str | Path | None = None) -> dict:
     """Commit and dirty flag, or a clear statement that there is no repo.
     Asked of git at most once in :data:`GIT_KEPT_S` for one folder: a network
     records hundreds of structures, and git takes longer than some of them."""
@@ -90,8 +98,8 @@ def environment(runtime: dict | None = None) -> dict:
     return out
 
 
-def record(args: dict, potentials=None, runtime: dict | None = None,
-           extra: dict | None = None, cwd=None) -> dict:
+def record(args: dict, potentials: Any = None, runtime: dict | None = None,
+           extra: dict | None = None, cwd: str | Path | None = None) -> dict:
     """Assemble the provenance block for an artifact.
 
     ``args`` must contain **only** parameters the run actually consumed.
@@ -108,7 +116,7 @@ def record(args: dict, potentials=None, runtime: dict | None = None,
         **(extra or {}))
 
 
-def check_unread(declared: dict, consumed) -> list[str]:
+def check_unread(declared: dict, consumed: Iterable[str]) -> list[str]:
     """Names present in ``declared`` that no code path claims to have read.
 
     Call it in a driver with the set of keys the driver actually used.  The
@@ -125,7 +133,7 @@ def runtime_metadata() -> dict:
     return dict(backend="ase", ase=ase.__version__)
 
 
-def calculator_record(calc) -> dict:
+def calculator_record(calc: Calculator | None) -> dict:
     """What can be said about an arbitrary ASE calculator, without guessing:
     its class, its module, and those of its parameters that are plain values."""
     if calc is None:

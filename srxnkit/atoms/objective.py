@@ -23,12 +23,20 @@ wrong -- its rotations are free too -- so ``rigid`` can be given explicitly.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import numpy as np
 
 from ..graphs.bonds import connected_pieces, molecule_bonds
 from ..graphs.relabeling import whole_piece
 from ..numerics import check_positions, kabsch_align, minimum_image
 from ..saddles.objective import RIGID_KINDS, rigid_basis
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Sequence
+
+    from ase import Atoms
+    from numpy.typing import ArrayLike
 
 __all__ = [
     "AtomsObjective",
@@ -41,7 +49,7 @@ __all__ = [
 ]
 
 
-def resolve_active(atoms, active=None) -> np.ndarray:
+def resolve_active(atoms: Atoms, active: Iterable[int] | None = None) -> np.ndarray:
     """The indices that move, sorted."""
     n = len(atoms)
     if active is not None:
@@ -59,7 +67,7 @@ def resolve_active(atoms, active=None) -> np.ndarray:
     return index
 
 
-def rigid_kind(atoms, active, rigid: str = "auto") -> str:
+def rigid_kind(atoms: Atoms, active: Iterable[int], rigid: str = "auto") -> str:
     """Which rigid motions cost nothing: ``rigid`` as given, or, for
     ``"auto"``, none with atoms held, translations in a periodic cell, and all
     of a free molecule."""
@@ -72,7 +80,7 @@ def rigid_kind(atoms, active, rigid: str = "auto") -> str:
     return "translations" if any(atoms.pbc) else "all"
 
 
-def zero_modes(atoms, active, rigid: str) -> int:
+def zero_modes(atoms: Atoms, active: Iterable[int], rigid: str) -> int:
     """How many zero modes the vibrational analysis should expect."""
     positions = atoms.get_positions()[np.asarray(active, int)]
     return int(rigid_basis(positions.ravel(), rigid).shape[0])
@@ -98,15 +106,19 @@ class AtomsObjective:
 
     @property
     def natoms(self) -> int:
+        """Of the whole structure, not only the active atoms."""
         return len(self.atoms)
 
     def x0(self) -> np.ndarray:
+        """The active coordinates of the structure given, flat."""
         return self.reference[self.active].ravel().copy()
 
-    def x_of(self, atoms) -> np.ndarray:
+    def x_of(self, atoms: Atoms) -> np.ndarray:
+        """The active coordinates of ``atoms``, flat."""
         return atoms.get_positions()[self.active].ravel().copy()
 
-    def positions(self, x) -> np.ndarray:
+    def positions(self, x: np.ndarray) -> np.ndarray:
+        """All positions, ``(natoms, 3)``, with the active atoms at ``x``."""
         positions = self.reference.copy()
         positions[self.active] = np.asarray(x, float).reshape(-1, 3)
         return positions
@@ -117,7 +129,7 @@ class AtomsObjective:
         forces = np.asarray(self.atoms.get_forces(), float)[self.active]
         return energy, forces.ravel()
 
-    def structure(self, x, info: dict | None = None):
+    def structure(self, x: np.ndarray, info: dict | None = None) -> Atoms:
         """A calculator-free copy at ``x``, with the original constraints."""
         out = self.atoms.copy()
         out.calc = None
@@ -134,7 +146,8 @@ class AtomsObjective:
         return out
 
 
-def unwrap_to(reference, atoms, molecule=()) -> np.ndarray:
+def unwrap_to(reference: Atoms, atoms: Atoms,
+              molecule: Iterable[int] = ()) -> np.ndarray:
     """``atoms``' positions moved by lattice vectors to sit nearest ``reference``.
 
     A band interpolates Cartesian positions, so an atom that crossed a periodic
@@ -175,7 +188,9 @@ def unwrap_to(reference, atoms, molecule=()) -> np.ndarray:
     return a + delta
 
 
-def largest_displacement(reference, atoms_positions, cell=None, pbc=None,
+def largest_displacement(reference: np.ndarray, atoms_positions: np.ndarray,
+                         cell: ArrayLike | None = None,
+                         pbc: Sequence[bool] | None = None,
                          align: bool = False) -> float:
     """The largest single-atom distance between two configurations, A."""
     a = np.asarray(reference, float).reshape(-1, 3)
@@ -188,7 +203,8 @@ def largest_displacement(reference, atoms_positions, cell=None, pbc=None,
     return float(np.linalg.norm(delta, axis=1).max())
 
 
-def permuted_onto(reference, candidate, symbols, cell=None, pbc=None, *,
+def permuted_onto(reference: np.ndarray, candidate: np.ndarray, symbols: Sequence[str],
+                  cell: ArrayLike | None = None, pbc: Sequence[bool] | None = None, *,
                   preserve_bonding: bool = True) -> np.ndarray:
     """``candidate`` with its like atoms reordered to lie nearest ``reference``.
 

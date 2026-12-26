@@ -51,10 +51,16 @@ from __future__ import annotations
 
 import itertools
 import math
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from ..numerics import check_positions, check_settings, on_one_line, rotation_about
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from numpy.typing import ArrayLike
 
 __all__ = ["analyze_molecule"]
 
@@ -125,8 +131,8 @@ def _proper_rotation_realizes(image, pos, tol) -> bool:
     return bool(np.linalg.norm(pos @ rotation.T - target, axis=1).max() <= tol)
 
 
-def analyze_molecule(symbols, positions, masses, tolerance_A: float = 0.02
-                     ) -> dict:
+def analyze_molecule(symbols: Sequence[str], positions: ArrayLike, masses: ArrayLike,
+                     tolerance_A: float = 0.02) -> dict:
     """``{geometry, symmetry_number, n_rotations, moments_amu_A2, ...}``.
 
     ``tolerance_A`` is how far an atom may land from its image and still count:

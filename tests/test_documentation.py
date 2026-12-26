@@ -62,7 +62,7 @@ def test_every_reference_in_the_docstrings_exists():
         where = ".".join(parts[:-1] if parts[-1] == "__init__" else parts)
         module = importlib.import_module(where)
         known.add(where)
-        for name, thing in vars(module).items():
+        for name, thing in ((name, getattr(module, name)) for name in dir(module)):
             known.add(f"{where}.{name}")
             if isinstance(thing, type):
                 known |= {f"{where}.{name}.{k}" for k in

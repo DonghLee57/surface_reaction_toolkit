@@ -7,7 +7,9 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Callable
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 
@@ -23,6 +25,15 @@ from .objective import largest_displacement, permuted_onto
 from .structure_match import match_structures
 from .verify import MATCH_TOLERANCE_A, descend_and_match, same_bonds
 
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Sequence
+
+    from ase import Atoms
+
+    from ..saddles.objective import CountedObjective
+    from ..saddles.results import SaddleResult
+    from .objective import AtomsObjective
+
 __all__ = [
     "admitted",
     "database_frames",
@@ -37,7 +48,8 @@ __all__ = [
 logger = logging.getLogger(__name__)
 
 
-def metrics(objective, kind: str, permutation_invariant: bool = False):
+def metrics(objective: AtomsObjective, kind: str,
+            permutation_invariant: bool = False) -> tuple:
     """Identity (largest atom displacement), separation (Euclidean) and label
     alignment of two coordinate vectors. All three work across periodic
     boundaries, and for a free molecule after rotating one onto the other.
@@ -91,7 +103,7 @@ def metrics(objective, kind: str, permutation_invariant: bool = False):
     return distance, separation, onto
 
 
-def same_by_bonds(objective):
+def same_by_bonds(objective: AtomsObjective) -> Callable:
     """Whether two coordinate vectors are one state by their bonds
     (:func:`~.verify.same_bonds`); each vector's bonds are computed once."""
     cache = {}
@@ -109,7 +121,7 @@ def same_by_bonds(objective):
     return same
 
 
-def database_frames(objective, graph: ConnectionGraph) -> dict:
+def database_frames(objective: AtomsObjective, graph: ConnectionGraph) -> dict:
     """Every minimum and saddle of ``graph`` as structures."""
     minima = [objective.structure(m.x, info=dict(energy_eV=m.energy_eV, index=m.index,
                                                  origin=m.origin))
@@ -120,7 +132,8 @@ def database_frames(objective, graph: ConnectionGraph) -> dict:
     return {"minima": minima, "saddles": saddles}
 
 
-def restored_cycles(workdir, file: str, objective, graph: ConnectionGraph) -> list:
+def restored_cycles(workdir: str | Path, file: str, objective: AtomsObjective,
+                    graph: ConnectionGraph) -> list:
     """The cycles of a previous run, with its minima, saddles and attempts put
     back into ``graph``; ``[]`` when there is no ``file`` to resume from."""
     from ase.io import read
@@ -144,7 +157,7 @@ def restored_cycles(workdir, file: str, objective, graph: ConnectionGraph) -> li
     return list(old.get("cycles", []))
 
 
-def restored_exploration(workdir, file: str) -> list:
+def restored_exploration(workdir: str | Path, file: str) -> list:
     """The ARTn records of a previous run, whose saddles are in its database."""
     state = Path(workdir) / file
     if not state.exists():
@@ -152,7 +165,8 @@ def restored_exploration(workdir, file: str) -> list:
     return list(json.loads(state.read_text(encoding="utf-8")).get("exploration", []))
 
 
-def written_band(workdir, tag: str, cycle: int, frames) -> str:
+def written_band(workdir: str | Path, tag: str, cycle: int,
+                 frames: Sequence[Atoms]) -> str:
     """Every image of one cycle's relaxed band, endpoints included, as one
     extxyz trajectory under ``workdir`` (``energy_eV`` and ``image`` in each
     frame's info); its file name."""
@@ -164,7 +178,8 @@ def written_band(workdir, tag: str, cycle: int, frames) -> str:
     return path.name
 
 
-def admitted(graph: ConnectionGraph, objective, kind: str, saddle, record: dict) -> dict:
+def admitted(graph: ConnectionGraph, objective: AtomsObjective, kind: str,
+             saddle: SaddleResult, record: dict) -> dict:
     """``saddle`` (converged, negative curvature) into ``graph``: descended both
     ways, the minima reached added. Returns what happened, for the record."""
     known = graph.find_saddle(saddle.x)
@@ -197,8 +212,9 @@ def _early_stops(history) -> dict:
         convergence_force_calls=[int(h["force_calls"]) for h in convergence])
 
 
-def explored_from(graph: ConnectionGraph, objective, kind: str, counted, origins,
-                  searches: int, push_atoms, settings: ARTnSettings, seed: int,
+def explored_from(graph: ConnectionGraph, objective: AtomsObjective, kind: str,
+                  counted: CountedObjective, origins: Iterable[int], searches: int,
+                  push_atoms: Iterable[int] | None, settings: ARTnSettings, seed: int,
                   design: str = "random") -> list:
     """``searches`` ARTn events from each minimum in ``origins``; every saddle
     found descended into ``graph``. One record per search.

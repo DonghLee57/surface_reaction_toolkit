@@ -13,6 +13,7 @@ modes, and the record of how each number was made.
     mode_reduction     the displacements a symmetric structure needs, and the
                        Hessian columns rebuilt from them
     mode_checks        the verdicts on a completed set of modes
+    role_checks        did the substrate and the inhibitor keep their bonds
     provenance         code version, settings and inputs that produced a number
     records            file names and JSON records that keep their history
 """
@@ -27,9 +28,11 @@ from . import (
     modes,
     provenance,
     records,
+    role_checks,
     transition_checks,
     verdicts,
 )
 
 __all__ = ["active_regions", "mode_checks", "mode_localization", "mode_reduction", "modes",
-           "provenance", "records", "transition_checks", "verdicts"]
+           "provenance", "records", "role_checks",
+           "transition_checks", "verdicts"]

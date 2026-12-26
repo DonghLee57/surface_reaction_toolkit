@@ -4,6 +4,7 @@ leaves, the vibrational check of what it found, and the directions it starts in.
 from __future__ import annotations
 
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 
@@ -15,6 +16,12 @@ from ..validation.records import file_stem, write_json
 from ..validation.verdicts import GuardReport
 from .objective import AtomsObjective, rigid_kind
 from .verify import classify_stationary_point
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+
+    from ase import Atoms
+    from ase.calculators.calculator import Calculator
 
 __all__ = [
     "SADDLE_SETTINGS",
@@ -33,14 +40,21 @@ SADDLE_SETTINGS = {"dimer": DimerSettings, "artn": ARTnSettings,
              "eigenvector": EigenvectorFollowingSettings}
 
 
-def search_setup(atoms, calculator, active, rigid):
+def search_setup(atoms: Atoms, calculator: Calculator | None,
+                 active: Iterable[int] | None, rigid: str) -> tuple:
+    """``(objective, rigid kind, counted objective)`` of a search on ``atoms``: its
+    active coordinates, what of them moves as a whole, and the force calls counted.
+    """
     objective = AtomsObjective(atoms, calculator, active)
     kind = rigid_kind(objective.atoms, objective.active, rigid)
     return objective, kind, CountedObjective(objective, RigidProjector(kind))
 
 
-def artifact_record(kind: str, tag: str, objective, rigid: str, args: dict,
-              report: GuardReport, **fields) -> dict:
+def artifact_record(kind: str, tag: str, objective: AtomsObjective, rigid: str,
+                    args: dict, report: GuardReport, **fields) -> dict:
+    """What every artifact says: what was asked, of which atoms, by which calculator
+    and code, and the verdicts; ``fields`` are the kind's own.
+    """
     return dict(kind=kind, schema_version=SCHEMA_VERSION, tag=tag,
                 natoms=objective.natoms, active=objective.active.tolist(),
                 n_active=int(objective.active.size), rigid=rigid,
@@ -52,8 +66,8 @@ def artifact_record(kind: str, tag: str, objective, rigid: str, args: dict,
                 guards=report.to_dict(), trusted=report.trusted)
 
 
-def write_artifact(artifact: dict, workdir, tag: str, frames: dict, *,
-                   preserve: bool = True) -> dict:
+def write_artifact(artifact: dict, workdir: str | Path | None, tag: str, frames: dict,
+                   *, preserve: bool = True) -> dict:
     """``artifact`` as JSON under ``workdir`` beside one extended-XYZ file per
     named structure (or list of them); nothing without a ``workdir``.  A
     different record already there is kept as a previous revision; with
@@ -75,8 +89,12 @@ def write_artifact(artifact: dict, workdir, tag: str, frames: dict, *,
     return artifact
 
 
-def verified_order(objective, x, *, expected_order, rigid, delta_A, floor_meV,
-                  label, report):
+def verified_order(objective: AtomsObjective, x: np.ndarray, *, expected_order: int,
+                   rigid: str, delta_A: float, floor_meV: float, label: str,
+                   report: GuardReport) -> dict:
+    """The vibrational check of ``x`` as a record without its modes; its verdicts go
+    into ``report``.
+    """
     found = classify_stationary_point(objective, x, expected_order=expected_order,
                                       rigid=rigid, delta_A=delta_A,
                                       floor_meV=floor_meV, label=label)
@@ -85,7 +103,8 @@ def verified_order(objective, x, *, expected_order, rigid, delta_A, floor_meV,
     return found
 
 
-def over_active_atoms(objective, direction):
+def over_active_atoms(objective: AtomsObjective,
+                      direction: np.ndarray | None) -> np.ndarray | None:
     """A per-atom ``(natoms, 3)`` direction cut down to the active atoms."""
     if direction is None:
         return None
@@ -95,7 +114,8 @@ def over_active_atoms(objective, direction):
     return d.ravel()
 
 
-def local_push(objective, atoms_to_push, seed):
+def local_push(objective: AtomsObjective, atoms_to_push: Iterable[int],
+               seed: int) -> np.ndarray:
     """A seeded random ``(natoms, 3)`` push on ``atoms_to_push`` only."""
     chosen = np.asarray(atoms_to_push, int)
     if chosen.size == 0 or not np.isin(chosen, objective.active).all():

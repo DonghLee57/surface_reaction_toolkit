@@ -8,7 +8,7 @@ import numpy as np
 __all__ = ["inverse_participation_ratio", "mac_matrix", "participation"]
 
 
-def participation(vector) -> np.ndarray:
+def participation(vector: np.ndarray) -> np.ndarray:
     """``P_j = sum_alpha |e_{j,alpha}|^2``, normalized to sum to 1.
 
     The fraction of the mode's harmonic energy carried by each atom.  Defined
@@ -22,13 +22,13 @@ def participation(vector) -> np.ndarray:
     return p / total if total > 0.0 else p
 
 
-def inverse_participation_ratio(p_j) -> float:
+def inverse_participation_ratio(p_j: np.ndarray) -> float:
     """``IPR = sum_j P_j^2``, in ``[1/n, 1]``.  ``1/IPR`` atoms participate."""
     p = np.asarray(p_j, float)
     return float(np.einsum("j,j->", p, p))
 
 
-def mac_matrix(a, b) -> np.ndarray:
+def mac_matrix(a: np.ndarray, b: np.ndarray) -> np.ndarray:
     """Modal Assurance Criterion, ``|<e_i, e_j>|^2 / (|e_i|^2 |e_j|^2)``.
 
     ``a`` and ``b`` are mode sets of the same dimension -- pad a partial one

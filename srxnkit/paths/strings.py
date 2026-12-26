@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import itertools
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 import numpy as np
 
@@ -45,6 +46,11 @@ from ..saddles.objective import as_counted, max_atom_norm
 from ..saddles.optimize import Fire
 from ..saddles.results import NEBResult
 from .neb import tangent
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from numpy.typing import ArrayLike
 
 __all__ = ["StringSettings", "string_path"]
 
@@ -119,7 +125,7 @@ def _respace(path):
     return out
 
 
-def string_path(objective, x_initial, x_final,
+def string_path(objective: Callable, x_initial: ArrayLike, x_final: ArrayLike,
                 settings: StringSettings = StringSettings(), *,
                 rigid: str = "none") -> NEBResult:
     """Grow a string from ``x_initial`` and ``x_final`` toward each other.

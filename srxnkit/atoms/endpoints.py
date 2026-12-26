@@ -11,6 +11,8 @@ structure onto the initial one, keeping every bond: by least motion
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import numpy as np
 
 from ..graphs.bonds import (
@@ -26,22 +28,33 @@ from ..graphs.relabeling import (
     SAME_STATE_A,
     least_motion_relabeling,
 )
+from ..graphs.roles import read_roles
 from ..numerics import kabsch_align, minimum_image
 from ..paths.ligand_motion import match_ligands
 from .objective import largest_displacement, unwrap_to
 
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Sequence
+
+    from ase import Atoms
+
+    from .objective import AtomsObjective
+
 __all__ = ["aligned_endpoints", "match_endpoint", "molecule_atoms", "prepared_final"]
 
 
-def bonds_among(atoms, indices, scale):
+def bonds_among(atoms: Atoms, indices: Iterable[int], scale: float) -> set:
+    """The bonds among ``indices`` of ``atoms``, by their numbers there."""
     indices = [int(i) for i in indices]
     return {tuple(sorted((indices[i], indices[j])))
             for i, j in molecule_bonds(atoms, indices, scale=scale)}
 
 
-def molecule_atoms(initial, final, candidates, *, scale: float = BOND_SCALE,
-                   moved_A: float = 0.5) -> list:
-    """The ``candidates`` that are not substrate.
+def molecule_atoms(initial: Atoms, final: Atoms, candidates: Iterable[int], *,
+                   scale: float = BOND_SCALE, moved_A: float = 0.5) -> list:
+    """The ``candidates`` that are not substrate: by the roles kept with
+    ``initial`` (:func:`~srxnkit.graphs.roles.read_roles`), those that may react
+    and are not frozen, and without roles as follows.
 
     In a free structure all of them.  In a periodic one the substrate is the
     largest connected piece of the bonds both endpoints share, less what
@@ -55,6 +68,9 @@ def molecule_atoms(initial, final, candidates, *, scale: float = BOND_SCALE,
     whole, down to its metal center, without the surface atom it binds.
     """
     candidates = sorted(int(i) for i in candidates)
+    roles = read_roles(initial)
+    if roles is not None:
+        return [i for i in candidates if i not in roles.obstacles]
     if not np.any(initial.pbc):
         return candidates
     n = len(initial)
@@ -119,7 +135,7 @@ def _by_path(initial, final, movable, perm, record, scale, keep_numbering) -> li
             initial.get_positions(), first.get_positions(),
             initial.get_chemical_symbols(), bonds_among(initial, movable, scale),
             bonds_among(first, movable, scale), held=still, cell=cell, pbc=pbc,
-            exchange_ligands=record["declined"] is None)
+            exchange_ligands=record["declined"] is None, roles=read_roles(initial))
     except ValueError:                 # a changed piece holds other atoms at the far end
         return perm
     record["path_price"] = dict(least_motion=found["given"], taken=found["price"])
@@ -134,8 +150,9 @@ def _by_path(initial, final, movable, perm, record, scale, keep_numbering) -> li
     return taken
 
 
-def match_endpoint(initial, final, movable, *, scale: float = BOND_SCALE,
-                   limit: int = ISOMORPHISM_LIMIT, keep_numbering: bool = False):
+def match_endpoint(initial: Atoms, final: Atoms, movable: Iterable[int], *,
+                   scale: float = BOND_SCALE, limit: int = ISOMORPHISM_LIMIT,
+                   keep_numbering: bool = False) -> tuple:
     """``final`` with its ``movable`` atoms relabeled onto ``initial``'s, and
     the record.  Every other atom keeps its index; each endpoint's bonds are
     its own.
@@ -164,7 +181,8 @@ def match_endpoint(initial, final, movable, *, scale: float = BOND_SCALE,
     return out, record
 
 
-def prepared_final(initial, final, active, kind: str, relabel):
+def prepared_final(initial: Atoms, final: Atoms, active: Iterable[int], kind: str,
+                   relabel: str | bool | Sequence) -> tuple:
     """``(final, movable, relabel_record)``: ``final`` unwrapped onto
     ``initial`` (and, for a free molecule, rotated onto it), with -- as
     ``relabel`` asks -- its equivalent atoms renumbered onto ``initial``'s;
@@ -195,7 +213,8 @@ def prepared_final(initial, final, active, kind: str, relabel):
     return aligned(relabeled), movable, record
 
 
-def aligned_endpoints(objective, kind: str, initial, final):
+def aligned_endpoints(objective: AtomsObjective, kind: str, initial: Atoms,
+                      final: Atoms) -> tuple:
     """``final`` unwrapped across periodic boundaries onto ``initial`` (and, for
     a free molecule, rotated onto it), and both as coordinate vectors over
     the active atoms.  Frozen atoms must be identical at the two ends."""

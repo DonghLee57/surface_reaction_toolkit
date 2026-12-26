@@ -41,7 +41,7 @@ Objective = Callable[[np.ndarray], tuple[float, np.ndarray]]
 RIGID_KINDS = ("none", "translations", "all")
 
 
-def max_atom_norm(vector) -> float:
+def max_atom_norm(vector: np.ndarray) -> float:
     """The largest per-atom length of a flat ``3 n`` vector.
 
     The convergence criterion of every search here: ``fmax`` is the largest
@@ -52,7 +52,7 @@ def max_atom_norm(vector) -> float:
     return float(np.linalg.norm(v, axis=1).max()) if v.size else 0.0
 
 
-def rigid_basis(x, kind: str) -> np.ndarray:
+def rigid_basis(x: np.ndarray, kind: str) -> np.ndarray:
     """Orthonormal rows spanning the rigid motions of the configuration ``x``.
 
     ``(k, 3 n)`` with ``k`` = 0, 3, or 6 (5 for a linear arrangement, whose
@@ -98,10 +98,11 @@ class RigidProjector:
             raise ValueError(f"rigid must be one of {list(RIGID_KINDS)}, "
                              f"got {self.kind!r}")
 
-    def basis(self, x) -> np.ndarray:
+    def basis(self, x: np.ndarray) -> np.ndarray:
+        """Orthonormal directions at ``x`` in which everything moves as a whole."""
         return rigid_basis(x, self.kind)
 
-    def project(self, vector, x) -> np.ndarray:
+    def project(self, vector: np.ndarray, x: np.ndarray) -> np.ndarray:
         """``vector`` with its component along every rigid motion at ``x`` removed."""
         v = np.asarray(vector, float).ravel()
         if self.kind == "none":
@@ -109,7 +110,7 @@ class RigidProjector:
         b = self.basis(x)
         return v - b.T @ (b @ v)
 
-    def complement(self, x) -> np.ndarray:
+    def complement(self, x: np.ndarray) -> np.ndarray:
         """Orthonormal columns spanning everything that is not rigid motion."""
         n = np.asarray(x).size
         b = self.basis(x)
@@ -146,11 +147,12 @@ class CountedObjective:
                              f"for {x.size} coordinates")
         return float(energy), self.projector.project(forces, x)
 
-    def project(self, vector, x) -> np.ndarray:
+    def project(self, vector: np.ndarray, x: np.ndarray) -> np.ndarray:
+        """``vector`` without what moves everything as a whole."""
         return self.projector.project(vector, x)
 
 
-def as_counted(objective, rigid: str = "none") -> CountedObjective:
+def as_counted(objective: Callable, rigid: str = "none") -> CountedObjective:
     """``objective`` wrapped for counting, unless it already is."""
     if isinstance(objective, CountedObjective):
         return objective

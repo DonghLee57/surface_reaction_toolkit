@@ -43,10 +43,16 @@ from __future__ import annotations
 import heapq
 from dataclasses import dataclass, field
 from itertools import pairwise
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from ..saddles.objective import max_atom_norm
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from numpy.typing import ArrayLike
 
 __all__ = ["ConnectedPath", "ConnectionGraph", "Minimum", "Saddle"]
 
@@ -55,6 +61,8 @@ DEFAULT_TOLERANCE_A = 0.2
 
 @dataclass
 class Minimum:
+    """A minimum of a :class:`ConnectionGraph`."""
+
     index: int
     x: np.ndarray
     energy_eV: float
@@ -64,6 +72,8 @@ class Minimum:
 
 @dataclass
 class Saddle:
+    """A saddle of a :class:`ConnectionGraph`, between two of its minima."""
+
     index: int
     x: np.ndarray
     energy_eV: float
@@ -94,6 +104,7 @@ class ConnectedPath:
 
     @property
     def highest_saddle_eV(self) -> float:
+        """The energy of the highest saddle on the way; ``nan`` without one."""
         return max(self.energies_eV[1::2]) if self.saddles else float("nan")
 
     @property
@@ -116,6 +127,7 @@ class ConnectedPath:
                 if e < floor]
 
     def to_dict(self) -> dict:
+        """The path as plain numbers and lists, for a file."""
         return dict(minima=list(self.minima), saddles=list(self.saddles),
                     energies_eV=[float(e) for e in self.energies_eV],
                     steps=self.steps, highest_saddle_eV=float(self.highest_saddle_eV),
@@ -158,7 +170,8 @@ class ConnectionGraph:
         self._attempts: dict[frozenset, int] = {}
 
     # -- the database --------------------------------------------------------
-    def find_minimum(self, x) -> int | None:
+    def find_minimum(self, x: ArrayLike) -> int | None:
+        """The index of the known minimum that ``x`` is, or ``None``."""
         for m in self.minima:
             if self.same_minimum is not None:
                 if self.same_minimum(m.x, x):
@@ -167,7 +180,7 @@ class ConnectionGraph:
                 return m.index
         return None
 
-    def find_saddle(self, x) -> int | None:
+    def find_saddle(self, x: ArrayLike) -> int | None:
         """The index of a known saddle within the tolerance of ``x``, if any:
         a candidate that refines onto it need not be descended again."""
         for s in self.saddles:
@@ -175,7 +188,7 @@ class ConnectionGraph:
                 return s.index
         return None
 
-    def add_minimum(self, x, energy_eV: float, origin: str = "") -> int:
+    def add_minimum(self, x: ArrayLike, energy_eV: float, origin: str = "") -> int:
         """The index of ``x``: an existing minimum's, or a new one's."""
         if not (np.isfinite(energy_eV) and np.isfinite(np.asarray(x, float)).all()):
             raise ValueError("a minimum with coordinates or an energy that is not finite")
@@ -186,7 +199,8 @@ class ConnectionGraph:
         self.minima.append(Minimum(k, np.asarray(x, float).copy(), float(energy_eV), origin))
         return k
 
-    def add_saddle(self, x, energy_eV: float, minima, record: dict | None = None) -> int:
+    def add_saddle(self, x: ArrayLike, energy_eV: float, minima: Sequence[int],
+                   record: dict | None = None) -> int:
         """The index of ``x`` joining the two minimum indices ``minima``.
 
         A saddle already known is not added again. A saddle whose two sides
@@ -214,6 +228,7 @@ class ConnectionGraph:
         return self._attempts[key]
 
     def attempts(self, a: int, b: int) -> int:
+        """How many times ``a`` and ``b`` have been tried to be joined."""
         return self._attempts.get(frozenset((int(a), int(b))), 0)
 
     # -- the graph -----------------------------------------------------------
@@ -246,6 +261,7 @@ class ConnectionGraph:
         return seen
 
     def connected(self, a: int, b: int, below_eV: float | None = None) -> bool:
+        """Whether saddles, all under ``below_eV`` when given, join ``a`` and ``b``."""
         return int(b) in self.component(a, below_eV)
 
     def next_pair(self, start: int, end: int, below_eV: float | None = None) -> tuple | None:

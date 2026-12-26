@@ -63,6 +63,7 @@ from it on request.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 import numpy as np
 
@@ -75,6 +76,11 @@ from .active_regions import (
 )
 from .mode_localization import inverse_participation_ratio, mac_matrix, participation
 from .verdicts import Severity, Verdict
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Sequence
+
+    from numpy.typing import ArrayLike
 
 __all__ = [
     "CART",
@@ -165,10 +171,12 @@ class DisplacementPlan:
 
     @property
     def n_active(self) -> int:
+        """Atoms that are displaced."""
         return len(self.active)
 
     @property
     def n_modes(self) -> int:
+        """Three for each displaced atom."""
         return 3 * self.n_active
 
     @property
@@ -178,6 +186,7 @@ class DisplacementPlan:
 
     @property
     def kind(self) -> str:
+        """``"FHVA"``, every atom, or ``"PHVA"``, some of them held."""
         return "FHVA" if self.full else "PHVA"
 
     @property
@@ -191,7 +200,7 @@ class DisplacementPlan:
         """Displacements plus the one undisplaced reference."""
         return 1 + 2 * self.n_modes
 
-    def displaced(self, positions, step) -> np.ndarray:
+    def displaced(self, positions: ArrayLike, step: Sequence[int]) -> np.ndarray:
         """``positions`` with one atom moved by ``sign * delta`` along ``cart``."""
         atom, cart, sign = step
         if atom not in self.active:
@@ -202,12 +211,13 @@ class DisplacementPlan:
         out[atom, cart] += sign * self.delta_A
         return out
 
-    def label(self, step) -> str:
+    def label(self, step: Sequence[int]) -> str:
+        """A step in short: atom, axis and sign, ``4x+``."""
         atom, cart, sign = step
         return f"{atom}{CART[cart]}{'+' if sign > 0 else '-'}"
 
 
-def displacement_plan(natoms: int, active=None,
+def displacement_plan(natoms: int, active: Iterable[int] | None = None,
                       delta_A: float = DEFAULT_DELTA_A) -> DisplacementPlan:
     """The plan for a full (``active=None``) or partial Hessian."""
     n = int(natoms)
@@ -312,10 +322,12 @@ class VibrationalModes:
     # -- basics ------------------------------------------------------------
     @property
     def n_modes(self) -> int:
+        """Imaginary ones and those of the whole structure counted."""
         return int(self.energies_eV.size)
 
     @property
     def real_mask(self) -> np.ndarray:
+        """Which modes are not imaginary."""
         return np.abs(self.energies_eV.imag) <= 0.0
 
     @property
@@ -328,7 +340,7 @@ class VibrationalModes:
         """Magnitudes of the imaginary ones -- empty for a minimum."""
         return np.abs(self.energies_eV[~self.real_mask].imag)
 
-    def energies(self, scale: str = "eV", imaginary: str = "negative"):
+    def energies(self, scale: str = "eV", imaginary: str = "negative") -> np.ndarray:
         """Every mode energy, in ``scale``, with imaginary modes as ``imaginary``.
 
         One accessor, because the dynamical matrix has one eigen-decomposition.
@@ -395,6 +407,7 @@ class VibrationalModes:
         return out
 
     def inverse_participation_ratio(self) -> np.ndarray:
+        """Of each mode: 1 when one atom moves, 1/n when n do alike."""
         return np.array([inverse_participation_ratio(p)
                          for p in self.participation()])
 
@@ -417,7 +430,8 @@ class VibrationalModes:
         return np.where(mx > 0.0, u.mean(axis=1) / np.where(mx > 0.0, mx, 1.0), 0.0)
 
 
-def modes_from_hessian(hessian, masses_amu, plan: DisplacementPlan,
+def modes_from_hessian(hessian: np.ndarray, masses_amu: ArrayLike,
+                       plan: DisplacementPlan,
                        hessian_info: dict | None = None) -> VibrationalModes:
     """Diagonalise ``D = H / sqrt(m_i m_j)`` and return every mode.
 
@@ -545,7 +559,7 @@ ASYMMETRY_MEV = 1.0
 MAC_GOOD = 0.6
 
 
-def zero_point_energy_eV(modes) -> float:
+def zero_point_energy_eV(modes: VibrationalModes) -> float:
     """``(1/2) sum hbar omega`` over the real modes, in eV.
 
     The imaginary ones are left out because there is no zero-point energy of a

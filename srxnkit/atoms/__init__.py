@@ -22,6 +22,7 @@
                 their intermediates; and :func:`barrier_between`, one band that
                 hands over to it when the band is not one elementary step;
                 connection_database holds what such a search knows
+    artifact_types  the dictionaries the searches return, key by key, as types
     vibrations  the Hessian of a structure by finite displacement, and its
                 modes
     gas_phase   a gas molecule isolated in vacuum, relaxed to a true minimum,
@@ -36,39 +37,81 @@ imported lazily and is needed only to call these.
 
 from __future__ import annotations
 
-from . import (
-    artifacts,
-    band_start,
-    connect,
-    endpoints,
-    gas_phase,
-    objective,
-    search,
-    structure_match,
-    verify,
-    vibrations,
-)
-from .connect import barrier_between, connected_path
-from .gas_phase import GAS_VACUUM_A, isolated, relaxed_molecule
-from .objective import AtomsObjective, resolve_active, rigid_kind, unwrap_to
-from .path_settings import (
-    ConnectedPathSettings,
-    MinimumPathSettings,
-    SaddleSearchSettings,
-)
-from .search import SADDLE_METHODS, find_saddle, minimum_energy_path, relax_to_minimum
-from .structure_match import StructureMatch, match_structures
-from .verify import classify_stationary_point, descend_and_match
-from .vibrations import modes_from_calculator
+from typing import TYPE_CHECKING
+
+from ..loading import on_demand
+
+if TYPE_CHECKING:
+    from . import (
+        artifact_types,
+        artifacts,
+        band_start,
+        connect,
+        endpoints,
+        gas_phase,
+        objective,
+        search,
+        structure_match,
+        verify,
+        vibrations,
+    )
+    from .artifact_types import (
+        ConnectedPathArtifact,
+        MinimumArtifact,
+        PathArtifact,
+        SaddleArtifact,
+        StepRecord,
+    )
+    from .connect import barrier_between, connected_path
+    from .gas_phase import GAS_VACUUM_A, isolated, relaxed_molecule
+    from .objective import AtomsObjective, resolve_active, rigid_kind, unwrap_to
+    from .path_settings import (
+        ConnectedPathSettings,
+        MinimumPathSettings,
+        SaddleSearchSettings,
+    )
+    from .search import (
+        SADDLE_METHODS,
+        find_saddle,
+        minimum_energy_path,
+        relax_to_minimum,
+    )
+    from .structure_match import StructureMatch, match_structures
+    from .verify import classify_stationary_point, descend_and_match
+    from .vibrations import modes_from_calculator
+
+__getattr__, __dir__ = on_demand(__name__, {
+    "artifact_types": ("ConnectedPathArtifact", "MinimumArtifact", "PathArtifact",
+                       "SaddleArtifact", "StepRecord"),
+    "artifacts": (),
+    "band_start": (),
+    "connect": ("barrier_between", "connected_path"),
+    "endpoints": (),
+    "gas_phase": ("GAS_VACUUM_A", "isolated", "relaxed_molecule"),
+    "objective": ("AtomsObjective", "resolve_active", "rigid_kind", "unwrap_to"),
+    "path_settings": ("ConnectedPathSettings", "MinimumPathSettings",
+                      "SaddleSearchSettings"),
+    "search": ("SADDLE_METHODS", "find_saddle", "minimum_energy_path",
+               "relax_to_minimum"),
+    "structure_match": ("StructureMatch", "match_structures"),
+    "verify": ("classify_stationary_point", "descend_and_match"),
+    "vibrations": ("modes_from_calculator",),
+})
 
 __all__ = [
     "GAS_VACUUM_A",
     "SADDLE_METHODS",
     "AtomsObjective",
+    "ConnectedPathArtifact",
     "ConnectedPathSettings",
+    "MinimumArtifact",
     "MinimumPathSettings",
+    "PathArtifact",
+    "SaddleArtifact",
     "SaddleSearchSettings",
+    "StepRecord",
     "StructureMatch",
+    "artifact_types",
     "artifacts",
     "band_start",
     "barrier_between",

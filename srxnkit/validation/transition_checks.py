@@ -19,8 +19,16 @@ minima.  No local search can see that; only more searches can.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from ..numerics.units import MEV
 from .verdicts import Severity, Verdict
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+    from typing import Any
+
+    from numpy.typing import ArrayLike
 
 __all__ = [
     "FLAT_MODE_MEV",
@@ -52,6 +60,7 @@ FLAT_MODE_MEV = 0.1
 def search_converged(method: str, converged: bool, fmax: float, target: float,
                      force_calls: int, reason: str = "",
                      label: str = "search") -> Verdict:
+    """Whether a search came down to the force it was asked for."""
     return Verdict(
         "transition.search_converged",
         Severity.PASS if converged else Severity.FAIL,
@@ -68,7 +77,7 @@ def search_converged(method: str, converged: bool, fmax: float, target: float,
                  "transition.stationary_order")
 
 
-def stationary_order(imaginary_meV, expected: int, label: str = "structure",
+def stationary_order(imaginary_meV: ArrayLike, expected: int, label: str = "structure",
                      floor_meV: float = IMAGINARY_FLOOR_MEV) -> Verdict:
     """``expected`` 0 for a minimum, 1 for a transition state."""
     values = sorted((float(v) for v in imaginary_meV), reverse=True)
@@ -107,7 +116,8 @@ def stationary_order(imaginary_meV, expected: int, label: str = "structure",
                  "with the unstable phonon")
 
 
-def no_flat_direction(energies_meV, expected_zero: int, label: str = "saddle",
+def no_flat_direction(energies_meV: ArrayLike, expected_zero: int,
+                      label: str = "saddle",
                       flat_meV: float = FLAT_MODE_MEV) -> Verdict:
     """A saddle point is a point: no direction but the ``expected_zero`` rigid
     motions leaves the energy as it is.  ``energies_meV`` -- all modes, the
@@ -164,7 +174,8 @@ def connects_endpoints(matches: dict | None, label: str = "saddle") -> Verdict:
         blind_to="a lower saddle between the same minima")
 
 
-def band_has_interior_maximum(energies, label: str = "band") -> Verdict:
+def band_has_interior_maximum(energies: ArrayLike, label: str = "band") -> Verdict:
+    """Whether the highest image is not an end: otherwise the band has no saddle."""
     peak = max(range(len(energies)), key=lambda i: energies[i])
     ok = 0 < peak < len(energies) - 1
     return Verdict(
@@ -180,8 +191,8 @@ def band_has_interior_maximum(energies, label: str = "band") -> Verdict:
         "the endpoints with mode following first.")
 
 
-def band_resolves_bonds(resolved: bool, bands: int, jumps=(), rise_eV: float = 0.0,
-                        label: str = "band") -> Verdict:
+def band_resolves_bonds(resolved: bool, bands: int, jumps: Iterable[tuple] = (),
+                        rise_eV: float = 0.0, label: str = "band") -> Verdict:
     """Whether the bonds that break and form change gradually beside the top.
 
     ``bands`` -- how many were run, the first included; ``jumps`` -- the
@@ -215,7 +226,7 @@ START_STRETCH_FRACTION = 1.5
 START_SHRINK_FRACTION = 0.75
 
 
-def band_start_sound(report, start: str, label: str = "band") -> Verdict:
+def band_start_sound(report: Any, start: str, label: str = "band") -> Verdict:
     """The band's first images keep atoms apart and shared bonds whole.
 
     ``report`` measures the images
@@ -268,8 +279,11 @@ def band_start_sound(report, start: str, label: str = "band") -> Verdict:
         "(minimum_energy_path relabels them by default, relabel='auto').")
 
 
-def band_intermediate_minima(energies, tolerance_eV: float = 1.0e-3,
+def band_intermediate_minima(energies: ArrayLike, tolerance_eV: float = 1.0e-3,
                              label: str = "band") -> Verdict:
+    """Whether the band dips between its ends by more than ``tolerance_eV``: then it
+    is more than one step.
+    """
     interior = [i for i in range(1, len(energies) - 1)
                 if energies[i] < energies[i - 1] - tolerance_eV
                 and energies[i] < energies[i + 1] - tolerance_eV]
@@ -289,6 +303,7 @@ def band_intermediate_minima(energies, tolerance_eV: float = 1.0e-3,
 def refinement_stayed_on_band(distance_A: float, energy_change_eV: float,
                               tolerance_A: float = 0.3,
                               label: str = "refinement") -> Verdict:
+    """Whether the saddle refined from the top image is still the top of that band."""
     ok = distance_A <= tolerance_A
     return Verdict(
         "transition.refinement_on_band",

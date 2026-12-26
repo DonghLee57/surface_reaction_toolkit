@@ -16,10 +16,14 @@ from __future__ import annotations
 import hashlib
 from functools import lru_cache
 from operator import itemgetter
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from .bonds import bonded_neighbors
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Sequence
 
 __all__ = ["digest", "graph_name", "refined_colorings", "refined_colors"]
 
@@ -66,7 +70,8 @@ def _refine(colors: dict, bonded: list, touching: list) -> dict:
     return colors
 
 
-def refined_colorings(colorings, neighbors: dict, contacts: dict | None = None) -> list:
+def refined_colorings(colorings: Sequence[Sequence[int]], neighbors: dict,
+                      contacts: dict | None = None) -> list:
     """The colors :func:`refined_colors` ends with for each of ``colorings`` of
     one graph, sorted.  A coloring is a list of texts in the order of
     ``neighbors``.  The colorings a surface's symmetry makes of a state share
@@ -128,7 +133,7 @@ def _classes(codes) -> np.ndarray:
     return 1 + (np.diff(np.sort(codes, axis=1), axis=1) != 0).sum(axis=1)
 
 
-def graph_name(symbols: dict, bonds) -> str:
+def graph_name(symbols: dict, bonds: Iterable[tuple]) -> str:
     """One name for a connected bond graph, however its atoms are numbered:
     equal for equal molecules, different for isomers."""
     order = {i: k for k, i in enumerate(sorted(symbols))}

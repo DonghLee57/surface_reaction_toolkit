@@ -20,11 +20,19 @@ oxide: any pair of elements, any surface.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from ..graphs.bonds import BOND_SCALE, radii_of
 from ..numerics import check_positions, minimum_image
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+
+    from ase import Atoms
+
+    from ..symmetry.operations import SymmetryOperation
 
 __all__ = ["ReactiveGroup", "find_groups", "group_clearance_A", "group_density_per_nm2"]
 
@@ -48,8 +56,9 @@ def _parse(pattern: str) -> tuple:
     return parts[0], parts[1]
 
 
-def find_groups(atoms, pattern: str = "O-H", *, side: str = "top",
-                operations=None, scale: float = BOND_SCALE) -> list:
+def find_groups(atoms: Atoms, pattern: str = "O-H", *, side: str = "top",
+                operations: Iterable[SymmetryOperation] | None = None,
+                scale: float = BOND_SCALE) -> list:
     """The groups ``pattern`` on the ``side`` (``"top"``, ``"bottom"`` or
     ``"both"``) of a slab, with their symmetry orbits.
 
@@ -102,14 +111,15 @@ def find_groups(atoms, pattern: str = "O-H", *, side: str = "top",
             for (a, t), o in zip(pairs, orbit)]
 
 
-def group_density_per_nm2(n_groups: int, atoms) -> float:
+def group_density_per_nm2(n_groups: int, atoms: Atoms) -> float:
     """Groups per nm^2 of the cell's in-plane area."""
     cell = np.asarray(atoms.cell, float)
     area_A2 = float(np.linalg.norm(np.cross(cell[0], cell[1])))
     return n_groups / (area_A2 * 1e-2)
 
 
-def group_clearance_A(atoms, groups, *, side: str = "top") -> np.ndarray:
+def group_clearance_A(atoms: Atoms, groups: Iterable[ReactiveGroup], *,
+                      side: str = "top") -> np.ndarray:
     """Per group, the radius of the open channel above it: the smallest
     in-plane distance from its parent to an atom further out than the parent
     on ``side`` (``"top"``: higher, ``"bottom"``: lower), the group's own two

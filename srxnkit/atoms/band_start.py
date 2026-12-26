@@ -27,10 +27,12 @@ line or a string grown on the potential.
 from __future__ import annotations
 
 from dataclasses import asdict
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from ..graphs.bonds import BOND_SCALE
+from ..graphs.roles import read_roles
 from ..paths.ligand_motion import ImageReport, image_report, ligand_images
 from ..paths.neb import NEBSettings
 from ..paths.strings import StringSettings, string_path
@@ -38,6 +40,15 @@ from ..validation import transition_checks as transition_guards
 from ..validation.verdicts import Severity
 from .endpoints import bonds_among, molecule_atoms
 from .path_settings import INTERPOLATIONS
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Sequence
+
+    from ase import Atoms
+    from ase.calculators.calculator import Calculator
+
+    from ..saddles.objective import CountedObjective
+    from .objective import AtomsObjective
 
 __all__ = [
     "band_start_images",
@@ -49,18 +60,20 @@ __all__ = [
 ]
 
 
-def fragment_images(initial, final, n_images: int, movable, *,
-                    scale: float = BOND_SCALE) -> list:
+def fragment_images(initial: Atoms, final: Atoms, n_images: int, movable: Iterable[int],
+                    *, scale: float = BOND_SCALE) -> list:
     """``n_images + 2`` images from ``initial`` to ``final`` (both ends
     included; ``final`` labeled and unwrapped onto ``initial``), in which the
     ligands of ``movable`` go around their metal; every other atom is
-    substrate."""
+    substrate.  Roles kept with ``initial`` say which piece is a ligand and what
+    is in the way (:func:`~srxnkit.graphs.roles.read_roles`)."""
     movable = {int(i) for i in movable}
     x = ligand_images(
         initial.get_positions(), final.get_positions(), initial.get_chemical_symbols(),
         bonds_among(initial, movable, scale), bonds_among(final, movable, scale),
         n_images=int(n_images), held=[i for i in range(len(initial)) if i not in movable],
-        cell=np.asarray(initial.get_cell(), float), pbc=initial.pbc, unwrap=False)
+        cell=np.asarray(initial.get_cell(), float), pbc=initial.pbc, unwrap=False,
+        roles=read_roles(initial))
     images = []
     for positions in x:
         image = initial.copy()
@@ -69,7 +82,7 @@ def fragment_images(initial, final, n_images: int, movable, *,
     return images
 
 
-def start_report(images, *, scale: float = BOND_SCALE) -> ImageReport:
+def start_report(images: Sequence[Atoms], *, scale: float = BOND_SCALE) -> ImageReport:
     """What a band's first images do to the atoms
     (:func:`~srxnkit.paths.image_report`), by the bonds of its two ends."""
     first, last = images[0], images[-1]
@@ -80,7 +93,8 @@ def start_report(images, *, scale: float = BOND_SCALE) -> ImageReport:
         cell=np.asarray(first.get_cell(), float), pbc=first.pbc)
 
 
-def with_stored_ends(images, calculator=None) -> list:
+def with_stored_ends(images: Sequence[Atoms],
+                     calculator: Calculator | None = None) -> list:
     """``images`` with the energy and forces of the first and the last stored
     in place of their calculator (``calculator`` when they have none).
 
@@ -101,7 +115,7 @@ def with_stored_ends(images, calculator=None) -> list:
     return out
 
 
-def idpp_images(initial, final, n_images):
+def idpp_images(initial: Atoms, final: Atoms, n_images: int) -> list:
     """``n_images`` interior images between ``initial`` and ``final`` by the
     image-dependent pair potential (ASE), with both ends: ``n_images + 2``."""
     try:
@@ -131,8 +145,9 @@ def _polished(images):
     return out
 
 
-def band_start_images(initial, final, n_images: int, movable, *,
-                      prefer: str = "idpp", tag: str = "path"):
+def band_start_images(initial: Atoms, final: Atoms, n_images: int,
+                      movable: Iterable[int], *, prefer: str = "idpp",
+                      tag: str = "path") -> tuple:
     """``(images, record)``: the band's first images, both ends included.
 
     ``prefer="idpp"`` keeps the IDPP images when they pass
@@ -167,11 +182,12 @@ def band_start_images(initial, final, n_images: int, movable, *,
     return rigid, check
 
 
-def starting_images(objective, counted, kind: str, initial, final_aligned,
-                    x_initial, x_final, settings: NEBSettings, *,
-                    interpolation: str = "idpp", images=None,
+def starting_images(objective: AtomsObjective, counted: CountedObjective, kind: str,
+                    initial: Atoms, final_aligned: Atoms, x_initial: np.ndarray,
+                    x_final: np.ndarray, settings: NEBSettings, *,
+                    interpolation: str = "idpp", images: Sequence[Atoms] | None = None,
                     string_settings: StringSettings | None = None,
-                    movable=None, tag: str = "path") -> tuple:
+                    movable: Iterable[int] | None = None, tag: str = "path") -> tuple:
     """``(images, string_record, start_record)``: the band's first images,
     endpoints included; the record of the string that grew them (``None``
     unless ``interpolation`` is fsm/gsm); and the check of the images built

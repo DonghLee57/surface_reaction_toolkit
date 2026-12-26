@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from ..graphs.elements import STANDARD_VALENCE, is_metal
 from .families import covalent_piece
 from .states import MoveContext, NetworkState, hill_formula, with_new_bonds
 from .valence import closed_shell, radical_shell
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
 
 __all__ = [
     "Addition12",
@@ -71,7 +76,8 @@ class Association:
     adsorbate_only: bool = False
     name: str = "association"
 
-    def moves(self, state: NetworkState, ctx: MoveContext):
+    def moves(self, state: NetworkState, ctx: MoveContext) -> Iterator:
+        """``(label, state)`` of every way in which two molecules join."""
         comp, sym, nb = _component_of(state), state.symbols, state.neighbors
         lo, hi = self.chelate_range
         for m, s in state.atoms:
@@ -111,7 +117,8 @@ class Dissociation:
     adsorbate_only: bool = False
     name: str = "dissociation"
 
-    def moves(self, state: NetworkState, ctx: MoveContext):
+    def moves(self, state: NetworkState, ctx: MoveContext) -> Iterator:
+        """``(label, state)`` of every way in which a molecule splits."""
         sym, nb = state.symbols, state.neighbors
         for m, s in state.atoms:
             if not _center_ok(m, s, self.centers, self.adsorbate_only, ctx):
@@ -163,7 +170,8 @@ class BondMetathesis:
     adsorbate_only: bool = False
     name: str = "bond_metathesis"
 
-    def moves(self, state: NetworkState, ctx: MoveContext):
+    def moves(self, state: NetworkState, ctx: MoveContext) -> Iterator:
+        """``(label, state)`` of every way in which two bonds exchange partners."""
         comp, sym, nb = _component_of(state), state.symbols, state.neighbors
         for m, s in state.atoms:
             if not _center_ok(m, s, self.centers, self.adsorbate_only, ctx):
@@ -213,7 +221,8 @@ class Addition12:
     adsorbate_only: bool = False
     name: str = "addition_12"
 
-    def moves(self, state: NetworkState, ctx: MoveContext):
+    def moves(self, state: NetworkState, ctx: MoveContext) -> Iterator:
+        """``(label, state)`` of every way in which a molecule adds across a bond."""
         comp, sym, nb = _component_of(state), state.symbols, state.neighbors
         for m, s in state.atoms:
             if not _center_ok(m, s, self.centers, self.adsorbate_only, ctx):
@@ -268,7 +277,8 @@ class Elimination12:
     leaving: tuple = ("N", "O", "S", "F", "Cl", "Br", "I")
     name: str = "elimination_12"
 
-    def moves(self, state: NetworkState, ctx: MoveContext):
+    def moves(self, state: NetworkState, ctx: MoveContext) -> Iterator:
+        """``(label, state)`` of every way in which a molecule leaves from two neighboring atoms."""
         sym, nb = state.symbols, state.neighbors
         for a, sa in state.atoms:
             if is_metal(sa) or not ctx.may_react(a):
@@ -312,7 +322,8 @@ class SixCenterElimination:
     acceptors: tuple = ("N", "O", "S")
     name: str = "six_center_elimination"
 
-    def moves(self, state: NetworkState, ctx: MoveContext):
+    def moves(self, state: NetworkState, ctx: MoveContext) -> Iterator:
+        """``(label, state)`` of every way in which a molecule leaves through a ring of six."""
         sym, nb = state.symbols, state.neighbors
         for a, sa in state.atoms:
             if is_metal(sa) or not ctx.may_react(a):
@@ -361,7 +372,8 @@ class ReductiveElimination:
     adsorbate_only: bool = False
     name: str = "reductive_elimination"
 
-    def moves(self, state: NetworkState, ctx: MoveContext):
+    def moves(self, state: NetworkState, ctx: MoveContext) -> Iterator:
+        """``(label, state)`` of every way in which two ligands of one center leave as a molecule."""
         sym, nb = state.symbols, state.neighbors
         for m, s in state.atoms:
             if not _center_ok(m, s, self.centers, self.adsorbate_only, ctx):
@@ -402,7 +414,8 @@ class OxidativeAddition:
     adsorbate_only: bool = False
     name: str = "oxidative_addition"
 
-    def moves(self, state: NetworkState, ctx: MoveContext):
+    def moves(self, state: NetworkState, ctx: MoveContext) -> Iterator:
+        """``(label, state)`` of every way in which a bond opens onto one center."""
         comp, sym, nb = _component_of(state), state.symbols, state.neighbors
         for m, s in state.atoms:
             if not _center_ok(m, s, self.centers, self.adsorbate_only, ctx):
@@ -441,7 +454,8 @@ class AlphaTransfer:
     adsorbate_only: bool = False
     name: str = "alpha_transfer"
 
-    def moves(self, state: NetworkState, ctx: MoveContext):
+    def moves(self, state: NetworkState, ctx: MoveContext) -> Iterator:
+        """``(label, state)`` of every way in which an atom moves to the center its neighbor is bonded to."""
         sym, nb = state.symbols, state.neighbors
         for m, s in state.atoms:
             if not _center_ok(m, s, self.centers, self.adsorbate_only, ctx):
@@ -475,7 +489,8 @@ class Homolysis:
     adsorbate_only: bool = False
     name: str = "homolysis"
 
-    def moves(self, state: NetworkState, ctx: MoveContext):
+    def moves(self, state: NetworkState, ctx: MoveContext) -> Iterator:
+        """``(label, state)`` of every way in which a bond breaks into two radicals."""
         sym, nb = state.symbols, state.neighbors
         for a, b in sorted(state.bonds):
             if not (ctx.may_react(a) and ctx.may_react(b) and ctx.may_break(a, b)):
@@ -505,14 +520,14 @@ class Homolysis:
                    f"{hill_formula(sym[k] for k in covalent_piece(new, b))}."), new
 
 
-def gas_valid(state: NetworkState, *, divalent=()) -> bool:
+def gas_valid(state: NetworkState, *, divalent: Iterable[str] = ()) -> bool:
     """Every molecule of the state is closed shell (:func:`closed_shell`),
     silylenes and their like included for the elements in ``divalent``."""
     return all(closed_shell(state, piece, divalent=divalent) for piece in state.components())
 
 
 def radical_valid(state: NetworkState, *, max_radicals_per_piece: int = 1,
-                  divalent=()) -> bool:
+                  divalent: Iterable[str] = ()) -> bool:
     """Every molecule of the state is closed shell or a monoradical
     (:func:`radical_shell`), rejecting carbenes, nitrenes and over-valent
     atoms."""
