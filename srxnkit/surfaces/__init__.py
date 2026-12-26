@@ -29,6 +29,11 @@ relaxed states read back.
                        cell, every distinct arrangement with its multiplicity
     gcmc               :func:`run_off_lattice_gcmc`: how many molecules of an
                        inhibitor find room at a chemical potential
+    kmc                :func:`run_off_lattice_kmc`: how fast molecules cover it,
+                       at rates the caller gives
+    gcmc_moves         the surface, its sites and the molecules on them, for both
+    deposition         :func:`run_deposition_cycles`: pulse after pulse, with what
+                       has grown after each cycle; :func:`selectivity`
     blocking           :func:`evaluate_precursor_blocking`: which of the sites
                        left a precursor can still reach
     steric_fit         does a rigid molecule fit on a site beside what is there
@@ -63,10 +68,13 @@ if TYPE_CHECKING:
         coordination,
         coverage,
         dangling_bonds,
+        deposition,
         dissociated,
         figures,
         functional_groups,
         gcmc,
+        gcmc_moves,
+        kmc,
         orientations,
         placement,
         readback,
@@ -99,14 +107,29 @@ if TYPE_CHECKING:
     from .coordination import CoordinationNumbers, coordination_numbers
     from .coverage import CoverageCandidate, CoverageCandidates, coverage_candidates
     from .dangling_bonds import DanglingBond, find_dangling_bonds, passivate
+    from .deposition import (
+        CycleMetrics,
+        DepositionResult,
+        DepositionSettings,
+        PulseSpec,
+        run_deposition_cycles,
+        selectivity,
+    )
     from .dissociated import (
         DissociatedCandidate,
         DissociatedCandidates,
         dissociated_candidates,
     )
     from .figures import plot_candidates, plot_sites, plot_structures
-    from .functional_groups import ReactiveGroup, find_groups
-    from .gcmc import GCMCResult, GCMCSettings, GCMCSpecies, run_off_lattice_gcmc
+    from .functional_groups import ReactiveGroup, find_groups, find_ligands
+    from .gcmc import (
+        GCMCResult,
+        GCMCSettings,
+        GCMCSpecies,
+        SpeciesCoverage,
+        run_off_lattice_gcmc,
+    )
+    from .kmc import KMCResult, KMCSettings, KMCState, run_off_lattice_kmc
     from .placement import nearest_site, place_molecule, slab_sites
     from .relaxation import (
         CandidateSet,
@@ -133,11 +156,16 @@ __getattr__, __dir__ = on_demand(__name__, {
     "coordination": ("CoordinationNumbers", "coordination_numbers"),
     "coverage": ("CoverageCandidate", "CoverageCandidates", "coverage_candidates"),
     "dangling_bonds": ("DanglingBond", "find_dangling_bonds", "passivate"),
+    "deposition": ("CycleMetrics", "DepositionResult", "DepositionSettings", "PulseSpec",
+                   "run_deposition_cycles", "selectivity"),
     "dissociated": ("DissociatedCandidate", "DissociatedCandidates",
                     "dissociated_candidates"),
     "figures": ("plot_candidates", "plot_sites", "plot_structures"),
-    "functional_groups": ("ReactiveGroup", "find_groups"),
-    "gcmc": ("GCMCResult", "GCMCSettings", "GCMCSpecies", "run_off_lattice_gcmc"),
+    "functional_groups": ("ReactiveGroup", "find_groups", "find_ligands"),
+    "gcmc": ("GCMCResult", "GCMCSettings", "GCMCSpecies", "SpeciesCoverage",
+             "run_off_lattice_gcmc"),
+    "gcmc_moves": (),
+    "kmc": ("KMCResult", "KMCSettings", "KMCState", "run_off_lattice_kmc"),
     "orientations": (),
     "placement": ("nearest_site", "place_molecule", "slab_sites"),
     "readback": (),
@@ -161,17 +189,25 @@ __all__ = [
     "CoordinationNumbers",
     "CoverageCandidate",
     "CoverageCandidates",
+    "CycleMetrics",
     "DanglingBond",
+    "DepositionResult",
+    "DepositionSettings",
     "DissociatedCandidate",
     "DissociatedCandidates",
     "GCMCResult",
     "GCMCSettings",
     "GCMCSpecies",
+    "KMCResult",
+    "KMCSettings",
+    "KMCState",
+    "PulseSpec",
     "ReactiveGroup",
     "RelaxedCandidate",
     "Site",
     "SiteBlockingStatus",
     "SlabTermination",
+    "SpeciesCoverage",
     "adsorption_candidates",
     "adsorption_sites",
     "as_site",
@@ -186,6 +222,7 @@ __all__ = [
     "coverage",
     "coverage_candidates",
     "dangling_bonds",
+    "deposition",
     "dissociated",
     "dissociated_candidates",
     "donor_pairs",
@@ -194,9 +231,12 @@ __all__ = [
     "find_adsorption_sites",
     "find_dangling_bonds",
     "find_groups",
+    "find_ligands",
     "functional_groups",
     "gcmc",
+    "gcmc_moves",
     "generate_slabs",
+    "kmc",
     "nearest_site",
     "orientations",
     "passivate",
@@ -209,8 +249,11 @@ __all__ = [
     "readback",
     "relax_candidates",
     "relaxation",
+    "run_deposition_cycles",
     "run_off_lattice_gcmc",
+    "run_off_lattice_kmc",
     "scan_slab_size",
+    "selectivity",
     "site_orbits",
     "sites",
     "slab_sites",

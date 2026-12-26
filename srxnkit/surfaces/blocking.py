@@ -92,7 +92,8 @@ def evaluate_precursor_blocking(atoms: Atoms, free_sites: Sequence, precursor: A
     that holds it (default:
     :func:`~srxnkit.graphs.contacts.contact_distance`), and the precursor is tilted by at
     most ``max_tilt_deg``.  ``occupied`` -- how many sites inhibitors hold; by default the
-    inhibitor groups in the roles of ``atoms``.  The same ``seed`` tries the same
+    inhibitor groups in the roles of ``atoms``, one site each: give
+    ``len(result.occupied_sites)`` when some hold two.  The same ``seed`` tries the same
     orientations, on every site, so two surfaces are compared alike.
     """
     check_settings(positive=dict(orientation_tries=orientation_tries),
@@ -110,13 +111,12 @@ def evaluate_precursor_blocking(atoms: Atoms, free_sites: Sequence, precursor: A
     status = []
     for k, anchor in enumerate(anchors):
         there = np.ones(len(atoms), bool)
-        if anchor.terminal is not None:
-            there[anchor.terminal] = False
+        there[list(anchor.leaving)] = False
         base = np.zeros(3) if anchor.parent is None else x[anchor.parent]
-        center = base + anchor.offset(atoms, body.symbols[body.binding], distance_A,
+        center = base + anchor.offset(atoms, body.symbols[body.binding[0]], distance_A,
                                       bonded=False)
         clear = around.fits(body, body.x @ (anchor.axis @ turns).transpose(0, 2, 1), center,
-                            x, there, bonds_away[k], contact_scale)
+                            x, there, bonds_away[[k]], contact_scale)
         status.append(SiteBlockingStatus(
             k, anchor.site.label, tuple(anchor.site.position.tolist()), bool(clear.any()),
             float(clear.mean())))

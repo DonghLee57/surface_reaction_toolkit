@@ -19,12 +19,12 @@ oxide: any pair of elements, any surface.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 import numpy as np
 
-from ..graphs.bonds import BOND_SCALE, radii_of
+from ..graphs.bonds import BOND_SCALE, bond_pairs, bonded_neighbors, radii_of
 from ..graphs.roles import AtomRole, read_roles
 from ..numerics import check_positions, minimum_image
 
@@ -35,7 +35,8 @@ if TYPE_CHECKING:
 
     from ..symmetry.operations import SymmetryOperation
 
-__all__ = ["ReactiveGroup", "find_groups", "group_clearance_A", "group_density_per_nm2"]
+__all__ = ["ReactiveGroup", "find_groups", "find_ligands", "group_clearance_A",
+           "group_density_per_nm2", "middle_height_A"]
 
 
 @dataclass
@@ -47,6 +48,7 @@ class ReactiveGroup:
     label: str           # "O-H#1": pattern and orbit
     orbit: int
     multiplicity: int    # groups of this orbit per cell
+    rest: tuple = ()     # further atoms that go with the terminal (the H of a methyl)
 
 
 def _parse(pattern: str) -> tuple:
@@ -57,10 +59,11 @@ def _parse(pattern: str) -> tuple:
     return parts[0], parts[1]
 
 
-def _middle(atoms, z: np.ndarray) -> float:
+def middle_height_A(atoms: Atoms) -> float:
     """The height that parts the two sides of a slab: the mean over its atoms, without
     what the roles kept with it say is no part of the solid.  A layer of inhibitor would
     lift the mean above the groups under it."""
+    z = atoms.get_positions()[:, 2]
     try:
         roles = read_roles(atoms)
     except ValueError:                                  # of another structure
@@ -92,7 +95,7 @@ def find_groups(atoms: Atoms, pattern: str = "O-H", *, side: str = "top",
     x = check_positions(atoms.get_positions())
     cell = np.asarray(atoms.cell, float)
     pbc = np.asarray(atoms.pbc, bool)
-    mid = _middle(atoms, x[:, 2])
+    mid = middle_height_A(atoms)
     r = radii_of(symbols)
     parents = np.array([i for i, s in enumerate(symbols) if s == parent_el], int)
     pairs = []
@@ -125,6 +128,34 @@ def find_groups(atoms: Atoms, pattern: str = "O-H", *, side: str = "top",
     return [ReactiveGroup(parent=a, terminal=t, label=f"{pattern}#{names[o]}",
                           orbit=names[o], multiplicity=counts[o])
             for (a, t), o in zip(pairs, orbit)]
+
+
+def find_ligands(atoms: Atoms, pattern: str, *, side: str = "top",
+                 scale: float = BOND_SCALE) -> list:
+    """The ligands ``pattern`` of a surface, ``"Al-C"`` for what an aluminum holds by a
+    carbon: groups that end in a whole piece, ``rest`` its other atoms.
+
+    What is held at two places is none: the oxygen between two metals, or a hydrogen
+    between two oxygens.  Nor is a piece with an atom of the solid, when the slab
+    carries roles.  Each ligand is its own orbit.
+    """
+    roles = read_roles(atoms)
+    solid = frozenset() if roles is None else roles.of(AtomRole.SUBSTRATE)
+    near = bonded_neighbors(range(len(atoms)), bond_pairs(
+        atoms.get_positions(), atoms.get_chemical_symbols(), atoms.cell[:], atoms.pbc,
+        scale=scale))
+    out = []
+    for group in find_groups(atoms, pattern, side=side, operations=(), scale=scale):
+        piece, shell, limit = {group.terminal}, [group.terminal], len(atoms) // 2
+        while shell and group.parent not in piece and len(piece) <= limit:
+            shell = [j for i in shell for j in near[i]
+                     if j not in piece and (i, j) != (group.terminal, group.parent)]
+            piece |= set(shell)
+        if group.parent in piece or len(piece) > limit or piece & solid:
+            continue                                    # held twice, or the solid itself
+        out.append(replace(group, label=f"{pattern}#{len(out) + 1}", orbit=len(out) + 1,
+                           rest=tuple(sorted(piece - {group.terminal}))))
+    return out
 
 
 def group_density_per_nm2(n_groups: int, atoms: Atoms) -> float:
