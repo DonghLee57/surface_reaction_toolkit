@@ -230,7 +230,8 @@ print(len(starts.candidates), "of", starts.n_tried)
 
 `relax_candidates` relaxes the starts to true minima, says where each one ended
 and merges those that are the same: end state, energy, and every atom in its place
-when one structure is laid on the other.
+when one structure is laid on the other.  It takes the candidates of every function
+of this section: one molecule, fragments, two sites, coverages.
 
 ```python
 import tempfile

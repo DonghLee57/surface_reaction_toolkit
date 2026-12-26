@@ -2,8 +2,11 @@
 states a transition-state search starts and ends at.
 
 :func:`relax_candidates` takes the result of
-:func:`.candidates.adsorption_candidates` or
-:func:`.dissociated.dissociated_candidates` and, for every candidate:
+:func:`.candidates.adsorption_candidates`,
+:func:`.dissociated.dissociated_candidates`,
+:func:`.bidentate.bidentate_candidates` or
+:func:`.coverage.coverage_candidates` -- any :class:`CandidateSet` -- and, for
+every candidate:
 
 1. scales it to the calculator's lattice (``scale``, the ratio of the
    lattice constant the calculator holds to the one the slab was built
@@ -11,8 +14,8 @@ states a transition-state search starts and ends at.
 2. relaxes every atom free to move to a minimum
    (:func:`~srxnkit.atoms.relax_to_minimum`,
    eigenmode following, so a start on a saddle is pushed off it);
-3. verifies the adsorbate's minimum by its partial Hessian, the adsorbate
-   free and the surface held: no imaginary mode above the floor;
+3. verifies the minimum of what is adsorbed, one molecule or several, by its
+   partial Hessian, the surface held: no imaginary mode above the floor;
 4. reads it back: the site each adsorbate atom ended nearest
    (:func:`.placement.nearest_site`), its height, and the adsorbate's bond
    graph -- whole (H2) or in pieces (H + H), cut at :data:`PIECE_BOND_SCALE`
@@ -34,22 +37,23 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol
 
 import numpy as np
 
 from .placement import nearest_site
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping
-    from typing import Any
+    from collections.abc import Iterable, Mapping, Sequence
 
+    from ase import Atoms
     from ase.calculators.calculator import Calculator
 
     from ..saddles.following import FollowingSettings
 
 __all__ = ["PIECE_BOND_SCALE", "SAME_DISPLACEMENT_A", "SAME_ENERGY_EV",
-           "SAME_SEPARATION_A", "RelaxedCandidate", "relax_candidates", "write_relaxed"]
+           "SAME_SEPARATION_A", "CandidateSet", "RelaxedCandidate", "relax_candidates",
+           "write_relaxed"]
 
 #: two relaxed candidates with the same end state and energies this close are
 #: one minimum, eV.  Symmetry-equivalent copies of one state, reached from
@@ -73,6 +77,20 @@ SAME_DISPLACEMENT_A = 0.5
 #: top (an elongated dihydrogen, 1.53 x); the H of a split H2 sit 1.5 A apart
 #: or more.  1.6 x cuts H-H at 0.99 A.
 PIECE_BOND_SCALE = 1.6
+#: characters of a candidate's name in its file's name: the name of a crowded
+#: arrangement lists every site, and paths have a length limit
+FILE_NAME_LENGTH = 80
+
+
+class CandidateSet(Protocol):
+    """What :func:`relax_candidates` reads of a set of candidates.  Each of
+    ``candidates`` has a ``label``, a ``name``, a ``record()`` with its
+    ``site_name``, and a ``structure``: the atoms of ``slab``, then what is
+    adsorbed."""
+
+    slab: Atoms
+    every_site: Sequence
+    candidates: Sequence
 
 
 @dataclass
@@ -172,7 +190,13 @@ def _read_back(structure, n_adsorbate, sites, site_names,
     return tuple(sorted(ends)), tuple(float(z - top) for z in x[:, 2]), pieces, apart
 
 
-def relax_candidates(result: Any, calculator: Calculator | None, directory: str | Path,
+def _file_name(index: int, name: str) -> str:
+    """The file of a relaxed candidate.  ``@`` is replaced: ASE reads what
+    follows it in a file's name as the number of a structure in the file."""
+    return f"{index:02d}_{name.replace('@', '-')[:FILE_NAME_LENGTH]}.extxyz"
+
+
+def relax_candidates(result: CandidateSet, calculator: Calculator | None, directory: str | Path,
                      *, scale: float = 1.0, settings: FollowingSettings | None = None,
                      site_names: Mapping[str, str] | None = None,
                      floor_meV: float = 1.0, indices: Iterable[int] | None = None,
@@ -181,7 +205,7 @@ def relax_candidates(result: Any, calculator: Calculator | None, directory: str 
                      same_displacement_A: float | None = SAME_DISPLACEMENT_A) -> list:
     """Relax and read back the candidates of ``result``; see the module
     docstring.  ``directory`` keeps one ``NN_<name>.extxyz`` per relaxed
-    candidate, reused when present; ``indices`` relaxes only those
+    candidate (a long name cut short, ``@`` replaced), reused when present; ``indices`` relaxes only those
     candidates; ``bond_scale`` is the cut of the read-back's pieces,
     ``same_energy_eV`` the energy two equal end states may differ by, and
     ``same_displacement_A`` how far an atom may be from its partner in the
@@ -197,14 +221,14 @@ def relax_candidates(result: Any, calculator: Calculator | None, directory: str 
     settings = settings or FollowingSettings(fmax=0.02, curvature_method="lanczos")
     out = Path(directory)
     out.mkdir(parents=True, exist_ok=True)
-    n_ads = result.molecule_atoms
     sites = [replace(s, position=np.asarray(s.position) * scale)   # with the lattice
              for s in result.every_site]
     records = []
     for k, c in enumerate(result.candidates):
         if indices is not None and k not in indices:
             continue
-        path = out / f"{k:02d}_{c.name}.extxyz"
+        n_ads = len(c.structure) - len(result.slab)
+        path = out / _file_name(k, c.name)
         if path.exists():
             relaxed = read(path)
             info = relaxed.info

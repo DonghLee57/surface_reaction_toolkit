@@ -147,3 +147,46 @@ def test_adsorbates_that_are_none_are_refused():
     for options in (dict(crowded="keep"), dict(min_distance_A=-1.0)):
         with pytest.raises(ValueError):
             coverage_candidates(slab, [("O", 1)], **options)
+
+
+def test_arrangements_relax_and_equal_minima_are_merged(tmp_path):
+    """Two O on Cu(100) 2x2 from any sites end in hollows: beside each other or
+    across.  The merging agrees with laying the structures on each other."""
+    from ase.calculators.emt import EMT
+    from ase.constraints import FixAtoms
+
+    from srxnkit.atoms import match_structures
+    from srxnkit.surfaces import relax_candidates
+    slab = fcc100("Cu", (2, 2, 2), a=A, vacuum=7.0)
+    slab.set_constraint(FixAtoms(range(len(slab))))
+    found = coverage_candidates(slab, [("O", 2)])
+    records = relax_candidates(found, EMT(), tmp_path)
+    assert len(records) == len(found.candidates) == 9
+    assert all(r.is_minimum and r.pieces == ("O", "O") for r in records)
+    minima = [r for r in records if r.same_as is None]
+    apart = sorted(r.separations_A[0] for r in minima)
+    assert apart == pytest.approx([NEAREST, A], abs=0.05)
+    for r in records:
+        assert [match_structures(m.structure, r.structure).matched for m in minima] == [
+            m.index in (r.index, r.same_as) for m in minima]
+    again = relax_candidates(found, None, tmp_path)
+    assert [(r.energy_eV, r.same_as) for r in again] == [
+        (r.energy_eV, r.same_as) for r in records]
+
+
+def test_a_full_layer_has_a_file_name_that_fits(tmp_path):
+    """Sixteen adsorbates: the sites alone are a name of 159 characters."""
+    from ase.constraints import FixAtoms
+
+    from srxnkit.surfaces import relax_candidates
+    slab = fcc100("Cu", (4, 4, 1), a=A, vacuum=7.0)
+    slab.set_constraint(FixAtoms(range(len(slab))))
+    found = coverage_candidates(slab, [("O", 16)], kinds=("hollow",), crowded="flag")
+    assert len(found.candidates[0].name) > 150
+    held = found.candidates[0].structure.copy()
+    held.info = dict(energy_eV=-1.0, converged=True, force_calls=1, escaped_saddles=0,
+                     imaginary_meV="none")
+    name = "00_" + "+".join(["O-hollow4"] * 16)[:80] + ".extxyz"
+    held.write(tmp_path / name)
+    (record,) = relax_candidates(found, None, tmp_path)
+    assert record.pieces == ("O",) * 16

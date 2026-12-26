@@ -94,7 +94,12 @@ if TYPE_CHECKING:
     from .figures import plot_candidates, plot_sites, plot_structures
     from .functional_groups import ReactiveGroup, find_groups
     from .placement import nearest_site, place_molecule, slab_sites
-    from .relaxation import RelaxedCandidate, relax_candidates, write_relaxed
+    from .relaxation import (
+        CandidateSet,
+        RelaxedCandidate,
+        relax_candidates,
+        write_relaxed,
+    )
     from .sites import Site, as_site, as_sites
     from .slab_size import (
         carry_adsorbate,
@@ -120,7 +125,7 @@ __getattr__, __dir__ = on_demand(__name__, {
     "orientations": (),
     "placement": ("nearest_site", "place_molecule", "slab_sites"),
     "readback": (),
-    "relaxation": ("RelaxedCandidate", "relax_candidates", "write_relaxed"),
+    "relaxation": ("CandidateSet", "RelaxedCandidate", "relax_candidates", "write_relaxed"),
     "sites": ("Site", "as_site", "as_sites"),
     "slab_size": ("carry_adsorbate", "scan_slab_size", "smallest_converged",
                   "vacuum_gap"),
@@ -134,6 +139,7 @@ __all__ = [
     "AdsorptionSite",
     "BidentateCandidate",
     "BidentateCandidates",
+    "CandidateSet",
     "CoordinationNumbers",
     "CoverageCandidate",
     "CoverageCandidates",

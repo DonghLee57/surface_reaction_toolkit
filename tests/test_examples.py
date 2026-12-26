@@ -151,6 +151,15 @@ def test_a_numbered_example_runs_and_writes_its_files(name, tmp_path):
     with (out / "data/table.csv").open(encoding="utf-8", newline="") as file:
         assert len(list(csv.reader(file))) > 1
 
+    # none cut short, and no adsorbate in pieces
+    relaxed = {"02": "relaxed", "06": "states"}.get(name[:2])
+    if relaxed:
+        assert results[relaxed]
+        for row in results[relaxed]:
+            assert row["converged"] is True
+            assert row.get("whole", True) is row.get("minimum", True) is True
+            assert row.get("fmax_eV_A", 0.0) <= 0.05
+
     summary = (out / "summary.md").read_text(encoding="utf-8")
     drawn = [p for p in written if p.startswith("figures/") and p.endswith(".png")]
     assert len(drawn) >= 2

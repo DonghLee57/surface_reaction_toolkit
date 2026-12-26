@@ -1,4 +1,4 @@
-"""The compiled inner loops against Python, and one search in several processes.
+"""The compiled inner loops against Python, and many relaxations in several processes.
 
     python examples/06_acceleration_and_parallelism/run.py [--out DIR] [--quick]
 
@@ -9,7 +9,6 @@ without them the Python times alone are shown.
 
 from __future__ import annotations
 
-import logging
 import os
 import sys
 import time
@@ -17,13 +16,13 @@ from pathlib import Path
 
 import numpy as np
 from ase import Atoms
-from ase.build import fcc111, molecule
+from ase.build import fcc100, fcc111
 from ase.calculators.emt import EMT
 from ase.constraints import FixAtoms
 
+from srxnkit.atoms import relax_to_minimum
 from srxnkit.geometry import embed_graph
 from srxnkit.graphs.bonds import bond_pairs
-from srxnkit.networks import half_reaction_network, prune, realize_network
 from srxnkit.numerics import (
     accel,
     accel_available,
@@ -34,17 +33,17 @@ from srxnkit.numerics import (
 )
 from srxnkit.numerics.parallel import parallel_map
 from srxnkit.saddles import FollowingSettings
-from srxnkit.surfaces import coordination_numbers
+from srxnkit.surfaces import coordination_numbers, coverage_candidates
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-# the relaxations are cut short on purpose, and each would say so, in the workers too
-logging.getLogger("srxnkit").setLevel(logging.CRITICAL)
 # What draws and writes is imported where it is used: a worker process imports this
 # file again, and need not load matplotlib.
 
 NAME = Path(__file__).resolve().parent.name
 THREADS = (1, 2, 4)
 SURFACE_PBC = (True, True, False)
+#: every state is relaxed until no atom free to move feels more than this, eV/A
+FMAX = 0.05
 
 
 # --- the compiled loops
@@ -163,49 +162,55 @@ def threads_of_a_worker(_) -> tuple:
     return accel.threads(), os.environ.get("OMP_NUM_THREADS"), _workers(4)
 
 
-def hydroxylated_platinum() -> Atoms:
-    slab = fcc111("Pt", (2, 2, 2), a=4.8, vacuum=9.0)
-    for x in slab.positions[4:].copy():
-        slab += Atoms("OH", x + [[0, 0, 2.0], [0.75, 0, 2.6]])
-    slab.set_constraint(FixAtoms(range(4)))
-    return slab
+def oxygen_on_copper(quick: bool) -> list:
+    """Every distinct way to put O on the bridges and hollows of Cu(100), the lowest layer
+    of the slab held: 3 O on 3x3, or three ways of 2 on 2x2."""
+    n = 2 if quick else 3
+    slab = fcc100("Cu", (n, n, 3), vacuum=7.0)
+    slab.set_constraint(FixAtoms(mask=[atom.tag == 3 for atom in slab]))
+    found = coverage_candidates(slab, [("O", n)], kinds=("bridge", "hollow"))
+    return [c.structure for c in found.candidates[:3 if quick else None]]
 
 
-def relaxed_in_processes(bundle, quick: bool) -> list:
-    """Methanol on hydroxylated Pt: states one step away relaxed with EMT for a set
-    number of steps.  That is work to time, not minima."""
-    slab, methanol = hydroxylated_platinum(), molecule("CH3OH")
-    network = half_reaction_network(slab, methanol, max_depth=1, center=0,
-                                    reach_A=2.0 if quick else 4.0, families="bond_change")
-    # with the first, the clean surface, given: at least two to share out
-    kept = list(network.states)[:3 if quick else 25]
-    network = prune(network, {k: 0.0 if k in kept else 1e3 for k in network.states},
-                    max_step_eV=99)
-    settings = FollowingSettings(fmax=0.1, max_relax_steps=40, max_cycles=1)
-    if quick:
-        settings = FollowingSettings(fmax=0.1, max_relax_steps=2, max_cycles=1,
-                                     curvature_method="lanczos", lanczos_iterations=5)
+def relaxed(settings: FollowingSettings, atoms: Atoms) -> tuple:
+    """One state relaxed to its minimum, in whichever process: ``(energy, whether it
+    converged, force calls, structure)``."""
+    done = relax_to_minimum(atoms, EMT(), settings=settings, verify=False)
+    return done["energy_eV"], done["converged"], done["force_calls"], done["atoms"]
+
+
+def relaxed_in_processes(bundle, quick: bool) -> tuple:
+    """``(a row for each number of processes, a row for each state)``."""
+    starts = oxygen_on_copper(quick)
+    settings = FollowingSettings(fmax=FMAX, curvature_method="lanczos")
     rows, first = [], None
     for n in (1, 2) if quick else (1, 2, 4):
         began = time.perf_counter()
-        got = realize_network(network, slab, {"CH4O": methanol}, EMT(), settings=settings,
-                              n_workers=n)
-        rows.append(dict(n_workers=n, states=len(network.states),
-                         seconds=time.perf_counter() - began))
+        got = parallel_map(relaxed, starts, settings, n_workers=n)
+        rows.append(dict(n_workers=n, states=len(starts), seconds=time.perf_counter() - began))
         rows[-1]["speedup"] = rows[0]["seconds"] / rows[-1]["seconds"]
         first = first or got
-        rows[-1]["largest_level_difference_eV"] = max(
-            abs(first["levels_eV"][k] - e) for k, e in got["levels_eV"].items())
-        same = got["levels_eV"].keys() == first["levels_eV"].keys()
-        bundle.check(f"processes.same_result {n}", same
-                     and rows[-1]["largest_level_difference_eV"] <= 1e-11,
+        apart = max(abs(a[0] - b[0]) for a, b in zip(first, got))
+        rows[-1].update(converged=sum(g[1] for g in got), largest_energy_difference_eV=apart)
+        bundle.check(f"processes.converged {n}", all(g[1] for g in got),
+                     f"n_workers={n}: every state converged", value=rows[-1]["converged"],
+                     expected=str(len(starts)))
+        bundle.check(f"processes.same_result {n}", apart <= 1e-10,
                      f"n_workers={n} gives the energies of one process",
-                     value=rows[-1]["largest_level_difference_eV"], expected="at most 1e-11 eV")
-    for k, key in enumerate(kept[:4]):
-        if key in first["states"]:
-            bundle.structure(f"partly_relaxed_state_{k}", first["states"][key].atoms,
-                             level_eV=first["levels_eV"].get(key))
-    return rows
+                     value=apart, expected="at most 1e-10 eV")
+    states = []
+    for k, (energy, converged, calls, atoms) in enumerate(first):
+        atoms.calc = EMT()                   # the forces once more, on their own
+        fmax = float(np.linalg.norm(atoms.get_forces(), axis=1).max())
+        states.append(dict(state=k, energy_eV=energy, converged=converged, force_calls=calls,
+                           fmax_eV_A=fmax))
+        if k < 4:
+            bundle.structure(f"relaxed_state_{k}", atoms, energy_eV=energy)
+    worst = max(s["fmax_eV_A"] for s in states)
+    bundle.check("processes.forces", worst <= FMAX,
+                 "forces calculated anew are below the limit in every state",
+                 value=worst, expected=f"at most {FMAX} eV/A")
+    return rows, states
 
 
 def limits_of_a_worker(bundle) -> dict:
@@ -289,8 +294,8 @@ def draw_scaling(bundle, rows: list) -> None:
               ylim=(0, max(n) * 1.1), xlim=(0.8, max(n) + 0.3), title="Speedup")
     right.legend(loc="upper left")
     bundle.figure("fig2_parallel_scaling", fig,
-                  "The same network relaxed in one, two and four processes. A state waits for "
-                  "the one it grows from, and starting the processes takes a second or two.")
+                  "The same states relaxed to their minima in one process and in several. "
+                  "Starting the processes takes a second or two.")
 
 
 def main(argv: list | None = None) -> int:
@@ -303,20 +308,20 @@ def main(argv: list | None = None) -> int:
         bundle.structure(name, atoms)
     speed = compiled_against_python(bundle, calls, args.quick)
     worker = None if args.quick else limits_of_a_worker(bundle)
-    scaling = relaxed_in_processes(bundle, args.quick)
+    scaling, states = relaxed_in_processes(bundle, args.quick)
     draw_speedup(bundle, speed)
     draw_scaling(bundle, scaling)
     bundle.say("Compiled loops", markdown_table(speed), "" if there else (
         "The compiled loops are not built or are turned off (`SRXNKIT_NO_ACCEL`): Python "
         "alone was timed and nothing compared."))
     bundle.say("Processes", markdown_table(scaling),
-               "Each relaxation is stopped after a few steps, for the time alone: the levels are "
-               "compared between runs and are not those of minima.",
+               f"Each state is relaxed with EMT until no force is above {FMAX} eV/A; the "
+               f"largest left is {max(s['fmax_eV_A'] for s in states):.3f} eV/A.",
                f"A worker uses {worker['loop_threads']} thread: with 4 workers 4 cores are "
                "busy, not 16." if worker else "")
     return bundle.close(dict(
         compiled_loops=there, cores=os.cpu_count(), functions=speed, processes=scaling,
-        worker=worker), speed)
+        states=states, worker=worker), speed)
 
 
 if __name__ == "__main__":

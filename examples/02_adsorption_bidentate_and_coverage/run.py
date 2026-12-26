@@ -2,8 +2,9 @@
 
     python examples/02_adsorption_bidentate_and_coverage/run.py [--out DIR] [--quick]
 
-CO, formate, ethylene, O and H on Cu(111) and Cu(100); relaxed with EMT, which is no
-model of these molecules on copper and here only something to relax with.
+CO, formate, ethylene, O and H on Cu(111) and Cu(100).  O is relaxed with EMT, which holds
+it in the hollows; formate and ethylene, whose bonds EMT does not know, with a model that
+keeps them whole (``whole_molecule.py``).
 """
 
 from __future__ import annotations
@@ -33,8 +34,10 @@ from _common.plotting import (
     panels,
 )
 from matplotlib.gridspec import GridSpec
+from whole_molecule import WholeMoleculeOnMetal
 
-from srxnkit.atoms import match_structures, relax_to_minimum
+from srxnkit.atoms import match_structures
+from srxnkit.reactions import hill_formula
 from srxnkit.saddles import FollowingSettings
 from srxnkit.surfaces import (
     adsorption_candidates,
@@ -83,34 +86,45 @@ def enumerated(quick: bool) -> list:
     return out
 
 
-def relaxed_arrangements(slab, limit) -> list:
-    """Two O on Cu(100): each arrangement relaxed, equal minima found by laying
-    one structure on the other."""
-    records = []
-    for c in coverage_candidates(slab, [("O", 2)]).candidates[:limit]:
-        run = relax_to_minimum(c.structure, EMT(), settings=RELAXATION, verify=False)
-        record = dict(start=" + ".join(s.label for s in c.sites), atoms=run["atoms"],
-                      energy=run["energy_eV"], converged=run["converged"], same_as=None,
-                      rmsd=None)
-        for k, other in enumerate(records):
-            match = match_structures(other["atoms"], run["atoms"])
-            if other["same_as"] is None and match.matched:
-                record.update(same_as=k, rmsd=match.rmsd_A)
-                break
-        records.append(record)
-    return records
+def distances(atoms) -> np.ndarray:
+    return np.linalg.norm(atoms.positions[:, None] - atoms.positions[None], axis=-1)
 
 
-def relaxed_starts(found, indices) -> list:
-    """The same for the candidates of one molecule, which the library does itself."""
+def relaxed_starts(found, calculator, *, molecule=None, starts=None) -> list:
+    """The candidates relaxed, and equal minima merged; of a ``molecule``, how far its
+    inner distances came from those it began with."""
     with tempfile.TemporaryDirectory() as folder:
-        done = relax_candidates(found, EMT(), folder, settings=RELAXATION, indices=indices)
+        done = relax_candidates(found, calculator, folder, settings=RELAXATION, indices=starts)
     place = {r.index: k for k, r in enumerate(done)}
-    return [dict(start=r.start, atoms=r.structure, energy=r.energy_eV,
-                 converged=r.converged, end=r.end_state,
-                 same_as=None if r.same_as is None else place[r.same_as],
-                 rmsd=None if r.same_as is None else match_structures(
-                     done[place[r.same_as]].structure, r.structure).rmsd_A) for r in done]
+    out = []
+    for r in done:
+        same = None if r.same_as is None else place[r.same_as]
+        strain = None if molecule is None else float(np.abs(
+            distances(r.structure[-len(molecule):]) - distances(molecule)).max())
+        out.append(dict(
+            start=r.start, atoms=r.structure, energy=r.energy_eV, minimum=r.is_minimum,
+            converged=r.converged, pieces=r.pieces, end=r.end_state, strain=strain,
+            same_as=same, rmsd=None if same is None else match_structures(
+                done[same].structure, r.structure).rmsd_A))
+    return out
+
+
+def relaxed_families(quick: bool) -> dict:
+    """``{name: (what has to be left of it, records)}``.  EMT holds O on copper; a
+    molecule is relaxed with a potential that keeps it whole."""
+    slab = copper(fcc100, (2, 2, 2 if quick else 3), held=True)
+    starts = {"O": [1], "2 O": [1, 2], "HCOO": [4], "C2H4": [1]} if quick else {}
+    out = {
+        "O": (("O",), relaxed_starts(adsorption_candidates(slab, Atoms("O")), EMT(),
+                                     starts=starts.get("O"))),
+        "2 O": (("O", "O"), relaxed_starts(coverage_candidates(slab, [("O", 2)]), EMT(),
+                                           starts=starts.get("2 O")))}
+    for name, adsorbate in {"HCOO": FORMATE, "C2H4": molecule("C2H4")}.items():
+        found = bidentate_candidates(slab, adsorbate)
+        out[name] = ((hill_formula(adsorbate.get_chemical_symbols()),), relaxed_starts(
+            found, WholeMoleculeOnMetal(adsorbate, found.donors[0]), molecule=adsorbate,
+            starts=starts.get(name)))
+    return out
 
 
 def draw_reduction(bundle: Bundle, cases: list) -> None:
@@ -154,7 +168,7 @@ def draw_spectrum(bundle: Bundle, families: dict) -> None:
             ax = fig.add_subplot(grid[row, column])
             colors = [ELEMENTS.get(s, PALE) for s in record["atoms"].get_chemical_symbols()]
             low = record["atoms"].positions[:, 2].min()
-            window = None if view == "top" else ((-0.9, 6.0), (low - 1.2, low + 5.9))
+            window = None if view == "top" else ((-0.9, 6.0), (low - 1.2, low + 6.9))
             draw_atoms(ax, record["atoms"], view=view, colors=colors, pad_A=0.9, window=window)
             if view == "top":
                 ax.set_title(f"{letter}  {formula(name)}", fontsize=8.5)
@@ -209,22 +223,23 @@ def main(argv: list | None = None) -> int:
                                  multiplicity=c.multiplicity,
                                  sites=" ".join(s.label for s in c.sites))
 
-    small = copper(fcc100, (2, 2, 2 if args.quick else 3), held=True)
-    families = {
-        "CO": relaxed_starts(adsorption_candidates(small, molecule("CO"), 1),
-                             (0, 7) if args.quick else None),
-        "C2H4": relaxed_starts(bidentate_candidates(small, molecule("C2H4")),
-                               (0,) if args.quick else None),
-        "2 O": relaxed_arrangements(small, 2 if args.quick else None)}
-    table = []
-    for name, records in families.items():
+    families, table = {}, []
+    for name, (whole, records) in relaxed_families(args.quick).items():
+        families[name] = records
         lowest = min(r["energy"] for r in records)
-        bundle.check(f"relaxed {name}", all(r["converged"] for r in records),
-                     f"{name}: every start converged", value=len(records))
+        bundle.check(f"minima {name}", all(r["minimum"] for r in records),
+                     f"{name}: every start converged to a minimum (no imaginary mode)",
+                     value=sum(r["minimum"] for r in records), expected=str(len(records)))
+        bundle.check(f"whole {name}", all(r["pieces"] == whole for r in records),
+                     f"{name}: what was put on the slab is still there, in no other pieces",
+                     value=sum(r["pieces"] == whole for r in records), expected=str(len(records)))
         for k, r in enumerate(records):
-            table.append(dict(adsorbate=name, start_number=k, start=r["start"],
+            table.append(dict(adsorbate=name, start_number=k, start=r["start"], end=r["end"],
+                              converged=r["converged"], minimum=r["minimum"],
+                              whole=r["pieces"] == whole,
                               energy_eV=r["energy"], above_lowest_meV=1000 * (r["energy"] - lowest),
-                              same_as=r["same_as"], rmsd_to_it_A=r["rmsd"]))
+                              same_as=r["same_as"], rmsd_to_it_A=r["rmsd"],
+                              molecule_strain_A=r["strain"]))
             if r["same_as"] is None:
                 bundle.structure(f"minimum_{name.replace(' ', '')}_{k}", r["atoms"],
                                  energy_eV=r["energy"], start=r["start"])
@@ -234,13 +249,15 @@ def main(argv: list | None = None) -> int:
     bundle.say("Method", (
         "Orientations of a molecule are reduced by the operations that keep its site, pairs of "
         "sites and coverages by the operations of the whole slab. Each candidate is then "
-        "relaxed, and `match_structures` lays every result on the earlier ones."))
+        "relaxed by `relax_candidates`, which merges those that ended in one minimum."))
     bundle.say("Arrangements", markdown_table([dict(
         case=c["name"], kind=c["kind"], arrangements=c["total"], too_near=c["crowded"],
         distinct=len(c["times"]), multiplicities=" ".join(map(str, c["times"])))
         for c in cases]))
     bundle.say("Relaxed starts", markdown_table(table),
-               "EMT splits CO and takes H off ethylene here; it is not made for them.")
+               "O is relaxed with EMT, formate and ethylene with a model that keeps them whole: "
+               "`molecule_strain_A` is the largest change of a distance inside the molecule. "
+               "Energies are compared within one adsorbate only.")
     return bundle.close(dict(
         enumeration=[dict(case=c["name"], kind=c["kind"], coverage_ML=c["coverage"],
                           arrangements=c["total"], too_near=c["crowded"],

@@ -711,3 +711,15 @@ structures of one of TiCl4, in 1, 2, 4 and 8 processes.  Neither fault was in a 
   6.4 s for the 92 structures, 2.8 s with `OPENBLAS_NUM_THREADS=1`.  Processes that
   are started always have one thread.  Not set by the library: a calculator may want
   them.
+
+## C22: several adsorbates relaxed like one
+
+O on Cu(100) 2x2, one and two in the cell, relaxed with EMT, a toy here; formate
+and ethylene with a model that keeps them whole.
+
+| No. | Where | What went wrong | Cause | What was done | Held by | State |
+|---|---|---|---|---|---|---|
+| F101 | `relax_candidates` with coverages, as first extended | a second call did not find the files the first had written | found: the name of an arrangement, `O@top1+O@top1`, was in the file's name, and ASE reads what follows `@` as the number of a structure in the file | `@` is replaced, and a name cut to 80 characters: that of sixteen O is 159 | `test_arrangements_relax_and_equal_minima_are_merged`, `test_a_full_layer_has_a_file_name_that_fits` | fixed |
+
+- **EMT tears molecules**: CO on Cu(100) came apart and ethylene lost H. It has no
+  parameters for bonds inside a molecule. Example 02 relaxes O with it, not molecules.
