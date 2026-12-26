@@ -50,6 +50,7 @@ from ..graphs.elements import (
 from ..graphs.roles import AtomRole, StructureRoles
 from ..numerics import (
     check_positions,
+    effective_workers,
     minimum_image,
     neighbors_within,
     parallel_map,
@@ -68,6 +69,9 @@ __all__ = ["APART_SCALE", "Embedding", "embed_graph"]
 #: pairs not bonded are kept beyond this times their covalent distance, above
 #: :data:`~srxnkit.graphs.bonds.BOND_SCALE` (1.2), where a bond is read
 APART_SCALE = 1.3
+#: restarts from which on other processes are started: one took 3 ms for 21 atoms
+#: and 50 ms for 157 and 349, starting processes a second
+LEAST_RESTARTS = 32
 
 #: H2, A: twice the covalent radius of H is too short by a sixth
 _H2_A = 0.74
@@ -424,8 +428,8 @@ def embed_graph(positions: ArrayLike, symbols: Sequence[str], bonds: Iterable,
     of the graph turned at random (from ``seed``) about the held atoms it is
     bonded to, or moved aside when it is bonded to none, and the best result is
     kept: fewest wrong bonds and inverted centers, then the farthest closest
-    contact.  ``n_workers`` processes try them side by side, to the same result;
-    starting them takes a second or so, a small structure a few hundredths.
+    contact.  ``n_workers`` processes try them side by side, to the same result,
+    from :data:`LEAST_RESTARTS` on.
     """
     symbols = list(symbols)
     start = check_positions(positions, len(symbols)).copy()
@@ -454,7 +458,8 @@ def embed_graph(positions: ArrayLike, symbols: Sequence[str], bonds: Iterable,
         moving = _turning_pieces(step, roles)
         again = (_turned(start, moving, step.nb, step.image, rng) for _ in range(restarts))
         # one after the other, those after a sound one are not looked at
-        for got in (map(partial(_solved, *given), again) if n_workers == 1 else
+        alone = effective_workers(n_workers, restarts, LEAST_RESTARTS) == 1
+        for got in (map(partial(_solved, *given), again) if alone else
                     parallel_map(_solved, again, *given, n_workers=n_workers)):
             if _rank(got) < _rank(best):
                 best = got

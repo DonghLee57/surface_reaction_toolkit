@@ -16,7 +16,13 @@
   `numerics.accel` switches them; `SRXNKIT_NO_ACCEL=1` leaves them out.
 - `n_workers` for `embed_graph`, `network_structures`, `realize_network`, the bands and
   `explore_*` functions of `networks`, and the candidates of `surfaces`; the result is
-  that of one process. `numerics.parallel`.
+  that of one process. `numerics.parallel`. `surfaces.relax_candidates` too.
+- No process is started where it does not pay: `min_items` of `numerics.parallel_map` and
+  `parallel_tree`, set for each function by the measured time of its items, and never more
+  than there are processors (`numerics.effective_workers`). A calculator on a graphics
+  card, under MPI, with files in one directory, or that does not pickle is used in one
+  process, with a warning (`numerics.calculator_parallel_safe`, `calculator_workers`);
+  one that does not pickle was an error.
 - The keys of every artifact as types: `atoms.artifact_types`,
   `networks.artifact_types`.
 - User guide: roles, all settings on one page, speed.

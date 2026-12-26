@@ -24,6 +24,22 @@ pytestmark = pytest.mark.xdist_group("processes")
 COUNTS = (2, 4)
 
 
+@pytest.fixture
+def small_work_too(monkeypatch):
+    """Processes are started for work that is not worth it: these cases are small."""
+    from srxnkit.geometry import embedding, state_structures
+    from srxnkit.surfaces import bidentate, coverage, starts
+    started = []
+    real = in_processes._pool
+    monkeypatch.setattr(in_processes, "_pool",
+                        lambda *given: started.append(given) or real(*given))
+    for module, name in ((embedding, "LEAST_RESTARTS"), (state_structures, "LEAST_STATES"),
+                         (bidentate, "LEAST_PAIRS"), (coverage, "LEAST_ARRANGEMENTS"),
+                         (starts, "LEAST_PLACED")):
+        monkeypatch.setattr(module, name, 1)
+    return started
+
+
 def _seen(offset, item):
     """What an item is, and what the process it is in may use."""
     return (item + offset, os.getpid(), accel.threads(), accel_available(),
@@ -155,7 +171,7 @@ def _same(one, other):
 
 
 @pytest.mark.parametrize("kind", ["adsorption", "bidentate", "coverage"])
-def test_the_candidates(kind):
+def test_the_candidates(kind, small_work_too):
     pytest.importorskip("ase")
     from ase.build import fcc111, molecule
 
@@ -176,9 +192,10 @@ def test_the_candidates(kind):
     assert len(one.candidates) > 2
     for n in COUNTS:
         _same(vars(one), vars(search(n)))
+    assert len(small_work_too) == len(COUNTS)
 
 
-def test_an_embedding_tried_again():
+def test_an_embedding_tried_again(small_work_too):
     """Six H2 piled on one point over a held layer: the best of the tries is the
     same whoever makes them."""
     from srxnkit.geometry import embed_graph
@@ -192,6 +209,7 @@ def test_an_embedding_tried_again():
     assert not first.sound() and not np.array_equal(first.positions, one.positions)
     for other in others:
         _same(vars(one), vars(other))
+    assert len(small_work_too) == len(COUNTS)
 
 
 def _until_used(monkeypatch, kind):
@@ -207,7 +225,7 @@ def _until_used(monkeypatch, kind):
 
 
 @pytest.mark.slow
-def test_a_network_computed(monkeypatch):
+def test_a_network_computed(monkeypatch, small_work_too):
     """Its structures, states, levels, bands and verdicts, on a toy potential."""
     pytest.importorskip("ase")
     from ase import Atoms

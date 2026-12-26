@@ -47,12 +47,13 @@ def minimized(atoms):
     return atoms
 
 
-def on_the_terrace(process: str) -> tuple:
+def on_the_terrace(process: str, layers: int = 3) -> tuple:
     """``(initial, final, symmetric)`` on Cu(100).  The third is on the mirror plane
     between the two (hop), or has the two moving atoms as mirror images (exchange):
-    forces keep the symmetry, so a plain minimizer ends at the saddle."""
-    slab = fcc100("Cu", (3, 3, 3), vacuum=6.0)
-    slab.set_constraint(FixAtoms(mask=[a.tag > 2 for a in slab]))
+    forces keep the symmetry, so a plain minimizer ends at the saddle.  The lowest of the
+    ``layers`` is held."""
+    slab = fcc100("Cu", (3, 3, layers), vacuum=6.0)
+    slab.set_constraint(FixAtoms(mask=[a.tag == layers for a in slab]))
     half = slab.cell[0, 0] / 6
     site = [a.index for a in slab if a.tag == 1][4]
     x, y, _ = slab.positions[site]
@@ -94,7 +95,7 @@ def along_the_step() -> tuple:
 
 def adatom_paths(bundle: Bundle, quick: bool) -> list:
     """Each process: the band and its saddle, against the symmetric structure."""
-    processes = [("Cu(100) hop", "cu100_hop", lambda: on_the_terrace("hop"))]
+    processes = [("Cu(100) hop", "cu100_hop", lambda: on_the_terrace("hop", 2 if quick else 3))]
     if not quick:
         processes += [("Cu(100) exchange", "cu100_exchange", lambda: on_the_terrace("exchange")),
                       ("Cu(211) step hop", "cu211_step_hop", along_the_step)]

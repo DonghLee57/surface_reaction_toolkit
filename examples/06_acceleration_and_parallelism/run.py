@@ -9,9 +9,12 @@ without them the Python times alone are shown.
 
 from __future__ import annotations
 
+import logging
 import os
 import sys
+import tempfile
 import time
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -20,22 +23,25 @@ from ase.build import fcc100, fcc111
 from ase.calculators.emt import EMT
 from ase.constraints import FixAtoms
 
-from srxnkit.atoms import relax_to_minimum
 from srxnkit.geometry import embed_graph
 from srxnkit.graphs.bonds import bond_pairs
 from srxnkit.numerics import (
     accel,
     accel_available,
     accelerated,
+    calculator_workers,
+    effective_workers,
     minimum_image,
     neighbors_within,
     set_threads,
 )
 from srxnkit.numerics.parallel import parallel_map
 from srxnkit.saddles import FollowingSettings
-from srxnkit.surfaces import coordination_numbers, coverage_candidates
+from srxnkit.surfaces import coordination_numbers, coverage_candidates, relax_candidates
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+# soft modes, which O held by a few atoms has, are no error; in the workers too
+logging.getLogger("srxnkit").setLevel(logging.ERROR)
 # What draws and writes is imported where it is used: a worker process imports this
 # file again, and need not load matplotlib.
 
@@ -162,55 +168,99 @@ def threads_of_a_worker(_) -> tuple:
     return accel.threads(), os.environ.get("OMP_NUM_THREADS"), _workers(4)
 
 
-def oxygen_on_copper(quick: bool) -> list:
-    """Every distinct way to put O on the bridges and hollows of Cu(100), the lowest layer
-    of the slab held: 3 O on 3x3, or three ways of 2 on 2x2."""
+def oxygen_on_copper(quick: bool):
+    """The distinct ways to put O on the bridges and hollows of Cu(100), the lowest layer
+    of the slab held: 3 O on 3x3 in three layers, or 2 on 2x2 in two."""
     n = 2 if quick else 3
-    slab = fcc100("Cu", (n, n, 3), vacuum=7.0)
-    slab.set_constraint(FixAtoms(mask=[atom.tag == 3 for atom in slab]))
-    found = coverage_candidates(slab, [("O", n)], kinds=("bridge", "hollow"))
-    return [c.structure for c in found.candidates[:3 if quick else None]]
-
-
-def relaxed(settings: FollowingSettings, atoms: Atoms) -> tuple:
-    """One state relaxed to its minimum, in whichever process: ``(energy, whether it
-    converged, force calls, structure)``."""
-    done = relax_to_minimum(atoms, EMT(), settings=settings, verify=False)
-    return done["energy_eV"], done["converged"], done["force_calls"], done["atoms"]
+    slab = fcc100("Cu", (n, n, n), vacuum=7.0)
+    slab.set_constraint(FixAtoms(mask=[atom.tag == n for atom in slab]))
+    return coverage_candidates(slab, [("O", n)], kinds=("bridge", "hollow"))
 
 
 def relaxed_in_processes(bundle, quick: bool) -> tuple:
     """``(a row for each number of processes, a row for each state)``."""
-    starts = oxygen_on_copper(quick)
+    found = oxygen_on_copper(quick)
+    chosen = range(3 if quick else len(found.candidates))
     settings = FollowingSettings(fmax=FMAX, curvature_method="lanczos")
     rows, first = [], None
     for n in (1, 2) if quick else (1, 2, 4):
-        began = time.perf_counter()
-        got = parallel_map(relaxed, starts, settings, n_workers=n)
-        rows.append(dict(n_workers=n, states=len(starts), seconds=time.perf_counter() - began))
-        rows[-1]["speedup"] = rows[0]["seconds"] / rows[-1]["seconds"]
+        with tempfile.TemporaryDirectory() as folder:
+            began = time.perf_counter()
+            got = relax_candidates(found, EMT(), folder, settings=settings, indices=chosen,
+                                   n_workers=n)
+            seconds = time.perf_counter() - began
         first = first or got
-        apart = max(abs(a[0] - b[0]) for a, b in zip(first, got))
-        rows[-1].update(converged=sum(g[1] for g in got), largest_energy_difference_eV=apart)
-        bundle.check(f"processes.converged {n}", all(g[1] for g in got),
-                     f"n_workers={n}: every state converged", value=rows[-1]["converged"],
-                     expected=str(len(starts)))
-        bundle.check(f"processes.same_result {n}", apart <= 1e-10,
-                     f"n_workers={n} gives the energies of one process",
-                     value=apart, expected="at most 1e-10 eV")
+        apart = max(abs(a.energy_eV - b.energy_eV) for a, b in zip(first, got))
+        minima = sum(g.is_minimum for g in got)
+        rows.append(dict(n_workers=n, states=len(got), seconds=seconds,
+                         speedup=(rows[0]["seconds"] if rows else seconds) / seconds,
+                         converged=minima, distinct=sum(g.same_as is None for g in got),
+                         largest_energy_difference_eV=apart))
+        bundle.check(f"processes.converged {n}", minima == len(got) == len(chosen),
+                     f"n_workers={n}: every state converged to a minimum", value=minima,
+                     expected=str(len(chosen)))
+        bundle.check(f"processes.same_result {n}", apart <= 1e-10
+                     and [g.same_as for g in got] == [g.same_as for g in first],
+                     f"n_workers={n} gives the energies of one process, and the same states "
+                     "merged", value=apart, expected="at most 1e-10 eV")
     states = []
-    for k, (energy, converged, calls, atoms) in enumerate(first):
+    for g in first:
+        atoms = g.structure
         atoms.calc = EMT()                   # the forces once more, on their own
         fmax = float(np.linalg.norm(atoms.get_forces(), axis=1).max())
-        states.append(dict(state=k, energy_eV=energy, converged=converged, force_calls=calls,
-                           fmax_eV_A=fmax))
-        if k < 4:
-            bundle.structure(f"relaxed_state_{k}", atoms, energy_eV=energy)
+        states.append(dict(state=g.index, start=g.start, end=g.end_state, same_as=g.same_as,
+                           energy_eV=g.energy_eV, converged=g.converged,
+                           minimum=g.is_minimum, force_calls=g.force_calls, fmax_eV_A=fmax))
+        if g.same_as is None:
+            bundle.structure(f"minimum_{g.index}", atoms, energy_eV=g.energy_eV)
     worst = max(s["fmax_eV_A"] for s in states)
     bundle.check("processes.forces", worst <= FMAX,
                  "forces calculated anew are below the limit in every state",
                  value=worst, expected=f"at most {FMAX} eV/A")
     return rows, states
+
+
+def sites_of(slab: Atoms, n_adsorbates: int) -> int:
+    """A small piece of work: how many arrangements of O a slab has."""
+    return coverage_candidates(slab, [("O", n_adsorbates)]).n_arrangements
+
+
+def small_work(bundle, quick: bool) -> tuple:
+    """Work done before a process has started: ``(rows of times, a record)``.  With
+    ``min_items`` four processes may be asked for, and none is started."""
+    slab, items, enough = fcc100("Cu", (2, 2, 3), vacuum=7.0), [1] * 4 if quick else [1, 2, 1, 2], 100
+    ways = {"one process": dict(n_workers=1),
+            "four asked for, too little work": dict(n_workers=4, min_items=enough),
+            "four started": dict(n_workers=4)}
+    if quick:
+        del ways["four started"]                  # a second to start them
+    rows, results = [], []
+    sites_of(slab, 1)                             # what is loaded on the first call
+    for way, asked in ways.items():
+        began = time.perf_counter()
+        results.append(parallel_map(sites_of, items, slab, **asked))
+        rows.append(dict(way=way, items=len(items), seconds=time.perf_counter() - began,
+                         processes=effective_workers(asked["n_workers"], len(items),
+                                                     asked.get("min_items", 2))))
+    bundle.check("guard.small_work", rows[1]["processes"] == 1
+                 and all(r == results[0] for r in results),
+                 "too little work stays in one process, with the same result",
+                 value=rows[1]["processes"], expected="1")
+    cores = os.cpu_count() or 1
+    most = effective_workers(1000, 1000)
+    bundle.check("guard.processors", most <= cores,
+                 "no more processes than processors", value=most, expected=f"at most {cores}")
+    # not on one, but it says so, and that is what is looked at
+    calculator = EMT()
+    calculator.device = "cuda:0"
+    with warnings.catch_warnings(record=True) as told:
+        warnings.simplefilter("always")
+        left = calculator_workers(calculator, 4)
+    bundle.check("guard.graphics_card", left == 1 and len(told) == 1,
+                 "a calculator on a graphics card stays in one process, and a warning says so",
+                 value=left, expected="1")
+    return rows, dict(most_processes=most, on_a_graphics_card=left,
+                      warning=str(told[0].message) if told else None)
 
 
 def limits_of_a_worker(bundle) -> dict:
@@ -274,9 +324,9 @@ def draw_speedup(bundle, rows: list) -> None:
                   "four threads. Right: the largest difference of any number between the two.")
 
 
-def draw_scaling(bundle, rows: list) -> None:
-    from _common.plotting import MUTED, SERIES, bar_values, panels
-    fig, (left, right) = panels(1, 2, (7.2, 2.9))
+def draw_scaling(bundle, rows: list, small: list) -> None:
+    from _common.plotting import MUTED, PALE, SERIES, bar_values, panels
+    fig, (left, right, guard) = panels(1, 3, (7.2, 3.0), width_ratios=(1, 1, 1.05))
     n = [r["n_workers"] for r in rows]
     places = np.arange(len(rows))
     bars = left.bar(places, [r["seconds"] for r in rows], width=0.5, color=SERIES[0])
@@ -285,7 +335,7 @@ def draw_scaling(bundle, rows: list) -> None:
     left.set_xticks(places, n)
     left.set(xlabel="processes (n_workers)", ylabel="wall time (s)",
              title=f"Relaxing {rows[0]['states']} states")
-    right.plot(n, n, color=MUTED, lw=1.0, ls=(0, (4, 3)), label="as many times as processes")
+    right.plot(n, n, color=MUTED, lw=1.0, ls=(0, (4, 3)), label="ideal")
     right.plot(n, [r["speedup"] for r in rows], color=SERIES[0], marker="o", label="measured")
     for r in rows[1:]:
         right.annotate(f"{r['speedup']:.1f}", (r["n_workers"], r["speedup"]), xytext=(0, -13),
@@ -293,9 +343,18 @@ def draw_scaling(bundle, rows: list) -> None:
     right.set(xlabel="processes (n_workers)", ylabel="times as fast as one", xticks=n,
               ylim=(0, max(n) * 1.1), xlim=(0.8, max(n) + 0.3), title="Speedup")
     right.legend(loc="upper left")
+    named = {"one process": "one\nasked for", "four started": "four\nstarted",
+             "four asked for, too little work": "four asked,\nnone started"}
+    bars = guard.bar(range(len(small)), [r["seconds"] for r in small], width=0.55,
+                     color=[SERIES[0] if r["processes"] == 1 else PALE for r in small])
+    bar_values(guard, bars, [f"{r['seconds']:.2f}" for r in small])
+    guard.margins(y=0.12)
+    guard.set_xticks(range(len(small)), [named[r["way"]] for r in small], fontsize=7)
+    guard.set(ylabel="wall time (s)", title=f"{small[0]['items']} small items")
     bundle.figure("fig2_parallel_scaling", fig,
-                  "The same states relaxed to their minima in one process and in several. "
-                  "Starting the processes takes a second or two.")
+                  "Left and middle: the same states relaxed to their minima in one process and "
+                  "in several. Right: work that is done before four processes have started; "
+                  "with `min_items` none is, though four are asked for.")
 
 
 def main(argv: list | None = None) -> int:
@@ -310,18 +369,24 @@ def main(argv: list | None = None) -> int:
     worker = None if args.quick else limits_of_a_worker(bundle)
     scaling, states = relaxed_in_processes(bundle, args.quick)
     draw_speedup(bundle, speed)
-    draw_scaling(bundle, scaling)
+    small, guards = small_work(bundle, args.quick)
+    draw_scaling(bundle, scaling, small)
     bundle.say("Compiled loops", markdown_table(speed), "" if there else (
         "The compiled loops are not built or are turned off (`SRXNKIT_NO_ACCEL`): Python "
         "alone was timed and nothing compared."))
     bundle.say("Processes", markdown_table(scaling),
-               f"Each state is relaxed with EMT until no force is above {FMAX} eV/A; the "
+               f"`relax_candidates` relaxes each state with EMT until no force is above {FMAX} eV/A; the "
                f"largest left is {max(s['fmax_eV_A'] for s in states):.3f} eV/A.",
                f"A worker uses {worker['loop_threads']} thread: with 4 workers 4 cores are "
                "busy, not 16." if worker else "")
+    bundle.say("When no process is started", markdown_table(small),
+               f"Of 1000 processes asked for, {guards['most_processes']} would be started: one "
+               "for each processor.",
+               f"Four asked for with a calculator that is on a graphics card: "
+               f"{guards['on_a_graphics_card']}, and the warning \"{guards['warning']}\".")
     return bundle.close(dict(
         compiled_loops=there, cores=os.cpu_count(), functions=speed, processes=scaling,
-        states=states, worker=worker), speed)
+        states=states, small_work=small, guards=guards, worker=worker), speed)
 
 
 if __name__ == "__main__":

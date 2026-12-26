@@ -45,6 +45,10 @@ if TYPE_CHECKING:
 
 __all__ = ["CoverageCandidate", "CoverageCandidates", "coverage_candidates"]
 
+#: distinct arrangements from which on other processes are started: one took 0.08 ms,
+#: starting processes a second
+LEAST_ARRANGEMENTS = 20000
+
 
 @dataclass
 class CoverageCandidate:
@@ -283,7 +287,8 @@ def coverage_candidates(slab: Atoms, adsorbates: Sequence, *,
     kind_of = [k for k, c in enumerate(counts) for _ in range(c)]
     candidates, n_crowded = [], 0
     looked = parallel_map(_arranged, [list(zip(kind_of, sites)) for sites, _ in found],
-                          occupied, crowded == "flag", n_workers=n_workers)
+                          occupied, crowded == "flag", n_workers=n_workers,
+                          min_items=LEAST_ARRANGEMENTS)
     for (sites, multiplicity), (closest, clear, structure) in zip(found, looked):
         fits = closest >= 1.0 and clear
         n_crowded += 0 if fits else multiplicity

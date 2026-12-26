@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from ..atoms import relax_to_minimum
-from ..numerics import parallel_map
+from ..numerics import calculator_parallel_safe, calculator_workers, parallel_map
 from ..validation.verdicts import GuardReport, Severity, Verdict
 from .artifact_types import BandsArtifact, NetworkArtifact
 from .enumeration import prune
@@ -87,8 +87,10 @@ def relaxed_copy(atoms: Atoms, calculator: Calculator, settings: FollowingSettin
 
 def own_calculator(calculator: Calculator, n_workers: int) -> object:
     """What this process calculates with before it hands ``calculator`` to
-    others: a copy of it, since many (ASE's EMT) no longer pickle once used."""
-    return deepcopy(calculator) if n_workers > 1 else calculator
+    others: a copy of it, since many (ASE's EMT) no longer pickle once used;
+    ``calculator`` itself when it stays in this process."""
+    shared = n_workers > 1 and calculator_parallel_safe(calculator)
+    return deepcopy(calculator) if shared else calculator
 
 
 def edge_bands(network: ReactionNetwork, states: dict, ends: Callable,
@@ -107,7 +109,8 @@ def edge_bands(network: ReactionNetwork, states: dict, ends: Callable,
     there are none.  ``connect_intermediates`` and ``rate`` are as in
     :func:`.compute_surface.network_bands`.  ``n_workers`` processes share out
     the edges (:mod:`srxnkit.numerics.parallel`), each with a copy of the
-    calculator.  Returns ``bands`` by ``(source, target)`` and the guards.
+    calculator, or one if it cannot be copied to them
+    (:func:`~srxnkit.numerics.calculator_workers`).  Returns ``bands`` by ``(source, target)`` and the guards.
     """
     from ..paths import NEBSettings
     wanted: dict = {}
@@ -122,7 +125,7 @@ def edge_bands(network: ReactionNetwork, states: dict, ends: Callable,
     band = dict(settings=neb_settings or NEBSettings(), refine=refine,
                 connect=connect_intermediates)
     found = parallel_map(_edge_band, list(wanted.values()), network, states, ends, calculator,
-                         band, rate, tag, n_workers=n_workers)
+                         band, rate, tag, n_workers=calculator_workers(calculator, n_workers))
     report = GuardReport(f"{tag} bands")
     for _, verdicts in found:
         report.verdicts += verdicts

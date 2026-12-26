@@ -16,19 +16,21 @@ set of files (`examples/README.md`). No code of the library is for them alone.
 
 ## Gates
 
-Windows, 12 cores, Python 3.11, kernels built; other programs were running.
+Windows, 12 threads on 6 cores, Python 3.11, kernels built. Four unrelated
+calculations kept a third of the machine busy, so the times are upper bounds.
 
 | Gate | Limit | Measured |
 |---|---|---|
 | `ruff check srxnkit tests examples` | 0 | 0 |
-| `pytest -q -n auto -m "not slow"` | 45 s | 1394 passed; 44, 46 and 50 s (the state before these changes: 49 s, and 36 s the day it was written) |
-| `pytest -q -n auto` | 180 s | 1461 passed, 101 s |
-| the same without kernels and rdkit, as in the continuous integration | pass | 1343 passed, 118 skipped, none of the six examples among them |
-| each example with `--quick` | 5 s | 3.4 to 5.1 s |
-| relaxed states that converged, example 02 | all | 19 of 19, all minima, every adsorbate whole; `--quick` 5 of 5 |
+| layers, API contract, guardrails, examples | all, no warning | 170 passed with warnings as errors, 17 s |
+| `pytest -q -n auto -m "not slow"` | 42 s | **not met here**: 1415 passed; 46 to 52 s (the state before these changes, measured in between: 46 s) |
+| `pytest -q -n auto` | 180 s | 1482 passed, 100 s |
+| the quick loop without kernels and rdkit, as in the continuous integration | pass | 1298 passed, 117 skipped |
+| examples 02 and 03 with `--quick` | 4.5 s | 3.7 and 3.9 s (5.1 before) |
+| each example with `--quick` | 4.0 s | 01, 02, 03 and 05 2.9 to 3.9 s; **not met** by 04 (4.3 s) and 06 (4.7 s) |
 | relaxed states that converged, example 06 | all | 36 of 36, largest force 0.049 eV/A; `--quick` 3 of 3 |
 | `networks/from_structures.py` | 650 lines | 650 |
-| overlapping labels in the figures | 0 | 0 |
+| overlapping labels in the figures of example 06 | 0 | 0 |
 
 ## Changed after the first version
 
@@ -40,6 +42,11 @@ Windows, 12 cores, Python 3.11, kernels built; other programs were running.
   on Cu(100) until they converge.
 - The continuous integration lints `examples/`. It ran the six examples before as well:
   ASE installs matplotlib. An earlier version of this page said that it did not.
+
+- `relax_candidates` has `n_workers`, and example 06 uses it. No process is started for
+  too little work or for a calculator that cannot be copied; example 06 shows both.
+- `--quick` saves figures at 150 dpi, and lays each out once for both formats. Example 02
+  leaves ethylene out there, and example 03 uses two layers for the hop.
 
 ## Known limits
 

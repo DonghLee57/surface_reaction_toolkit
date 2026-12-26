@@ -52,7 +52,7 @@ $$E = E_\mathrm{EMT} + \tfrac{k}{2} \sum_i |x_i - (R s_i + t)|^2
     python examples/02_adsorption_bidentate_and_coverage/run.py [--out DIR] [--quick]
 
 `--out` is the folder for the output (default `examples/02_adsorption_bidentate_and_coverage/output`),
-`--quick` relaxes fewer starts. It takes about 14 s, or 5 s. The exit code is 0 when every check passed.
+`--quick` relaxes fewer starts, and no ethylene. It takes about 14 s, or 4 s. The exit code is 0 when every check passed.
 The figures need the `plot` extra (matplotlib).
 
 ## Reading the output

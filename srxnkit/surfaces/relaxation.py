@@ -30,6 +30,7 @@ every candidate:
 
 Each relaxed structure is written under ``directory`` as it is done and
 read back on the next call, so a long run is resumed rather than repeated.
+Several processes may share them out.
 """
 
 from __future__ import annotations
@@ -41,6 +42,7 @@ from typing import TYPE_CHECKING, Protocol
 
 import numpy as np
 
+from ..numerics import calculator_workers, parallel_map
 from .placement import nearest_site
 
 if TYPE_CHECKING:
@@ -176,9 +178,8 @@ def _pieces(symbols, x, cell=None, pbc=(False, False, False),
             tuple(apart))
 
 
-def _read_back(structure, n_adsorbate, sites, site_names,
+def _read_back(structure, n_adsorbate, sites, names,
                scale: float = PIECE_BOND_SCALE) -> tuple:
-    names = site_names or {}
     x = structure.positions[-n_adsorbate:]
     symbols = structure.get_chemical_symbols()[-n_adsorbate:]
     top = structure.positions[:-n_adsorbate, 2].max()
@@ -196,26 +197,77 @@ def _file_name(index: int, name: str) -> str:
     return f"{index:02d}_{name.replace('@', '-')[:FILE_NAME_LENGTH]}.extxyz"
 
 
+def _record(given, wanted, relaxed, *numbers) -> RelaxedCandidate:
+    """The record of a relaxed structure; ``numbers`` are its energy, whether it
+    converged, force calls, saddles escaped from and imaginary modes."""
+    n_slab, sites, names, bond_scale = given
+    index, label, name, start, _, _ = wanted
+    return RelaxedCandidate(index, label, name, start, relaxed, *numbers,
+                            *_read_back(relaxed, len(relaxed) - n_slab, sites, names,
+                                        bond_scale))
+
+
+def _on_file(given, wanted) -> RelaxedCandidate:
+    """A candidate relaxed before."""
+    from ase.io import read
+    relaxed = read(wanted[-1])
+    info = relaxed.info
+    # extxyz reads "a,b" back as an array, "a" as a float
+    value = info["imaginary_meV"]
+    imaginary = ([] if isinstance(value, str) and value in ("", "none")
+                 else [float(v) for v in np.atleast_1d(value)])
+    return _record(given, wanted, relaxed, float(info["energy_eV"]), bool(info["converged"]),
+                   int(info["force_calls"]), int(info["escaped_saddles"]), imaginary)
+
+
+def _relaxed(given, calculator, scale, settings, floor_meV, wanted) -> RelaxedCandidate:
+    """A candidate relaxed now and written at once, by whichever process.  Its
+    structure is without a calculator, which would travel along with each."""
+    from ase.io import write
+
+    from ..atoms import relax_to_minimum
+    _, label, name, _, structure, path = wanted
+    run = relax_to_minimum(_scaled(structure, scale), calculator, settings=settings,
+                           verify=False, tag=f"{label} {name}")
+    adsorbed = list(range(given[0], len(structure)))
+    check = relax_to_minimum(run["atoms"], calculator, active=adsorbed, settings=settings,
+                             floor_meV=floor_meV, tag=f"{label} {name} adsorbate")
+    relaxed, verified = check["atoms"], check["verification"]
+    relaxed.calc = None
+    record = _record(
+        given, wanted, relaxed, float(check["energy_eV"]),
+        bool(run["converged"] and check["converged"]),
+        int(run["force_calls"] + check["force_calls"] + verified["force_calls"]),
+        int(run["escaped_saddles"] + check["escaped_saddles"]),
+        [v for v in verified["imaginary_meV"] if v > floor_meV])
+    kept = relaxed.copy()
+    kept.info = record.record()
+    write(path, kept, format="extxyz")
+    return record
+
+
 def relax_candidates(result: CandidateSet, calculator: Calculator | None, directory: str | Path,
                      *, scale: float = 1.0, settings: FollowingSettings | None = None,
                      site_names: Mapping[str, str] | None = None,
                      floor_meV: float = 1.0, indices: Iterable[int] | None = None,
                      bond_scale: float = PIECE_BOND_SCALE,
                      same_energy_eV: float = SAME_ENERGY_EV,
-                     same_displacement_A: float | None = SAME_DISPLACEMENT_A) -> list:
+                     same_displacement_A: float | None = SAME_DISPLACEMENT_A,
+                     n_workers: int = 1) -> list:
     """Relax and read back the candidates of ``result``; see the module
     docstring.  ``directory`` keeps one ``NN_<name>.extxyz`` per relaxed
-    candidate (a long name cut short, ``@`` replaced), reused when present; ``indices`` relaxes only those
-    candidates; ``bond_scale`` is the cut of the read-back's pieces,
+    candidate (a long name cut short, ``@`` replaced), reused when present;
+    ``indices`` relaxes only those candidates; ``bond_scale`` is the cut of the read-back's pieces,
     ``same_energy_eV`` the energy two equal end states may differ by, and
     ``same_displacement_A`` how far an atom may be from its partner in the
     other (``None``: end state and energy alone decide).
     ``settings`` are the
     :class:`~srxnkit.saddles.FollowingSettings` of the relaxation.
+    ``n_workers`` processes share out the candidates not yet there, to the same
+    result; one does them if the calculator cannot be copied to others
+    (:func:`~srxnkit.numerics.calculator_workers`).
     Returns the :class:`RelaxedCandidate` records in candidate order."""
-    from ase.io import read, write
-
-    from ..atoms import match_structures, relax_to_minimum
+    from ..atoms import match_structures
     from ..saddles import FollowingSettings
 
     settings = settings or FollowingSettings(fmax=0.02, curvature_method="lanczos")
@@ -223,49 +275,19 @@ def relax_candidates(result: CandidateSet, calculator: Calculator | None, direct
     out.mkdir(parents=True, exist_ok=True)
     sites = [replace(s, position=np.asarray(s.position) * scale)   # with the lattice
              for s in result.every_site]
-    records = []
-    for k, c in enumerate(result.candidates):
-        if indices is not None and k not in indices:
-            continue
-        n_ads = len(c.structure) - len(result.slab)
-        path = out / _file_name(k, c.name)
-        if path.exists():
-            relaxed = read(path)
-            info = relaxed.info
-            energy, converged = float(info["energy_eV"]), bool(info["converged"])
-            calls, escaped = int(info["force_calls"]), int(info["escaped_saddles"])
-            # extxyz reads "a,b" back as an array, "a" as a float
-            value = info["imaginary_meV"]
-            imaginary = ([] if isinstance(value, str) and value in ("", "none")
-                         else [float(v) for v in np.atleast_1d(value)])
-        else:
-            start = _scaled(c.structure, scale)
-            run = relax_to_minimum(start, calculator, settings=settings, verify=False,
-                                   tag=f"{c.label} {c.name}")
-            relaxed = run["atoms"]
-            adsorbate = list(range(len(relaxed) - n_ads, len(relaxed)))
-            check = relax_to_minimum(relaxed, calculator, active=adsorbate,
-                                     settings=settings, floor_meV=floor_meV,
-                                     tag=f"{c.label} {c.name} adsorbate")
-            relaxed = check["atoms"]
-            energy = float(check["energy_eV"])
-            converged = bool(run["converged"] and check["converged"])
-            calls = int(run["force_calls"] + check["force_calls"]
-                        + check["verification"]["force_calls"])
-            escaped = int(run["escaped_saddles"] + check["escaped_saddles"])
-            imaginary = [v for v in check["verification"]["imaginary_meV"]
-                         if v > floor_meV]
-        ends, heights, pieces, apart = _read_back(relaxed, n_ads, sites, site_names,
-                                                  bond_scale)
-        record = RelaxedCandidate(k, c.label, c.name, c.record(site_names)["site_name"],
-                                  relaxed, energy, converged, calls, escaped,
-                                  imaginary, ends, heights, pieces, apart)
-        if not path.exists():
-            relaxed = relaxed.copy()
-            relaxed.calc = None
-            relaxed.info = record.record()
-            write(path, relaxed, format="extxyz")
-        records.append(record)
+    names = dict(site_names or {})
+    chosen = None if indices is None else set(indices)
+    wanted = [(k, c.label, c.name, c.record(names)["site_name"], c.structure,
+               out / _file_name(k, c.name))
+              for k, c in enumerate(result.candidates) if chosen is None or k in chosen]
+    given = (len(result.slab), sites, names, bond_scale)
+    left = [w for w in wanted if not w[-1].exists()]
+    done = {r.index: r for r in parallel_map(
+        _relaxed, left, given, calculator, scale, settings, floor_meV,
+        n_workers=calculator_workers(calculator, n_workers) if len(left) > 1 else 1)}
+    for r in done.values():
+        r.structure.calc = calculator
+    records = [done[w[0]] if w[0] in done else _on_file(given, w) for w in wanted]
     for r in records:              # the first of a set of equal minima stands
         for q in records:
             if q.index >= r.index:
