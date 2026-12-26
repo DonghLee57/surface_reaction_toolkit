@@ -1,7 +1,7 @@
 # Module map
 
-What each module answers and which function to call: 112 modules, 18.4 k lines
-of code (28.2 k with docstrings and comments), and 415 lines of C++.  Look here before writing a helper; change the entry with the code.
+What each module answers and which function to call: 115 modules, 19.3 k lines
+of code (29.4 k with docstrings and comments), and 415 lines of C++.  Look here before writing a helper; change the entry with the code.
 
 ## Where things are
 
@@ -16,7 +16,7 @@ of code (28.2 k with docstrings and comments), and 415 lines of C++.  Look here 
 | `saddles` | 1355 | dimer, ARTn, eigenvector following, push directions |
 | `paths` | 1592 | bands, strings, ligand images, numbering by path |
 | `atoms` | 2516 | all of the above on ASE structures, with artifacts; are two structures one |
-| `surfaces` | 4239 | slabs, sites, coordination, dangling bonds, placement, candidates, coverage; an inhibitor's coverage and what it blocks |
+| `surfaces` | 5109 | slabs, sites, coordination, dangling bonds, placement, candidates, coverage; molecules on sites by energies or rates, cycles of deposition, what an inhibitor blocks |
 | `networks` | 2356 | a network generated, relaxed, pruned, banded, drawn |
 
 ## One function for each question
@@ -79,7 +79,10 @@ of code (28.2 k with docstrings and comments), and 415 lines of C++.  Look here 
 | several adsorbates in one cell | `surfaces.coverage_candidates`; on site numbers alone `symmetry.distinct_arrangements` | |
 | how much of a surface an inhibitor covers at a chemical potential | `surfaces.run_off_lattice_gcmc` | `coverage_candidates`, which lists arrangements and weighs none |
 | which sites a precursor still reaches | `surfaces.evaluate_precursor_blocking` | `group_clearance_A`, which knows no molecule |
-| does a rigid molecule fit on a site, in which orientations | `surfaces.steric_fit` | |
+| how fast sites fill at given rates | `surfaces.run_off_lattice_kmc` | `run_off_lattice_gcmc`, whose steps are no time |
+| what grows, pulse after pulse | `surfaces.run_deposition_cycles`; two surfaces compared `surfaces.selectivity` | a loop of its own over `run_off_lattice_gcmc` |
+| a ligand with all it holds, as a site | `surfaces.find_ligands` | `find_groups`, which knows the one atom |
+| does a rigid molecule fit on a site, in which orientations | `surfaces.steric_fit`; with others on the surface `surfaces.gcmc_moves.SurfaceLayer` | |
 | a slab from a crystal | `surfaces.generate_slabs` | one termination chosen by hand |
 | many independent pieces of work | `numerics.parallel_map`, `parallel_tree` with `min_items`; with a calculator `numerics.calculator_workers` first | a pool of its own |
 | how coordinated an atom or a site is | `surfaces.coordination_numbers` | |

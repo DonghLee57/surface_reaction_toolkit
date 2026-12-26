@@ -20,6 +20,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from _common.bundle import Bundle, arguments, markdown_table
+from _common.molecules import inhibitors, precursors, silanols, trimethylsilyl
 from _common.plotting import (
     INK,
     MUTED,
@@ -32,7 +33,6 @@ from _common.plotting import (
     scale_bar,
 )
 from matplotlib.lines import Line2D
-from molecules import inhibitors, precursors, silanols, trimethylsilyl
 
 from srxnkit.graphs import read_roles
 from srxnkit.graphs.bonds import molecule_bonds

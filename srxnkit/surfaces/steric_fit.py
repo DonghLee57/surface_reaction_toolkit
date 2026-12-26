@@ -1,9 +1,10 @@
 """Does a molecule fit on a site, beside everything that is already there.
 
 A site is an :class:`Anchor`: the atom that holds what binds there, the direction
-of that bond, and the atom that leaves when something binds (the H of a silanol).
+of that bond, and what leaves when something binds (the H of a silanol).
 A molecule is a rigid :class:`Body`, its binding atom at the origin and the rest
-along +z.  :func:`random_turns` draws how it stands, from a continuous
+along +z; held by two atoms, the middle of the two at the origin and both along x.
+:func:`random_turns` and :func:`random_pair_turns` draw how it stands, from a continuous
 distribution, and :meth:`Surroundings.fits` says which of those keep every pair of
 atoms apart by a scale times their van der Waals radii
 (:func:`~srxnkit.graphs.contacts.contact_radius`), periodic images included.
@@ -31,11 +32,13 @@ from ..numerics import (
     minimum_image,
     neighbors_within,
     reduced_lattice,
+    rotation_about,
     rotation_onto,
     spanning_cell,
+    unit_vector,
 )
 from .functional_groups import ReactiveGroup
-from .orientations import site_frame
+from .orientations import binding_indices, site_frame
 from .placement import binding_position
 from .sites import as_site
 
@@ -47,7 +50,8 @@ if TYPE_CHECKING:
 
     from .sites import Site
 
-__all__ = ["Anchor", "Body", "Surroundings", "anchors_of", "random_turns"]
+__all__ = ["Anchor", "Body", "Surroundings", "anchors_of", "perpendicular_to",
+           "random_pair_turns", "random_turns"]
 
 #: more bonds away than any pair that is let come near
 FAR = 9
@@ -61,14 +65,14 @@ class Anchor:
     """A site as something binds to it.
 
     ``site`` -- the place; ``parent`` -- the atom the bond is to, or ``None`` over a
-    top, bridge or hollow; ``terminal`` -- the atom that leaves when something binds,
-    if one does; ``held_by`` -- the atoms the binding atom touches; ``axis`` -- the
-    rotation of +z onto the direction of the bond.
+    top, bridge or hollow; ``leaving`` -- the atoms that leave when something binds, the
+    one bonded to ``parent`` first; ``held_by`` -- the atoms the binding atom touches;
+    ``axis`` -- the rotation of +z onto the direction of the bond.
     """
 
     site: Site
     parent: int | None
-    terminal: int | None
+    leaving: tuple
     held_by: tuple
     axis: np.ndarray
 
@@ -97,13 +101,13 @@ def anchors_of(atoms: Atoms, sites: Iterable) -> list:
     cell, pbc, radii = atoms.cell[:], atoms.pbc, radii_of(symbols)
     out = []
     for given in sites:
-        site, terminal = as_site(given, atoms), None
+        site, leaving = as_site(given, atoms), ()
         if isinstance(given, ReactiveGroup):
-            terminal = given.terminal
+            leaving = (given.terminal, *given.rest)
         elif site.kind == "group":
             away = np.linalg.norm(minimum_image(x - site.position, cell, pbc), axis=1)
-            terminal = int(away.argmin())
-            if away[terminal] > 0.1:
+            leaving = (int(away.argmin()),)
+            if away[leaving[0]] > 0.1:
                 raise ValueError(f"no atom is where the group {site.label} ends")
         if site.atom is not None:
             held_by = (int(site.atom),)
@@ -114,10 +118,10 @@ def anchors_of(atoms: Atoms, sites: Iterable) -> list:
                 away < BOND_SCALE * (radii + radii_of(["H"])[0])).tolist())
             if not held_by:
                 raise ValueError(f"site {site.label} touches no atom of the surface")
-        out.append(Anchor(site, None if site.atom is None else int(site.atom), terminal,
+        out.append(Anchor(site, None if site.atom is None else int(site.atom), leaving,
                           held_by, rotation_onto(_UP, site.direction)))
-    leaving = [a.terminal for a in out if a.terminal is not None]
-    if len(set(leaving)) < len(leaving):
+    gone = [i for a in out for i in a.leaving]
+    if len(set(gone)) < len(gone):
         raise ValueError("two sites end in the same atom")
     return out
 
@@ -126,37 +130,65 @@ def anchors_of(atoms: Atoms, sites: Iterable) -> list:
 class Body:
     """A rigid molecule to put on a site; made by :meth:`of`.
 
-    ``x`` -- the binding atom at the origin, the outward axis along +z; ``radii`` --
-    of van der Waals; ``bonds_away`` -- from the binding atom, by atom.
+    ``binding`` -- the atom that binds, or the two; ``x`` -- that atom, or the middle of
+    the two, at the origin, the outward axis along +z and the line of the two along +x;
+    ``radii`` -- of van der Waals; ``bonds_away`` -- from the nearest binding atom.
     """
 
     symbols: tuple
     x: np.ndarray
-    binding: int
+    binding: tuple
     radii: np.ndarray = field(repr=False)
     bonds_away: np.ndarray = field(repr=False)
 
     @classmethod
-    def of(cls, molecule: Atoms, binding: int = 0,
+    def of(cls, molecule: Atoms, binding: int | tuple = 0,
            axis: ArrayLike | None = None) -> Body:
         """From an ASE ``Atoms`` bound by atom ``binding``.  ``axis`` is the direction in
         the molecule that points away from the surface; by default the one along
-        which the rest of the molecule lies from that atom."""
+        which the rest of the molecule lies from what binds."""
         symbols, x = molecule.get_chemical_symbols(), molecule.get_positions()
-        if isinstance(binding, bool) or not 0 <= binding < len(x):
-            raise ValueError(f"binding must be an atom of the {len(x)}, not {binding!r}")
-        if axis is None:
-            x = site_frame(x, binding, symbols)
+        by = binding_indices(binding, len(x))
+        if len(by) == 2:
+            x = _on_two_atoms(x, by, axis)
+        elif len(by) > 2:
+            raise ValueError(f"one atom binds, or two, not {len(by)}")
+        elif axis is None:
+            x = site_frame(x, by[0], symbols)
         else:
-            x = (x - x[binding]) @ rotation_onto(np.asarray(axis, float), _UP).T
-        return cls(tuple(symbols), x, int(binding),
-                   np.array([contact_radius(s) for s in symbols]),
-                   _bonds_away(len(x), bond_pairs(x, symbols), [binding]))
+            x = (x - x[by[0]]) @ rotation_onto(np.asarray(axis, float), _UP).T
+        return cls(tuple(symbols), x, by, np.array([contact_radius(s) for s in symbols]),
+                   _bonds_away(len(x), bond_pairs(x, symbols), by))
+
+    @property
+    def span_A(self) -> float:
+        """How far the two binding atoms are apart, 0 for one."""
+        return float(np.linalg.norm(self.x[self.binding[-1]] - self.x[self.binding[0]]))
 
     @property
     def reach(self) -> float:
-        """How far its outermost atom is from the binding atom, A."""
+        """How far its outermost atom is from the origin, A."""
         return float(np.linalg.norm(self.x, axis=1).max())
+
+
+def _on_two_atoms(x: np.ndarray, by: tuple, axis) -> np.ndarray:
+    """``x`` from the middle of the two atoms ``by``: the second toward +x, and ``axis``,
+    or where the rest lies, as near +z as that allows."""
+    x = x - x[list(by)].mean(axis=0)
+    along = unit_vector(x[by[1]] - x[by[0]], "the line of the two binding atoms")
+    out = x.mean(axis=0) if axis is None else np.asarray(axis, float)
+    out = perpendicular_to(along, out)
+    return x @ np.array([along, np.cross(out, along), out]).T
+
+
+def perpendicular_to(axis: np.ndarray, vector: np.ndarray) -> np.ndarray:
+    """The unit vector across the unit vector ``axis`` nearest to ``vector``; when that
+    has no part across, nearest to +z, or else to +x."""
+    for some in (vector, _UP, np.array([1.0, 0.0, 0.0])):
+        across = some - (some @ axis) * axis
+        if np.linalg.norm(across) > 1e-3:
+            return unit_vector(across)
+    raise ValueError("no direction across the axis")
 
 
 def _bonds_away(n: int, bonds, start: Sequence[int], most: int = FAR) -> np.ndarray:
@@ -183,6 +215,17 @@ def random_turns(rng: np.random.Generator, count: int, max_tilt_deg: float) -> n
                      [-s * cs, s * ss, c]]).transpose(2, 0, 1)
 
 
+def random_pair_turns(rng: np.random.Generator, count: int, max_tilt_deg: float, *,
+                      spins: bool) -> np.ndarray:
+    """``count`` rotations of a body held at two places along x: rocked about that line
+    by an angle uniform up to ``max_tilt_deg`` either way, after half a turn about +z or
+    none; with ``spins``, for a body that binds by one atom, any turn about +z."""
+    spin = (2.0 * np.pi * rng.random(count) if spins
+            else np.pi * rng.integers(0, 2, count).astype(float))
+    rock = np.deg2rad(max_tilt_deg) * rng.uniform(-1.0, 1.0, count)
+    return rotation_about([1.0, 0.0, 0.0], rock) @ rotation_about(_UP, spin)
+
+
 class Surroundings:
     """The atoms a body has to keep clear of, in one cell.
 
@@ -206,11 +249,13 @@ class Surroundings:
                          for a in anchors], np.int8).reshape(len(anchors), len(atoms))
 
     def fits(self, body: Body, poses: np.ndarray, center: np.ndarray, x: np.ndarray,
-             there: np.ndarray, bonds_away: np.ndarray, scale: float) -> np.ndarray:
-        """Which of ``poses``, ``(k, atoms, 3)`` about the binding atom at ``center``,
+             there: np.ndarray, bonds_away: np.ndarray, scale: float, *,
+             held_at: np.ndarray | None = None) -> np.ndarray:
+        """Which of ``poses``, ``(k, atoms, 3)`` about the origin of the body at ``center``,
         come no nearer to an atom at ``x`` that is ``there`` than ``scale`` times the
-        sum of radii, nor to their own periodic images.  ``bonds_away`` are the bonds
-        from what holds the site to each atom at ``x``."""
+        sum of radii, nor to their own periodic images.  ``bonds_away``, ``(sites, atoms)``,
+        are the bonds from what holds each site to each atom at ``x``, and ``held_at`` where
+        that is, from ``center``, which it is near when not given."""
         if scale <= 0.0:
             return np.ones(len(poses), bool)
         index = np.flatnonzero(there)
@@ -231,8 +276,11 @@ class Surroundings:
             return clear
         y = x[j] + shift - center
         least = (scale * (body.radii[:, None] + self.radii[j])) ** 2
-        least[body.bonds_away[:, None] + 1 + self._along_bonds(j, y, bonds_away[j])
-              <= BONDED_WITHIN] = 0.0
+        if held_at is None:
+            held_at = np.zeros((len(bonds_away), 3))
+        for row, at in zip(bonds_away, held_at):
+            least[body.bonds_away[:, None] + 1 + self._along_bonds(j, y - at, row[j])
+                  <= BONDED_WITHIN] = 0.0
         apart = ((poses[:, :, None] - y) ** 2).sum(axis=3)
         return clear & (apart >= least).all(axis=(1, 2))
 

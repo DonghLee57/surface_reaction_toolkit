@@ -1,4 +1,4 @@
-"""The surface and the molecules, from bond lengths and tetrahedral angles."""
+"""Silanols and small molecules, from bond lengths and tetrahedral angles."""
 
 from __future__ import annotations
 
@@ -7,10 +7,11 @@ from ase import Atoms
 from ase.constraints import FixAtoms
 
 from srxnkit.numerics import rotation_about, rotation_onto
+from srxnkit.surfaces import GCMCSpecies
 
 UP = np.array([0.0, 0.0, 1.0])
 LENGTH_A = {("C", "Si"): 1.87, ("N", "Si"): 1.74, ("C", "N"): 1.46, ("C", "H"): 1.09,
-            ("H", "N"): 1.01}
+            ("H", "N"): 1.01, ("Al", "C"): 1.96, ("H", "O"): 0.97}
 METHYL = ("C", ["H", "H", "H"])
 SILYL = ("Si", [METHYL, METHYL, METHYL])
 
@@ -57,6 +58,20 @@ def precursors() -> dict:
     symbols, x = zip(("Al", np.zeros(3)), *methyls)
     return {"TiCl4": Atoms("TiCl4", [[0, 0, 0], [s, s, s], [-s, -s, s], [-s, s, -s],
                                      [s, -s, -s]]), "Al(CH3)3": Atoms(symbols, x)}
+
+
+def alumina_species() -> dict:
+    """What a pulse of Al(CH3)3 leaves, on one hydroxyl or between two, and one of water
+    where it takes the place of a methyl; with reaction energies so low that none leaves.
+    The bridge comes about when a molecule on one hydroxyl meets a second, so only what
+    it leaves has to find room, not a whole Al(CH3)3 above both."""
+    metal, water = precursors()["Al(CH3)3"], as_atoms(("O", ["H", "H"]))
+    up = (0, 0, 1)
+    return {
+        "Al(CH3)2": GCMCSpecies("Al(CH3)2", as_atoms(("Al", [METHYL, METHYL])), metal, -1.0),
+        "AlCH3": GCMCSpecies("AlCH3", as_atoms(("Al", [METHYL])), None, -2.0, denticity=2,
+                             axis=(8**0.5 / 3, 0, 1 / 3)),
+        "OH": GCMCSpecies("OH", as_atoms(("O", ["H"])), water, -1.0, axis=up, intact_axis=up)}
 
 
 def silanols(n: int, density_nm2: float = 4.1, disorder_A: float = 0.7,

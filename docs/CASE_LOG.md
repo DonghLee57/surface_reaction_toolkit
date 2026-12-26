@@ -759,3 +759,19 @@ DMATMS and HMDS on disordered silanols, 4.1 per nm2, rigid molecules (example 07
   energy the larger stops earlier: 0.33 against 0.39 of the silanols, means of five runs.
 - **The nitrogen of a silylamine is pyramidal** as it takes up the proton.  Put down
   planar, its alkyls lie on the neighboring hydroxyls and nothing adsorbs at all.
+
+## C25: Al(CH3)3 and water in cycles on silanols
+
+Rigid molecules, one or two hydroxyls for each aluminum, water for the methyls (example 08).
+
+| No. | Where | What went wrong | Cause | What was done | Held by | State |
+|---|---|---|---|---|---|---|
+| F106 | a molecule held by two atoms | never turned end for end (seen in review, before any run) | found: each end was let near its own site only, so the turned one counted as a clash | bonds are counted from the nearer of the two atoms, and both sites take their mean bond length | `test_two_different_atoms_hold_a_molecule_either_way_around` | fixed |
+| F107 | names of the groups of several species | every group had the name of the last species | found: a generator read the name after the loop was over | the name is made when it is needed | `test_two_species_share_independent_sites` | fixed |
+| F108 | aluminum between two silanols | never happened, 0 of 6 pairs | found: a whole Al(CH3)3 over both oxygens at once has no room for its flat methyls | in the example the bridge asks for room for what it leaves only: it forms from a molecule already on one of the two | check `growth.both_ways_to_bind` of the example | worked around |
+
+- **In a small cell two sites are neighbors more than once.**  On a 2 x 2 lattice each pair
+  is one across two boundaries: 8 places, not 4, and the exact average needs all of them.
+- **A saturated layer of the inhibitor stopped growth altogether** on this surface, so the
+  example gives a short dose: the numbers show how the comparison works, not what
+  DMATMS does.

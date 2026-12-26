@@ -571,6 +571,60 @@ print(left.accessible_sites, round(left.blocking_efficiency, 2))
   inhibitor left alone.
 - Example 07 compares two silylating agents.
 
+### 4.8 Several species, two sites at once, rates, and cycles
+
+`run_off_lattice_gcmc` takes a list of species as well.  They compete for the sites, each at
+its own `delta_mu_eV`.  One with `denticity=2` holds two neighboring sites: by one atom
+between them, or by the two atoms of `binding`.
+
+`run_off_lattice_kmc` fills the same sites by rates, for a time.  The rates come from you;
+`clear_fraction` is the part of the orientations tried that have room.
+
+`run_deposition_cycles` runs such pulses one after the other.  Each finds its sites on the
+surface the last one left: here SiCl<sub>4</sub> on hydroxyls, then water where chlorine is.
+
+```python
+from srxnkit.surfaces import (
+    DepositionSettings,
+    KMCSettings,
+    PulseSpec,
+    find_groups,
+    run_deposition_cycles,
+    run_off_lattice_kmc,
+)
+
+bridge = GCMCSpecies("SiCl2", Atoms("SiCl2", [[0, 0, 0], [0, 1.66, 1.2], [0, -1.66, 1.2]]),
+                     denticity=2, pair_distance_A=4.6, bond_length_A=2.5,
+                     reaction_energy_eV=-1.0, delta_mu_eV=-0.1)
+both = run_off_lattice_gcmc(silica, [species, bridge], settings)
+print({name: (c.n_adsorbed, round(c.coverage_nm2, 2)) for name, c in both.by_species.items()})
+
+pulse = run_off_lattice_kmc(silica, species, sites=find_groups(silica, "O-H"),
+                            rate_fn=lambda site, one, clear_fraction, state: 2.0 * clear_fraction,
+                            settings=KMCSettings(pulse_time_s=5.0, max_events=100))
+print(pulse.stopped, pulse.coverage_at([0.1, 1.0, 5.0]).round(2))
+
+hydroxyl = GCMCSpecies("OH", Atoms("OH", [[0, 0, 0], [0.5, 0, 0.83]]), reaction_energy_eV=-0.8)
+grown = run_deposition_cycles(silica, [
+    PulseSpec("SiCl4", species, site_finder="O-H", gcmc_settings=settings),
+    PulseSpec("H2O", hydroxyl, site_finder="Si-Cl", gcmc_settings=settings, role="coreactant"),
+], settings=DepositionSettings(n_cycles=2, impurity_elements=("Cl", "H")))
+for c in grown.cycles:
+    print(c.cycle, c.pulse_counts, round(c.gpc_A, 2), c.site_counts)
+assert grown.verdicts.trusted and len(grown.trajectory) == 5
+```
+
+- **`site_finder`** is a pair of elements, the atom that stays and the one that leaves with
+  all it holds (`find_ligands`), `"dangling"`, or your own function of the structure.
+- **Nothing moves between pulses** unless `relax_steps` or `post_pulse_hook` does it: a
+  relaxation, or a short anneal with your calculator.  Without that thickness and
+  composition are those of stacked fragments.
+- **`selectivity(on_one, on_other)`** compares two runs, cycle by cycle.
+- **A two-site species needs its own reaction energy**, for both bonds.  Its orientations
+  are a rock about the line of the two sites and a half turn (any turn when one atom binds).
+- `gcmc.bonds_kept` fails when a relaxation took a fragment or an inhibitor apart.
+- Example 08 does this with Al(CH<sub>3</sub>)<sub>3</sub> and water, with and without an inhibitor.
+
 ## 5. The layers
 
 | To get | Start in |
@@ -655,7 +709,8 @@ artifact as types (`MinimumArtifact`, `SaddleArtifact`, `PathArtifact`,
 `place_molecule`, `adsorption_candidates`, `dissociated_candidates`,
 `generate_slabs`, `bidentate_candidates`, `coverage_candidates`, `coordination_numbers`,
 `relax_candidates`, `scan_slab_size` with `smallest_converged`,
-`run_off_lattice_gcmc`, `evaluate_precursor_blocking`, and pictures.
+`run_off_lattice_gcmc`, `run_off_lattice_kmc`, `run_deposition_cycles`, `selectivity`,
+`evaluate_precursor_blocking`, and pictures.
 
 ### networks
 A reaction network from beginning to end.
@@ -750,7 +805,9 @@ relaxation that blew up.  The message names the atoms; look at the step before.
 - No thermochemistry: partition functions, free energies, rates and
   microkinetics are left to other packages.
 - `run_off_lattice_gcmc` counts what fits and pays, not how fast it comes.  Its molecules
-  are rigid unless relaxed, and hold one group each.
+  are rigid unless relaxed, and hold one group or two.  No step turns a molecule on one
+  site into one on two: they come and go, as competing species.
+- `run_off_lattice_kmc` knows no barrier, pressure or diffusion: only the rates it is given.
 - A network holds the steps its families, reach and depth allow.  ARTn can show
   that a minimum is missing, not that none is.
 - Bonds are read from distances.  A bond half broken is one or the other.
@@ -773,6 +830,8 @@ Every search and network takes its settings as keywords, or as one frozen record
 | a barrier between two minima | `atoms.minimum_energy_path` | `atoms.MinimumPathSettings` | `settings`, `refine`, `max_bands` |
 | a path through intermediates | `atoms.connected_path` | `atoms.ConnectedPathSettings` | `max_cycles`, `explore`, `lower_routes` |
 | an inhibitor's coverage | `surfaces.run_off_lattice_gcmc` | `surfaces.GCMCSettings`, always | `delta_mu_eV`, `n_steps`, `relax_steps`, `seed` |
+| a pulse by rates | `surfaces.run_off_lattice_kmc` | `surfaces.KMCSettings`, always | `pulse_time_s`, `max_events` |
+| deposition cycles | `surfaces.run_deposition_cycles` | `surfaces.DepositionSettings`, always; each `PulseSpec` its own | `n_cycles`, `min_vacuum_A`, `growth_elements` |
 | precursor on a surface | `networks.half_reaction_network` | `networks.HalfReactionSettings` | `group`, `max_depth`, `families`, `reactive_roles` |
 | co-reactant on what is left | `networks.coreactant_network` | `networks.CoreactantSettings` | `center`, `reach` |
 | two molecules on one surface | `networks.coadsorbed_network` | `networks.CoadsorptionSettings` | `reach_A`, `allow_radicals` |

@@ -16,6 +16,11 @@ fit; ``W`` is the fraction that did.  With ``M`` free sites and ``N`` molecules:
     remove    min(1, N / (M + 1) / W * exp(-(dE + delta_mu) / kT))
     turn      min(1, W_new / W_old * exp(-dE / kT))
 
+Several species share the sites, each with its own ``delta_mu``: a step takes any of them
+as often as another, and ``M`` and ``N`` are the free places and the molecules of that one.
+A place is a site, or two neighboring ones for a species that holds on to both
+(:mod:`~srxnkit.surfaces.gcmc_moves`).
+
 ``W`` is what choosing among several tries costs: without it crowded states come out
 too often (configurational bias, J. I. Siepmann and D. Frenkel, Mol. Phys. 75, 59,
 1992).  Where nothing is in the way it is 1.  The whole molecule has to fit for a
@@ -36,29 +41,34 @@ from __future__ import annotations
 import math
 from collections import Counter
 from collections.abc import Callable
-from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Any
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 import numpy as np
 
-from ..graphs.bonds import BOND_SCALE, covalent_distance
 from ..graphs.contacts import CONTACT_SCALE
-from ..graphs.roles import AtomRole, StructureRoles, attach_roles, read_roles
-from ..numerics import check_settings, minimum_image
+from ..numerics import check_settings
 from ..numerics.units import kT
 from ..validation.verdicts import GuardReport, Severity, Verdict
-from .functional_groups import ReactiveGroup, find_groups, group_density_per_nm2
-from .sites import Site
-from .steric_fit import Body, Surroundings, anchors_of, random_turns
+from .functional_groups import find_groups, group_density_per_nm2
+from .gcmc_moves import (
+    GCMCSpecies,
+    Molecule,
+    SurfaceLayer,
+    bonds_verdict,
+    bound_verdict,
+    contacts_verdict,
+    final_surface,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from ase import Atoms
     from ase.calculators.calculator import Calculator
-    from numpy.typing import ArrayLike
 
-__all__ = ["GCMCResult", "GCMCSettings", "GCMCSpecies", "run_off_lattice_gcmc"]
+__all__ = ["GCMCResult", "GCMCSettings", "GCMCSpecies", "SpeciesCoverage",
+           "run_off_lattice_gcmc"]
 
 MOVES = ("insert", "delete", "reorient")
 #: groups looked for when no sites are given, in this order
@@ -66,39 +76,6 @@ DEFAULT_GROUPS = ("O-H", "N-H")
 #: a coverage has settled when the last two quarters of a run differ by no more than
 #: this fraction of the sites, or half a molecule
 SETTLED_WITHIN = 0.02
-
-
-@dataclass(frozen=True, eq=False)
-class GCMCSpecies:
-    """An inhibitor: what it leaves on the surface, and what it comes as.
-
-    ``fragment`` -- what stays, bound by atom ``binding``; ``axis`` -- the direction in
-    it that points away from the surface (default: where the rest of it lies).
-    ``intact`` -- the whole molecule before its leaving group is gone, with
-    ``intact_binding`` and ``intact_axis``; without it only the fragment has to fit.
-    ``reaction_energy_eV`` -- added to the energy of each insertion: the byproduct less
-    the molecule from the gas, or the whole reaction energy when there is no potential.
-    ``bond_length_A`` -- from the surface atom to the fragment (default: covalent radii);
-    ``intact_distance_A`` -- to the whole molecule, not bonded yet (default: as near as
-    two atoms that are not come, :func:`~srxnkit.graphs.contacts.contact_distance`).
-    """
-
-    name: str
-    fragment: Atoms
-    intact: Atoms | None = None
-    reaction_energy_eV: float = 0.0
-    binding: int = 0
-    axis: ArrayLike | None = None
-    intact_binding: int = 0
-    intact_axis: ArrayLike | None = None
-    bond_length_A: float | None = None
-    intact_distance_A: float | None = None
-
-    def __post_init__(self) -> None:
-        if not math.isfinite(self.reaction_energy_eV):
-            raise ValueError("reaction_energy_eV must be finite")
-        check_settings(positive={n: v for n in ("bond_length_A", "intact_distance_A")
-                                 if (v := getattr(self, n)) is not None})
 
 
 @dataclass(frozen=True)
@@ -150,6 +127,16 @@ class GCMCSettings:
         object.__setattr__(self, "move_weights", tuple((weights / weights.sum()).tolist()))
 
 
+@dataclass(frozen=True)
+class SpeciesCoverage:
+    """One species at the end of a run: its molecules, how many on a nm^2, and its share
+    of the ``acceptance_rates`` of the result."""
+
+    n_adsorbed: int
+    coverage_nm2: float
+    acceptance_rates: dict[str, float]
+
+
 @dataclass
 class GCMCResult:
     """The surface at the end of a run, and how it got there.
@@ -159,7 +146,10 @@ class GCMCResult:
     by their place in the sites given; ``open_sites`` -- the records of the free ones,
     numbered as in ``atoms``.  ``history`` -- one dict every ``record_every`` steps:
     ``step``, ``n_adsorbed``, ``coverage_nm2``, ``energy_eV``, ``move``, ``accepted``,
-    ``reject_reason``.  ``acceptance_rates`` -- accepted over tried by move, and how many
+    ``reject_reason``, ``species`` (of the move), ``counts`` (molecules by species) and
+    ``sites_occupied``.  ``coverage_nm2`` counts molecules, ``fractional_coverage`` the
+    sites they hold; ``by_species`` -- a :class:`SpeciesCoverage` for each name.
+    ``acceptance_rates`` -- accepted over tried by move, and how many
     insertions had no room for the whole molecule (``intact_blocked``) or the fragment
     (``fragment_blocked``), and how many removals had none (``delete_blocked``).
     """
@@ -173,14 +163,24 @@ class GCMCResult:
     history: list[dict]
     acceptance_rates: dict[str, float]
     verdicts: GuardReport = field(repr=False)
+    by_species: dict[str, SpeciesCoverage] = field(default_factory=dict)
 
     def mean_fraction(self, skip: float = 0.5) -> float:
         """The mean fraction of occupied sites after the first ``skip`` of the run."""
+        total = len(self.occupied_sites) + len(self.free_sites)
+        return float(np.mean([h["sites_occupied"] for h in self._after(skip)])) / total
+
+    def mean_counts(self, skip: float = 0.5) -> dict[str, float]:
+        """The mean number of molecules of each species after the first ``skip`` of the
+        run."""
+        kept = self._after(skip)
+        return {name: float(np.mean([h["counts"][name] for h in kept]))
+                for name in self.by_species}
+
+    def _after(self, skip: float) -> list:
         if not 0.0 <= skip < 1.0:
             raise ValueError("skip is a fraction of the run, below 1")
-        kept = self.history[int(skip * len(self.history)):]
-        total = len(self.occupied_sites) + len(self.free_sites)
-        return float(np.mean([h["n_adsorbed"] for h in kept])) / total
+        return self.history[int(skip * len(self.history)):]
 
 
 def _default_sites(slab) -> list:
@@ -222,146 +222,15 @@ class _Energy:
         return float(energy), x
 
 
-@dataclass
-class _Trial:
-    """A state that a step may lead to, and the logarithm of what its orientations
-    weigh in the acceptance."""
-
-    x: np.ndarray
-    there: np.ndarray
-    turn: np.ndarray | None
-    site: int
-    log_weight: float
-
-
-class _Layer:
-    """The surface and what is on it.  Every site has a slot of atoms at the end for its
-    fragment, and ``there`` says which atoms of the whole list exist."""
-
-    def __init__(self, slab, sites, species: GCMCSpecies, settings: GCMCSettings):
-        self.settings, self.species = settings, species
-        self.anchors = anchors_of(slab, sites)
-        self.fragment = Body.of(species.fragment, species.binding, species.axis)
-        self.intact = None if species.intact is None else Body.of(
-            species.intact, species.intact_binding, species.intact_axis)
-        self.n_slab, n, m = len(slab), len(self.fragment.symbols), len(self.anchors)
-        self.full = _with_slots(slab, species.fragment, m)
-        self.x = self.full.get_positions()
-        self.there = np.arange(len(self.full)) < self.n_slab
-        self.turn: list = [None] * m
-        self.around = Surroundings(self.full.get_chemical_symbols(), slab.cell[:], slab.pbc)
-        self.offsets = [a.offset(slab, self.fragment.symbols[self.fragment.binding],
-                                 species.bond_length_A) for a in self.anchors]
-        self.intact_offsets = None if self.intact is None else [
-            a.offset(slab, self.intact.symbols[self.intact.binding],
-                     species.intact_distance_A, bonded=False) for a in self.anchors]
-        near = Surroundings.bonds_from(slab, self.anchors)
-        parents = [a.held_by[0] for a in self.anchors]
-        slots = (near[:, parents, None] + 1 + self.fragment.bonds_away).reshape(m, m * n)
-        self.bonds_away = np.hstack([near, slots])
-        self.terminals = {k: (a.terminal, minimum_image(
-            self.x[a.terminal] - self.x[a.parent], slab.cell[:], slab.pbc),
-            Body.of(slab[[a.terminal]])) for k, a in enumerate(self.anchors)
-            if a.terminal is not None}
-
-    def slot(self, site: int) -> slice:
-        n = len(self.fragment.symbols)
-        return slice(self.n_slab + site * n, self.n_slab + (site + 1) * n)
-
-    def occupied(self, yes: bool = True) -> list:
-        return [k for k, turn in enumerate(self.turn) if (turn is not None) == yes]
-
-    def center(self, site: int, *, intact: bool = False) -> np.ndarray:
-        offset = (self.intact_offsets if intact else self.offsets)[site]
-        parent = self.anchors[site].parent
-        return offset if parent is None else self.x[parent] + offset
-
-    def poses(self, body: Body, site: int, turns: np.ndarray) -> np.ndarray:
-        return body.x @ (self.anchors[site].axis @ turns).transpose(0, 2, 1)
-
-    def fits(self, site: int, turns: np.ndarray, *, intact: bool) -> np.ndarray:
-        """Which of ``turns`` leave room on ``site``, whatever is on it now."""
-        settings = self.settings
-        scale = settings.contact_scale
-        if intact and settings.intact_contact_scale is not None:
-            scale = settings.intact_contact_scale
-        there = self.there.copy()
-        there[self.slot(site)] = False
-        if site in self.terminals:
-            there[self.terminals[site][0]] = False
-        body = self.intact if intact else self.fragment
-        return self.around.fits(body, self.poses(body, site, turns),
-                                self.center(site, intact=intact), self.x, there,
-                                self.bonds_away[site], scale)
-
-    def both_fit(self, site: int, turns: np.ndarray) -> tuple:
-        """``(the whole molecule fits, it and the fragment do)`` for each of ``turns``."""
-        whole = (np.ones(len(turns), bool) if self.intact is None
-                 else self.fits(site, turns, intact=True))
-        both = whole.copy()
-        if whole.any():
-            both[whole] = self.fits(site, turns[whole], intact=False)
-        return whole, both
-
-    def terminal_fits(self, site: int) -> bool:
-        """Whether what the site gave up has room among the other fragments."""
-        if site not in self.terminals:
-            return True
-        _, offset, body = self.terminals[site]
-        there = self.there.copy()
-        there[:self.n_slab] = False
-        there[self.slot(site)] = False
-        return bool(self.around.fits(
-            body, np.zeros((1, 1, 3)), self.x[self.anchors[site].parent] + offset, self.x,
-            there, self.bonds_away[site], self.settings.contact_scale)[0])
-
-    def with_fragment(self, site: int, turn: np.ndarray, log_weight: float) -> _Trial:
-        x, there = self.x.copy(), self.there.copy()
-        x[self.slot(site)] = (self.center(site)
-                              + self.poses(self.fragment, site, turn[None])[0])
-        there[self.slot(site)] = True
-        if site in self.terminals:
-            there[self.terminals[site][0]] = False
-        return _Trial(x, there, turn, site, log_weight)
-
-    def without_fragment(self, site: int, log_weight: float) -> _Trial:
-        x, there = self.x.copy(), self.there.copy()
-        there[self.slot(site)] = False
-        if site in self.terminals:
-            terminal, offset, _ = self.terminals[site]
-            there[terminal] = True
-            x[terminal] = self.x[self.anchors[site].parent] + offset
-        return _Trial(x, there, None, site, log_weight)
-
-    def structure(self, x: np.ndarray, there: np.ndarray) -> Atoms:
-        """The atoms that exist, the constraints of the slab kept."""
-        index = np.flatnonzero(there)
-        out = self.full[index]
-        out.set_positions(x[index], apply_constraint=False)
-        return out
-
-
-def _with_slots(slab, fragment, count: int):
-    """A copy of ``slab`` with ``count`` copies of ``fragment`` behind it."""
-    from ase import Atoms
-    full = slab.copy()
-    full.calc = None
-    attach_roles(full, None)
-    constraints = full.constraints
-    full.set_constraint()
-    full += Atoms(fragment.get_chemical_symbols() * count,
-                  np.zeros((count * len(fragment), 3)))
-    full.set_constraint(constraints)
-    return full
-
-
 class _Run:
     """The steps of one run."""
 
-    def __init__(self, layer: _Layer, energy: _Energy, settings: GCMCSettings):
+    def __init__(self, layer: SurfaceLayer, energy: _Energy, settings: GCMCSettings):
         self.layer, self.energy, self.settings = layer, energy, settings
         self.rng = np.random.default_rng(settings.seed)
         self.beta = 1.0 / kT(settings.temperature_K)
+        self.delta_mu = [settings.delta_mu_eV if s.delta_mu_eV is None else s.delta_mu_eV
+                         for s in layer.species]
         self.level, layer.x = self.evaluate(layer.x, layer.there)
         self.tried: Counter = Counter()
         self.refused: Counter = Counter()
@@ -375,55 +244,70 @@ class _Run:
         x[np.flatnonzero(there)] = relaxed
         return energy, x
 
-    def turns(self, count: int) -> np.ndarray:
-        return random_turns(self.rng, count, self.settings.max_tilt_deg)
+    def turns(self, kind: int, count: int) -> np.ndarray:
+        return self.layer.turns(self.rng, kind, count, self.settings.max_tilt_deg)
 
-    def _with_present(self, site: int) -> np.ndarray:
+    def _with_present(self, molecule) -> np.ndarray:
         """The orientation a molecule has, and as many others as make up the tries."""
-        return np.concatenate([self.layer.turn[site][None],
-                               self.turns(self.settings.orientation_tries - 1)])
+        return np.concatenate([molecule.turn[None], self.turns(
+            molecule.kind, self.settings.orientation_tries - 1)])
 
-    def insert(self, free: list, taken: list) -> _Trial | str:
-        if not free:
-            return "no_free_site"
-        site = free[self.rng.integers(len(free))]
-        turns = self.turns(self.settings.orientation_tries)
-        whole, both = self.layer.both_fit(site, turns)
+    def _some_kind(self) -> int:
+        """Any species, each as often: the reverse step asks the same way."""
+        n = len(self.layer.species)
+        return int(self.rng.integers(n)) if n > 1 else 0
+
+    def insert(self) -> tuple:
+        kind, layer = self._some_kind(), self.layer
+        free = layer.free_places(kind)
+        if not len(free):
+            return kind, "no_free_site"
+        place = int(free[self.rng.integers(len(free))])
+        turns = self.turns(kind, self.settings.orientation_tries)
+        whole, both = layer.both_fit(kind, place, turns)
         if not whole.any():
-            return "steric_intact"
+            return kind, "steric_intact"
         if not both.any():
-            return "steric_fragment"
+            return kind, "steric_fragment"
         turn = turns[self.rng.choice(np.flatnonzero(both))]
-        weight = math.log(len(free) / (len(taken) + 1)) + math.log(both.mean())
-        return self.layer.with_fragment(
-            site, turn, weight + self._asked(1, 0) + self.beta * self.settings.delta_mu_eV)
+        weight = math.log(len(free) / (len(layer.held(kind)) + 1)) + math.log(both.mean())
+        return kind, layer.with_molecule(
+            kind, place, turn, weight + self._asked(1, 0) + self.beta * self.delta_mu[kind])
 
-    def delete(self, free: list, taken: list) -> _Trial | str:
-        if not taken:
-            return "no_occupied_site"
-        site = taken[self.rng.integers(len(taken))]
-        if not self.layer.terminal_fits(site):
-            return "steric_group"
-        whole, both = self.layer.both_fit(site, self._with_present(site))
+    def delete(self) -> tuple:
+        kind, layer = self._some_kind(), self.layer
+        held = layer.held(kind)
+        if not held:
+            return kind, "no_occupied_site"
+        site = held[self.rng.integers(len(held))]
+        molecule = layer.molecules[site]
+        if not layer.group_fits(site):
+            return kind, "steric_group"
+        whole, both = layer.both_fit(kind, molecule.place, self._with_present(molecule))
         if not whole[0]:
-            return "steric_intact"
+            return kind, "steric_intact"
         both[0] = True                                # it is there
-        weight = math.log(len(taken) / (len(free) + 1)) - math.log(both.mean())
-        return self.layer.without_fragment(
-            site, weight + self._asked(0, 1) - self.beta * self.settings.delta_mu_eV)
+        after = _free_without(layer, molecule)
+        weight = math.log(len(held) / after) - math.log(both.mean())
+        return kind, layer.without_molecule(
+            site, weight + self._asked(0, 1) - self.beta * self.delta_mu[kind])
 
-    def reorient(self, free: list, taken: list) -> _Trial | str:
-        if not taken:
-            return "no_occupied_site"
-        site = taken[self.rng.integers(len(taken))]
-        turns = self.turns(self.settings.orientation_tries)
-        fits = self.layer.fits(site, turns, intact=False)
+    def reorient(self) -> tuple:
+        layer = self.layer
+        held = layer.held()
+        if not held:
+            return 0, "no_occupied_site"
+        molecule = layer.molecules[held[self.rng.integers(len(held))]]
+        kind, place = molecule.kind, molecule.place
+        turns = self.turns(kind, self.settings.orientation_tries)
+        fits = layer.fits(kind, place, turns)
         if not fits.any():
-            return "steric_fragment"
-        before = self.layer.fits(site, self._with_present(site), intact=False)
+            return kind, "steric_fragment"
+        before = layer.fits(kind, place, self._with_present(molecule))
         before[0] = True
         turn = turns[self.rng.choice(np.flatnonzero(fits))]
-        return self.layer.with_fragment(site, turn, math.log(fits.mean() / before.mean()))
+        return kind, layer.with_molecule(kind, place, turn,
+                                         math.log(fits.mean() / before.mean()))
 
     def _asked(self, move: int, back: int) -> float:
         """What is owed when a move and its reverse are not tried equally often."""
@@ -432,92 +316,56 @@ class _Run:
 
     def step(self, number: int) -> None:
         layer = self.layer
-        free, taken = layer.occupied(False), layer.occupied()
         move = MOVES[min(2, int(np.searchsorted(np.cumsum(self.settings.move_weights),
                                                 self.rng.random(), side="right")))]
-        self.tried[move] += 1
-        trial = getattr(self, move)(free, taken)
+        kind, trial = getattr(self, move)()
+        self.tried[move, kind] += 1
         reason = trial if isinstance(trial, str) else None
         if reason is None:
             level, x = self.evaluate(trial.x, trial.there)
             gained = {"insert": 1, "delete": -1, "reorient": 0}[move]
-            rise = level - self.level + gained * layer.species.reaction_energy_eV
+            rise = level - self.level + gained * layer.species[kind].reaction_energy_eV
             if math.log(1.0 - self.rng.random()) <= trial.log_weight - self.beta * rise:
-                layer.x, layer.there, self.level = x, trial.there, level
-                layer.turn[trial.site] = trial.turn
+                self.level = level
+                layer.take(trial, x)
             else:
                 reason = "metropolis"
-        self.refused[move, reason] += 1
+        self.refused[move, kind, reason] += 1
         if number % self.settings.record_every == 0 or number == self.settings.n_steps:
-            n = len(layer.occupied())
+            counts = layer.counts()
+            n = sum(counts.values())
+            gas = sum(counts[s.name] * s.reaction_energy_eV for s in layer.species)
             self.history.append(dict(
                 step=number, n_adsorbed=n, coverage_nm2=group_density_per_nm2(n, layer.full),
-                energy_eV=self.level + n * layer.species.reaction_energy_eV, move=move,
-                accepted=reason is None, reject_reason=reason))
+                energy_eV=self.level + gas, move=move, accepted=reason is None,
+                reject_reason=reason, species=layer.species[kind].name, counts=counts,
+                sites_occupied=int(layer.taken.sum())))
 
-    def rates(self) -> dict:
-        out = {m: self.refused[m, None] / self.tried[m] if self.tried[m] else 0.0
-               for m in MOVES}
-        return {**out, "intact_blocked": float(self.refused["insert", "steric_intact"]),
-                "fragment_blocked": float(self.refused["insert", "steric_fragment"]),
-                "delete_blocked": float(self.refused["delete", "steric_intact"]
-                                        + self.refused["delete", "steric_group"])}
+    def times(self, move: str, reason: str | None, kind: int | None = None) -> int:
+        """How often a move ended so, for one species or for all."""
+        return sum(self.refused[move, k, reason] for k in range(len(self.layer.species))
+                   if kind is None or k == kind)
 
-
-def _roles(layer: _Layer, slab, index: np.ndarray) -> StructureRoles:
-    """The roles of the final structure: those the slab had, the fragments as
-    inhibitors, the groups still free as reactive, and the rest of it the solid."""
-    from ase.constraints import FixAtoms
-    before = read_roles(slab)
-    table = dict.fromkeys(range(layer.n_slab), AtomRole.SUBSTRATE)
-    groups: dict = {}
-    if before is not None:
-        table |= before.by_atom
-        groups = {n: set(some) for n, some in before.groups
-                  if before.by_atom[some[0]] is not AtomRole.REACTIVE_GROUP}
-    ours: dict = {}
-    for site, anchor in enumerate(layer.anchors):
-        if anchor.parent is None:
-            continue
-        table[anchor.parent] = AtomRole.SUBSTRATE
-        if layer.turn[site] is None:
-            ours.setdefault(anchor.parent, {anchor.parent}).update(
-                () if anchor.terminal is None else (anchor.terminal,))
-    held = {i for some in groups.values() for i in some}
-    for parent, some in ours.items():
-        table |= dict.fromkeys(some, AtomRole.REACTIVE_GROUP)
-        if not some & held:
-            groups[f"site-{parent}"] = some
-    names = (f"{layer.species.name}-{k}" for k in range(1, 10**9))
-    for site in layer.occupied():
-        some = range(*layer.slot(site).indices(len(layer.full)))
-        table |= dict.fromkeys(some, AtomRole.INHIBITOR)
-        groups[next(n for n in names if n not in groups)] = set(some)
-    new = {int(old): k for k, old in enumerate(index)}
-    by_role: dict = {}
-    for i, role in table.items():
-        if i in new:
-            by_role.setdefault(role, []).append(new[i])
-    frozen = {int(i) for c in slab.constraints if isinstance(c, FixAtoms) for i in c.index}
-    frozen |= set() if before is None else before.frozen
-    return StructureRoles.from_atoms(
-        by_role, groups={n: [new[i] for i in some if i in new] for n, some in groups.items()
-                         if any(i in new for i in some)},
-        frozen=[new[i] for i in frozen if i in new])
+    def rates(self, kind: int | None = None) -> dict:
+        kinds = range(len(self.layer.species)) if kind is None else (kind,)
+        tried = {m: sum(self.tried[m, k] for k in kinds) for m in MOVES}
+        out = {m: self.times(m, None, kind) / tried[m] if tried[m] else 0.0 for m in MOVES}
+        return {**out, "intact_blocked": float(self.times("insert", "steric_intact", kind)),
+                "fragment_blocked": float(self.times("insert", "steric_fragment", kind)),
+                "delete_blocked": float(self.times("delete", "steric_intact", kind)
+                                        + self.times("delete", "steric_group", kind))}
 
 
-def _renumbered(given, anchor, x: np.ndarray, new: dict) -> Any:
-    """A site's record for the final structure."""
-    if isinstance(given, ReactiveGroup):
-        return replace(given, parent=new[given.parent], terminal=new[given.terminal])
-    site: Site = anchor.site
-    if anchor.parent is None:
-        return site
-    position = x[anchor.terminal] if anchor.terminal is not None else site.position
-    return replace(site, atom=new[anchor.parent], position=np.array(position))
+def _free_without(layer: SurfaceLayer, molecule: Molecule) -> int:
+    """The free places of a molecule's kind once it has left."""
+    sites = layer.sites_of(molecule.kind, molecule.place)
+    layer.taken[sites] = False
+    count = len(layer.free_places(molecule.kind))
+    layer.taken[sites] = True
+    return count
 
 
-def _verdicts(run: _Run, final) -> GuardReport:
+def _verdicts(run: _Run, slab) -> GuardReport:
     layer, settings, report = run.layer, run.settings, GuardReport("gcmc")
     n = np.array([h["n_adsorbed"] for h in run.history], float)
     quarter = len(n) // 4
@@ -529,36 +377,16 @@ def _verdicts(run: _Run, final) -> GuardReport:
         float(drift) if quarter else None,
         f"mean molecules in the last two quarters apart by at most {allowed:.2f}",
         blind_to="a state that the steps tried do not lead out of"))
-    taken = layer.occupied()
-    clear = [bool(layer.around.fits(
-        layer.fragment, (layer.x[layer.slot(s)] - layer.x[layer.slot(s)][
-            layer.fragment.binding])[None], layer.x[layer.slot(s)][layer.fragment.binding],
-        layer.x, _others(layer, s), layer.bonds_away[s],
-        settings.contact_scale * (1.0 - 1e-9))[0]) for s in taken]
-    crowded = clear.count(False)
-    report.add(Verdict(
-        "gcmc.contacts", Severity.WARN if crowded else Severity.PASS,
-        "fragments nearer to something than the contact scale" if crowded
-        else "every fragment is clear of the rest", float(crowded), "none",
-        blind_to="strain and attraction: only distances are looked at"))
+    report.add(contacts_verdict(layer, "gcmc.contacts"))
     if run.energy.source is not None:
-        loose = [s for s in taken if (a := layer.anchors[s]).parent is not None
-                 and np.linalg.norm(minimum_image(
-                     layer.x[layer.slot(s)][layer.fragment.binding] - layer.x[a.parent],
-                     final.cell[:], final.pbc)) > BOND_SCALE * max(
-                         covalent_distance(layer.full[a.parent].symbol,
-                                           layer.fragment.symbols[layer.fragment.binding]),
-                         layer.species.bond_length_A or 0.0)]
-        report.add(Verdict(
-            "gcmc.fragments_bound", Severity.FAIL if loose else Severity.PASS,
-            "fragments came off their sites" if loose else "every fragment is on its site",
-            float(len(loose)), "none loose", blind_to="bonds broken inside a fragment"))
-    both = min(run.refused["insert", None], run.refused["delete", None])
+        report.add(bound_verdict(layer, "gcmc.fragments_bound"))
+        report.add(bonds_verdict(layer, slab, "gcmc.bonds_kept"))
+    both = min(run.times("insert", None), run.times("delete", None))
     report.add(Verdict(
         "gcmc.reversible", Severity.PASS if both else Severity.INFO,
         "molecules came and left" if both else
         "molecules only came: the surface filled up as far as it went, which is not an "
-        "average over arrangements" if run.refused["insert", None] else "nothing adsorbed",
+        "average over arrangements" if run.times("insert", None) else "nothing adsorbed",
         float(both), "both insertions and removals accepted",
         blind_to=("motion of the atoms: the molecules are rigid" if not settings.relax_steps
                   else "vibrations: each structure counts with the energy of its minimum")
@@ -566,17 +394,14 @@ def _verdicts(run: _Run, final) -> GuardReport:
     return report
 
 
-def _others(layer: _Layer, site: int) -> np.ndarray:
-    there = layer.there.copy()
-    there[layer.slot(site)] = False
-    return there
-
-
-def run_off_lattice_gcmc(slab: Atoms, species: GCMCSpecies, settings: GCMCSettings, *,
-                         sites: Sequence | None = None,
+def run_off_lattice_gcmc(slab: Atoms, species: GCMCSpecies | Sequence[GCMCSpecies],
+                         settings: GCMCSettings, *, sites: Sequence | None = None,
                          energy: Calculator | Callable | None = None) -> GCMCResult:
     """Cover ``slab`` with ``species`` at a given chemical potential; see the module
     docstring for the steps.
+
+    Several ``species`` compete for the sites, each at its own ``delta_mu_eV`` or that of
+    the settings, some on one site and some on two (``denticity``).
 
     ``sites`` -- where it can bind, as
     :func:`~srxnkit.surfaces.functional_groups.find_groups`,
@@ -596,18 +421,20 @@ def run_off_lattice_gcmc(slab: Atoms, species: GCMCSpecies, settings: GCMCSettin
     sites = list(_default_sites(slab) if sites is None else sites)
     if not sites:
         raise ValueError("no sites")
-    layer = _Layer(slab, sites, species, settings)
+    layer = SurfaceLayer(slab, sites, species, settings.contact_scale,
+                         settings.intact_contact_scale)
     run = _Run(layer, _Energy(energy, settings), settings)
     for number in range(1, settings.n_steps + 1):
         run.step(number)
-    index = np.flatnonzero(layer.there)
-    new = {int(old): k for k, old in enumerate(index)}
-    atoms = layer.structure(layer.x, layer.there)
-    attach_roles(atoms, _roles(layer, slab, index))
-    taken, free = layer.occupied(), layer.occupied(False)
+    atoms, open_sites = final_surface(layer, slab, sites)
+    counts = layer.counts()
+    by_species = {s.name: SpeciesCoverage(
+        counts[s.name], group_density_per_nm2(counts[s.name], slab), run.rates(k))
+        for k, s in enumerate(layer.species)}
     return GCMCResult(
-        atoms=atoms, coverage_nm2=group_density_per_nm2(len(taken), slab),
-        fractional_coverage=len(taken) / len(sites), occupied_sites=tuple(taken),
-        free_sites=tuple(free),
-        open_sites=tuple(_renumbered(sites[s], layer.anchors[s], layer.x, new) for s in free),
-        history=run.history, acceptance_rates=run.rates(), verdicts=_verdicts(run, atoms))
+        atoms=atoms, coverage_nm2=group_density_per_nm2(sum(counts.values()), slab),
+        fractional_coverage=float(layer.taken.mean()),
+        occupied_sites=tuple(np.flatnonzero(layer.taken).tolist()),
+        free_sites=tuple(np.flatnonzero(~layer.taken).tolist()), open_sites=open_sites,
+        history=run.history, acceptance_rates=run.rates(), verdicts=_verdicts(run, slab),
+        by_species=by_species)

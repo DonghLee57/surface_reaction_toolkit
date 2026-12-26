@@ -28,10 +28,17 @@
   and what it leaves must find room (after arXiv:2610.22911).
   `surfaces.evaluate_precursor_blocking`: which of the groups left a precursor reaches.
   Example 07.
+- `run_off_lattice_gcmc` with several species that compete, each at its chemical potential,
+  and with molecules on two sites (`GCMCSpecies.denticity`); `GCMCResult.by_species`,
+  `mean_counts`, and the verdict `gcmc.bonds_kept` after a relaxation.
+- `surfaces.run_off_lattice_kmc`: the same sites filled by rates that the caller gives.
+- `surfaces.run_deposition_cycles`: pulses in cycles, each on the sites the last one left,
+  with growth, loading, composition, impurities and roughness by cycle;
+  `surfaces.selectivity`. `surfaces.find_ligands`: ligands as sites. Example 08.
 - The keys of every artifact as types: `atoms.artifact_types`,
   `networks.artifact_types`.
 - User guide: roles, all settings on one page, speed.
-- Seven examples that check their own results and write the same set of files (tables,
+- Eight examples that check their own results and write the same set of files (tables,
   JSON, structures, figures): slabs and sites, adsorption and coverage, bands and
   saddles, roles in a network, connected paths and matching, speed.
   `tests/test_examples.py` runs them.
