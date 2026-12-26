@@ -11,7 +11,7 @@ write the same set of files.
 | [03_graph_bands_saddles_and_evidence](03_graph_bands_saddles_and_evidence/README.md) | barriers, what proves a saddle, first images from the bond graph | `minimum_energy_path`, `find_saddle`, `match_endpoint`, `ligand_images` |
 | [04_role_guided_reaction_network](04_role_guided_reaction_network/README.md) | a reaction network beside an inhibitor that has to stay whole | `StructureRoles`, `enumerate_network`, `half_reaction_network`, `network_structures` |
 | [05_connected_path_and_matching](05_connected_path_and_matching/README.md) | the lowest way through several minima; when two structures are one | `connected_path`, `match_structures` |
-| [06_acceleration_and_parallelism](06_acceleration_and_parallelism/README.md) | compiled loops, threads, processes | `accelerated`, `set_threads`, `n_workers` |
+| [06_acceleration_and_parallelism](06_acceleration_and_parallelism/README.md) | compiled loops, threads, processes, and when none are started | `accelerated`, `set_threads`, `n_workers`, `effective_workers` |
 
 Three larger studies have their own output, described in each:
 
@@ -26,7 +26,7 @@ Three larger studies have their own output, described in each:
     pip install ".[plot]"
     python examples/01_slab_sites_and_coordination/run.py --quick --out runs/sites
 
-`--quick` takes about 5 s or less, `--out` defaults to `output/` beside `run.py`.
+`--quick` takes 3 to 5 s, `--out` defaults to `output/` beside `run.py`.
 The exit code is 0 when every check passed, 1 otherwise.
 
 ## What each of the six writes
@@ -38,7 +38,7 @@ The exit code is 0 when every check passed, 1 otherwise.
 | `data/results.json` | every number, the unit in its key (`barrier_eV`), `verdicts`, `trusted` |
 | `data/table.csv` | the main table |
 | `structures/*.extxyz` | structures and trajectories, with energies, forces, roles or site labels where there are any |
-| `figures/*.png`, `*.svg` | each figure at 300 dpi and as a vector drawing |
+| `figures/*.png`, `*.svg` | each figure at 300 dpi (150 with `--quick`) and as a vector drawing |
 
 A new run into the same folder removes the files the last one listed in its
 manifest, and nothing else. `_common/` holds what the six share: `bundle.py`

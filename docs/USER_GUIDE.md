@@ -781,26 +781,49 @@ with accel.accelerated(False):                        # as SRXNKIT_NO_ACCEL=1 fo
 `OMP_NUM_THREADS`, or `accel.set_threads(n)`, gives the kernels more threads.  It pays
 from some thousands of atoms, or 100 000 vectors, on; below that one is used.
 
-**Processes.**  `n_workers=4` shares out what is independent: the states of a network
-to build and relax, its bands, the starts of an adsorbed molecule, the restarts of an
-embedding.  The result is that of one process, in the same order.
+**Processes.**  `n_workers=4` shares out what is independent.  The result is that of one
+process, in the same order.
 
 <!-- not run: starts processes, and needs a potential -->
 ```python
 from srxnkit.networks import explore_network
+from srxnkit.surfaces import relax_candidates
 
 if __name__ == "__main__":                            # each process reads this file again
     out = explore_network(network, surface, gas, calculator, n_workers=4)
+    minima = relax_candidates(starts, calculator, "relaxed", n_workers=4)
 ```
 
+What is shared out, and what is not:
+
+| Work | How | From how much on |
+|---|---|---|
+| relaxing states (`realize_network`) and candidates (`relax_candidates`), bands (`network_bands`, `gas_network_bands`) | processes | two |
+| structures of states (`network_structures`) | processes | 32 states |
+| restarts of `embed_graph` | processes | 32 |
+| starts of one molecule (`adsorption_candidates`) | processes, a site each | 200 atoms to put down: sites x conformers x binding atoms x atoms of the molecule |
+| pairs of sites (`bidentate_candidates`) | processes | 512 |
+| distinct arrangements (`coverage_candidates`) | processes | 20 000 |
+| neighbors, shortest images, the energy of an embedding | OpenMP threads of the compiled kernels | some thousands of atoms, 100 000 vectors |
+| listing a network (`enumerate_network`), one relaxation, one band, `connected_path`, matching and merging | one process, one thread | - |
+
 - **Keep the program under `if __name__ == "__main__":`.**
-- **The calculator is copied to each process**, so it must pickle.  ASE's `EMT` does
-  until it has calculated once: give a new one.  One that writes files
-  needs a directory of its own in each, and one on a graphics card takes its memory
-  `n_workers` times.
-- **Processes take a second to start.**  They pay for relaxations and bands, not for a
-  search that takes a few seconds: 33 states relaxed with EMT took 15.5 s in one
-  process, 9.8 in two, 6.8 in four and 6.1 in eight, on 12 cores.
+- **Starting processes takes 1 to 1.6 s**, so less work than in the table is done in the
+  program itself, whatever `n_workers` says.  The numbers are where work of about two
+  seconds begins, by the times measured for one item.  Nor are there ever more processes than items or
+  processors (`numerics.effective_workers`).  Functions of your own can be shared out
+  with `numerics.parallel_map(function, items, ..., n_workers=4, min_items=100)`.
+- **The calculator is copied to each process.**  One that cannot be is used in one
+  process, and a warning says why (`numerics.calculator_workers`): it is on a graphics
+  card or another accelerator, whose memory would hold the model `n_workers` times; it
+  runs under MPI; it works with files in one directory (ASE's `FileIOCalculator`); or it
+  does not pickle.  ASE's `EMT` pickles until it has calculated once: give a new one.
+  The device is what the calculator, or its model, says it is: one that hides it is not
+  recognized.
+- **No processes of processes.**  A worker calculates on one thread and starts none of
+  its own, so `n_workers` is the number of cores in use.
+- 33 states relaxed with EMT took 15.5 s in one process, 9.8 in two, 6.8 in four and 6.1
+  in eight, on 12 cores.
 - An error in one of them is raised in the program, and the others are stopped.
 
 **Threads of NumPy.**  The arrays here are small, and a linear algebra library that

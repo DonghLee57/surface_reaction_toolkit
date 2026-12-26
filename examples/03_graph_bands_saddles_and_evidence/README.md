@@ -48,7 +48,7 @@ the energy of titanium tetramethyl.
     python examples/03_graph_bands_saddles_and_evidence/run.py [--out DIR] [--quick]
 
 `--out` is the folder for the output (default `examples/03_graph_bands_saddles_and_evidence/output`),
-`--quick` takes only the hop on Cu(100) and two of the three cases. It takes about 12 s, or 5 s. The exit code is 0 when every check passed.
+`--quick` takes only the hop on Cu(100), on two layers, and two of the three cases. It takes about 12 s, or 4 s. The exit code is 0 when every check passed.
 The figures need the `plot` extra (matplotlib).
 
 ## Reading the output

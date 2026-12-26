@@ -80,6 +80,9 @@ __all__ = ["BidentateCandidate", "BidentateCandidates", "bidentate_candidates",
 
 #: a distance short of its limit by less is not too near, A
 _TOUCH_A = 1e-6
+#: pairs of sites from which on other processes are started: one took 1 to 5 ms,
+#: starting processes a second
+LEAST_PAIRS = 512
 
 
 @dataclass
@@ -453,7 +456,7 @@ def bidentate_candidates(slab: Atoms, molecule: Atoms,
             # each pair is listed both ways
             jobs.append(((first, second), (every[b], there), len(found.members) // 2))
     on_each = parallel_map(_on_two_sites, jobs, slab, molecule, operations, tilts, height_A,
-                           distance_tol_A, n_workers=n_workers)
+                           distance_tol_A, n_workers=n_workers, min_items=LEAST_PAIRS)
     candidates = [one for some in on_each for one in some]
     for k, one in enumerate(candidates):
         one.label = f"b{k:02d}"

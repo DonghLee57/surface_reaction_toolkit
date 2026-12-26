@@ -71,6 +71,9 @@ HYDROGEN_BOND_MAX_A = 2.5
 
 #: restarts of an embedding that is not sound (:func:`embed_graph`)
 EMBEDDING_RESTARTS = 8
+#: states from which on other processes are started: one took 30 to 200 ms, starting
+#: processes a second
+LEAST_STATES = 32
 
 
 def ids_of(state: NetworkState) -> list:
@@ -474,7 +477,8 @@ def network_structures(network: Any, slab: Atoms, molecules: dict, *,
     (:func:`placement_verdict`);
     ``changed`` the ids that came from the gas or whose bonds differ from the
     root's -- the atoms the state is about.  ``n_workers`` processes build
-    them, each state once its parent's is there; the result is the same.
+    them, each state once its parent's is there, from :data:`LEAST_STATES` on;
+    the result is the same.
     """
     fixed = fixed_ids(slab)
     root = network.states[network.root]
@@ -487,7 +491,7 @@ def network_structures(network: Any, slab: Atoms, molecules: dict, *,
                                       network)))}
     parents = {k: network.parents[k] for k in network.states if k != network.root}
     return parallel_tree(_built_state, parents, out, network, molecules, normal, fixed,
-                         root_bonds, n_workers=n_workers)
+                         root_bonds, n_workers=n_workers, min_items=LEAST_STATES)
 
 
 def _built_state(network, molecules, normal, fixed, root_bonds, key, parent) -> dict | None:

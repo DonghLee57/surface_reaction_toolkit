@@ -55,7 +55,7 @@ from ..geometry.state_structures import (
     taken_molecule,
 )
 from ..graphs.bonds import bond_pairs
-from ..numerics import parallel_tree, settings_from
+from ..numerics import calculator_workers, parallel_tree, settings_from
 from ..reactions import NetworkState, species_names
 from ..saddles import FollowingSettings
 from ..validation.role_checks import role_integrity
@@ -108,11 +108,13 @@ def realize_network(network: ReactionNetwork, slab: Atoms, molecules: dict,
     a ledger (the precursor and each by-product); of two isomers each, under
     any name, found by its bonds.  ``n_workers`` processes share out the
     states, each begun when its parent is relaxed
-    (:mod:`srxnkit.numerics.parallel`).  Returns ``states``
+    (:mod:`srxnkit.numerics.parallel`); one does if the calculator cannot be
+    copied to them (:func:`~srxnkit.numerics.calculator_workers`).  Returns ``states``
     (:class:`RealizedState` by key), ``levels_eV``, ``gas_energies_eV`` and a
     :class:`~srxnkit.validation.verdicts.GuardReport`.
     """
     report = GuardReport(f"{tag} states")
+    n_workers = calculator_workers(calculator, n_workers)
     own = own_calculator(calculator, n_workers)
     gas = _gas_molecules(network, molecules)
     names, gas_e = species_names(gas), {}

@@ -49,9 +49,9 @@ def panels(rows: int, columns: int, size: tuple, **more):
     return plt.subplots(rows, columns, figsize=size, **more)
 
 
-def save(fig, png: Path, svg: Path) -> None:
-    """Both formats, the bitmap at 300 dpi; the figure is closed."""
-    fig.savefig(png, dpi=300)
+def save(fig, png: Path, svg: Path, dpi: int = 300) -> None:
+    """Both formats, the bitmap at ``dpi``; the figure is closed."""
+    fig.savefig(png, dpi=dpi)
     fig.savefig(svg, metadata={"Date": None})
     plt.close(fig)
 

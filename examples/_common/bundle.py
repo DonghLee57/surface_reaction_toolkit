@@ -141,7 +141,9 @@ class Bundle:
     def figure(self, name: str, fig, caption: str) -> None:
         """Save ``fig`` as PNG and SVG, and note labels that lie on each other."""
         self.overlaps[name] = overlapping_labels(fig)
-        save(fig, self.path(f"figures/{name}.png"), self.path(f"figures/{name}.svg"))
+        fig.set_layout_engine("none")          # laid out once: not again for each format
+        save(fig, self.path(f"figures/{name}.png"), self.path(f"figures/{name}.svg"),
+             dpi=150 if self.args.quick else 300)
         self.figures.append((name, caption))
 
     def check(self, identifier: str, passed: bool, summary: str, *, value=None,

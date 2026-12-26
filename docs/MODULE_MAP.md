@@ -78,6 +78,7 @@ of code (26.9 k with docstrings and comments), and 415 lines of C++.  Look here 
 | where a molecule can sit | `surfaces.adsorption_candidates`, `dissociated_candidates`; held by two atoms `bidentate_candidates` | |
 | several adsorbates in one cell | `surfaces.coverage_candidates`; on site numbers alone `symmetry.distinct_arrangements` | |
 | a slab from a crystal | `surfaces.generate_slabs` | one termination chosen by hand |
+| many independent pieces of work | `numerics.parallel_map`, `parallel_tree` with `min_items`; with a calculator `numerics.calculator_workers` first | a pool of its own |
 | how coordinated an atom or a site is | `surfaces.coordination_numbers` | |
 | are two structures one | `atoms.match_structures` | comparing energies alone |
 

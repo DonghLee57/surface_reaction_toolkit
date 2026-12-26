@@ -113,13 +113,14 @@ def relaxed_families(quick: bool) -> dict:
     """``{name: (what has to be left of it, records)}``.  EMT holds O on copper; a
     molecule is relaxed with a potential that keeps it whole."""
     slab = copper(fcc100, (2, 2, 2 if quick else 3), held=True)
-    starts = {"O": [1], "2 O": [1, 2], "HCOO": [4], "C2H4": [1]} if quick else {}
+    starts = {"O": [1], "2 O": [1, 2], "HCOO": [4]} if quick else {}
     out = {
         "O": (("O",), relaxed_starts(adsorption_candidates(slab, Atoms("O")), EMT(),
                                      starts=starts.get("O"))),
         "2 O": (("O", "O"), relaxed_starts(coverage_candidates(slab, [("O", 2)]), EMT(),
                                            starts=starts.get("2 O")))}
-    for name, adsorbate in {"HCOO": FORMATE, "C2H4": molecule("C2H4")}.items():
+    molecules = {"HCOO": FORMATE} if quick else {"HCOO": FORMATE, "C2H4": molecule("C2H4")}
+    for name, adsorbate in molecules.items():
         found = bidentate_candidates(slab, adsorbate)
         out[name] = ((hill_formula(adsorbate.get_chemical_symbols()),), relaxed_starts(
             found, WholeMoleculeOnMetal(adsorbate, found.donors[0]), molecule=adsorbate,

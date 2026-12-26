@@ -723,3 +723,23 @@ and ethylene with a model that keeps them whole.
 
 - **EMT tears molecules**: CO on Cu(100) came apart and ethylene lost H. It has no
   parameters for bonds inside a molecule. Example 02 relaxes O with it, not molecules.
+
+## C23: processes for work that is done sooner without them
+
+What one item costs where processes are used, and what starting them costs (Windows,
+12 cores, Python 3.11).
+
+| No. | Where | What went wrong | Cause | What was done | Held by | State |
+|---|---|---|---|---|---|---|
+| F102 | `n_workers` of the searches | the 24 804 arrangements of three CO on Cu(111) 3x3 took 0.5 s in one process and 1.5 s in two | found: two processes were started for any two items; starting two to four takes 1.1 s, eight 1.6 s | `min_items`, for each function by the time of its items | `test_small_searches_start_no_process` | fixed |
+
+| Item | Time | Processes from |
+|---|---|---|
+| a distinct arrangement of `coverage_candidates` | 0.08 ms | 20 000 |
+| a pair of sites of `bidentate_candidates` | 1 to 5 ms | 512 |
+| a restart of `embed_graph` | 3 ms (21 atoms), 50 ms (157, 349) | 32 |
+| a structure of `network_structures` | 30 to 200 ms | 32 |
+| a site of `adsorption_candidates` | 63 ms (water, Cu(111)) to 2.4 s (ethanol, Cu(211)) | 200 atoms put down |
+
+- **Sites cannot be counted alone.**  Ethanol by any of its atoms on the 14 sites of
+  Cu(211) is 34 s of work.  A limit of 64 sites would have kept it in one process.

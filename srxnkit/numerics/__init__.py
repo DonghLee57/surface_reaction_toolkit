@@ -7,7 +7,8 @@
     neighbors   the pairs of atoms within a cutoff, every periodic image counted
     accel       whether the compiled inner loops are used, on how many threads
                 (:mod:`~srxnkit.numerics.build_kernels` compiles them)
-    parallel    a function of many items in several processes, one thread each
+    parallel    a function of many items in several processes, one thread each,
+                where that is worth it and the calculator allows it
     checks      refusals of coordinates, cells and settings that are not finite,
                 empty, of the wrong length or on the wrong side of zero;
                 settings given as keywords or as one record
@@ -21,7 +22,13 @@ from . import accel, units
 from .accel import accel_available, accelerated, set_threads
 from .checks import check_cell, check_positions, check_settings, settings_from
 from .neighbors import neighbors_within, spanning_cell
-from .parallel import parallel_map, parallel_tree
+from .parallel import (
+    calculator_parallel_safe,
+    calculator_workers,
+    effective_workers,
+    parallel_map,
+    parallel_tree,
+)
 from .primitives import (
     kabsch_align,
     kabsch_rotation,
@@ -38,9 +45,12 @@ __all__ = [
     "accel",
     "accel_available",
     "accelerated",
+    "calculator_parallel_safe",
+    "calculator_workers",
     "check_cell",
     "check_positions",
     "check_settings",
+    "effective_workers",
     "kabsch_align",
     "kabsch_rotation",
     "minimum_image",

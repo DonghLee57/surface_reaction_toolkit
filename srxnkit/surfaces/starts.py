@@ -3,6 +3,7 @@ and orientation on one site of every orbit, reduced by the site's operations."""
 
 from __future__ import annotations
 
+import math
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -28,6 +29,12 @@ if TYPE_CHECKING:
     from .sites import Site
 
 __all__ = ["binding_alternatives", "enumerate_starts"]
+
+#: atoms to put down -- those of the molecule, for each conformer, binding atom and
+#: site -- from which on other processes are started: one took 7 to 30 ms, starting
+#: processes a second.  Few sites are much work for a large molecule: ethanol by any
+#: atom on the 14 sites of Cu(211) took 34 s, water on the 4 of Cu(111) 0.3 s
+LEAST_PLACED = 200
 
 
 def _binding_choices(binding, n_mol) -> list:
@@ -87,11 +94,13 @@ def enumerate_starts(clean: Atoms, representatives: Sequence[Site],
     if by_sites and (azimuth_step_deg != "sites" or every_site is None):
         raise ValueError(f"azimuth_step_deg {azimuth_step_deg!r}: a step in degrees, "
                          f"None, or 'sites' with every_site given")
+    # what a site costs goes with how often a molecule is put there, and its size
+    each = sum(len(atoms) for _, atoms in conformers) * len(binding)
     grid = None if by_sites else orientations(tilts_deg, azimuth_step_deg)
     found = parallel_map(
         _starts_on_site, representatives, clean, operations, conformers, binding, tilts_deg,
         grid, every_site, dict(height_A=height_A, bond_length_A=bond_length_A),
-        n_workers=n_workers)
+        n_workers=n_workers, min_items=max(2, math.ceil(LEAST_PLACED / max(each, 1))))
     # the site as it was given, not the copy another process made of it
     starts = [{**start, "site": site} for site, (some, _) in zip(representatives, found)
               for start in some]
