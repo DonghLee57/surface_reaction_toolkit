@@ -27,6 +27,11 @@ relaxed states read back.
                        its atoms, on every pair of sites they reach
     coverage           :func:`coverage_candidates`: several adsorbates in one
                        cell, every distinct arrangement with its multiplicity
+    gcmc               :func:`run_off_lattice_gcmc`: how many molecules of an
+                       inhibitor find room at a chemical potential
+    blocking           :func:`evaluate_precursor_blocking`: which of the sites
+                       left a precursor can still reach
+    steric_fit         does a rigid molecule fit on a site beside what is there
     coordination       :func:`coordination_numbers`: of atoms and sites, plain
                        and generalized
     slab_size          :func:`scan_slab_size`, :func:`smallest_converged`: how
@@ -53,6 +58,7 @@ if TYPE_CHECKING:
     from . import (
         adsorption_sites,
         bidentate,
+        blocking,
         candidates,
         coordination,
         coverage,
@@ -60,6 +66,7 @@ if TYPE_CHECKING:
         dissociated,
         figures,
         functional_groups,
+        gcmc,
         orientations,
         placement,
         readback,
@@ -68,6 +75,7 @@ if TYPE_CHECKING:
         slab_size,
         slabs,
         starts,
+        steric_fit,
     )
     from .adsorption_sites import AdsorptionSite, find_adsorption_sites, site_orbits
     from .bidentate import (
@@ -76,6 +84,11 @@ if TYPE_CHECKING:
         bidentate_candidates,
         donor_pairs,
         place_bidentate,
+    )
+    from .blocking import (
+        BlockingReport,
+        SiteBlockingStatus,
+        evaluate_precursor_blocking,
     )
     from .candidates import (
         AdsorptionCandidate,
@@ -93,6 +106,7 @@ if TYPE_CHECKING:
     )
     from .figures import plot_candidates, plot_sites, plot_structures
     from .functional_groups import ReactiveGroup, find_groups
+    from .gcmc import GCMCResult, GCMCSettings, GCMCSpecies, run_off_lattice_gcmc
     from .placement import nearest_site, place_molecule, slab_sites
     from .relaxation import (
         CandidateSet,
@@ -113,6 +127,7 @@ __getattr__, __dir__ = on_demand(__name__, {
     "adsorption_sites": ("AdsorptionSite", "find_adsorption_sites", "site_orbits"),
     "bidentate": ("BidentateCandidate", "BidentateCandidates", "bidentate_candidates",
                   "donor_pairs", "place_bidentate"),
+    "blocking": ("BlockingReport", "SiteBlockingStatus", "evaluate_precursor_blocking"),
     "candidates": ("AdsorptionCandidate", "AdsorptionCandidates",
                    "adsorption_candidates", "write_candidates"),
     "coordination": ("CoordinationNumbers", "coordination_numbers"),
@@ -122,6 +137,7 @@ __getattr__, __dir__ = on_demand(__name__, {
                     "dissociated_candidates"),
     "figures": ("plot_candidates", "plot_sites", "plot_structures"),
     "functional_groups": ("ReactiveGroup", "find_groups"),
+    "gcmc": ("GCMCResult", "GCMCSettings", "GCMCSpecies", "run_off_lattice_gcmc"),
     "orientations": (),
     "placement": ("nearest_site", "place_molecule", "slab_sites"),
     "readback": (),
@@ -131,6 +147,7 @@ __getattr__, __dir__ = on_demand(__name__, {
                   "vacuum_gap"),
     "slabs": ("SlabTermination", "generate_slabs"),
     "starts": (),
+    "steric_fit": (),
 })
 
 __all__ = [
@@ -139,6 +156,7 @@ __all__ = [
     "AdsorptionSite",
     "BidentateCandidate",
     "BidentateCandidates",
+    "BlockingReport",
     "CandidateSet",
     "CoordinationNumbers",
     "CoverageCandidate",
@@ -146,9 +164,13 @@ __all__ = [
     "DanglingBond",
     "DissociatedCandidate",
     "DissociatedCandidates",
+    "GCMCResult",
+    "GCMCSettings",
+    "GCMCSpecies",
     "ReactiveGroup",
     "RelaxedCandidate",
     "Site",
+    "SiteBlockingStatus",
     "SlabTermination",
     "adsorption_candidates",
     "adsorption_sites",
@@ -156,6 +178,7 @@ __all__ = [
     "as_sites",
     "bidentate",
     "bidentate_candidates",
+    "blocking",
     "candidates",
     "carry_adsorbate",
     "coordination",
@@ -166,11 +189,13 @@ __all__ = [
     "dissociated",
     "dissociated_candidates",
     "donor_pairs",
+    "evaluate_precursor_blocking",
     "figures",
     "find_adsorption_sites",
     "find_dangling_bonds",
     "find_groups",
     "functional_groups",
+    "gcmc",
     "generate_slabs",
     "nearest_site",
     "orientations",
@@ -184,6 +209,7 @@ __all__ = [
     "readback",
     "relax_candidates",
     "relaxation",
+    "run_off_lattice_gcmc",
     "scan_slab_size",
     "site_orbits",
     "sites",
@@ -192,6 +218,7 @@ __all__ = [
     "slabs",
     "smallest_converged",
     "starts",
+    "steric_fit",
     "vacuum_gap",
     "write_candidates",
     "write_relaxed",

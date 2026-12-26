@@ -1,7 +1,7 @@
 # Module map
 
-What each module answers and which function to call: 108 modules, 17.6 k lines
-of code (26.9 k with docstrings and comments), and 415 lines of C++.  Look here before writing a helper; change the entry with the code.
+What each module answers and which function to call: 112 modules, 18.4 k lines
+of code (28.2 k with docstrings and comments), and 415 lines of C++.  Look here before writing a helper; change the entry with the code.
 
 ## Where things are
 
@@ -16,7 +16,7 @@ of code (26.9 k with docstrings and comments), and 415 lines of C++.  Look here 
 | `saddles` | 1355 | dimer, ARTn, eigenvector following, push directions |
 | `paths` | 1592 | bands, strings, ligand images, numbering by path |
 | `atoms` | 2516 | all of the above on ASE structures, with artifacts; are two structures one |
-| `surfaces` | 3481 | slabs, sites, coordination, dangling bonds, placement, candidates, coverage |
+| `surfaces` | 4239 | slabs, sites, coordination, dangling bonds, placement, candidates, coverage; an inhibitor's coverage and what it blocks |
 | `networks` | 2356 | a network generated, relaxed, pruned, banded, drawn |
 
 ## One function for each question
@@ -77,6 +77,9 @@ of code (26.9 k with docstrings and comments), and 415 lines of C++.  Look here 
 | steps without templates | `reactions.BondChange`; in the builders of `networks.from_structures`, `families=BOND_CHANGE` | |
 | where a molecule can sit | `surfaces.adsorption_candidates`, `dissociated_candidates`; held by two atoms `bidentate_candidates` | |
 | several adsorbates in one cell | `surfaces.coverage_candidates`; on site numbers alone `symmetry.distinct_arrangements` | |
+| how much of a surface an inhibitor covers at a chemical potential | `surfaces.run_off_lattice_gcmc` | `coverage_candidates`, which lists arrangements and weighs none |
+| which sites a precursor still reaches | `surfaces.evaluate_precursor_blocking` | `group_clearance_A`, which knows no molecule |
+| does a rigid molecule fit on a site, in which orientations | `surfaces.steric_fit` | |
 | a slab from a crystal | `surfaces.generate_slabs` | one termination chosen by hand |
 | many independent pieces of work | `numerics.parallel_map`, `parallel_tree` with `min_items`; with a calculator `numerics.calculator_workers` first | a pool of its own |
 | how coordinated an atom or a site is | `surfaces.coordination_numbers` | |

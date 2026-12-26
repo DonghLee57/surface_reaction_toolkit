@@ -23,10 +23,15 @@
   card, under MPI, with files in one directory, or that does not pickle is used in one
   process, with a warning (`numerics.calculator_parallel_safe`, `calculator_workers`);
   one that does not pickle was an error.
+- `surfaces.run_off_lattice_gcmc`: how much of a surface an inhibitor covers, by grand
+  canonical Monte Carlo on reactive groups without order, where both the whole molecule
+  and what it leaves must find room (after arXiv:2610.22911).
+  `surfaces.evaluate_precursor_blocking`: which of the groups left a precursor reaches.
+  Example 07.
 - The keys of every artifact as types: `atoms.artifact_types`,
   `networks.artifact_types`.
 - User guide: roles, all settings on one page, speed.
-- Six examples that check their own results and write the same set of files (tables,
+- Seven examples that check their own results and write the same set of files (tables,
   JSON, structures, figures): slabs and sites, adsorption and coverage, bands and
   saddles, roles in a network, connected paths and matching, speed.
   `tests/test_examples.py` runs them.
@@ -42,6 +47,12 @@
   instead of 300 to 540.
 - Every public function has a docstring and types for its arguments and result, which a
   test holds.
+
+### Fixed
+
+- `find_groups` on a slab with an inhibitor on it: the atoms of the inhibitor lifted the
+  mean height above the groups, and none was found on the upper side. When the slab
+  carries roles, the sides are now those of the solid.
 
 ## 0.1.0
 

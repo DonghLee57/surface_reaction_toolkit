@@ -743,3 +743,19 @@ What one item costs where processes are used, and what starting them costs (Wind
 
 - **Sites cannot be counted alone.**  Ethanol by any of its atoms on the 14 sites of
   Cu(211) is 34 s of work.  A limit of 64 sites would have kept it in one process.
+
+## C24: an inhibitor on silanols by Monte Carlo
+
+DMATMS and HMDS on disordered silanols, 4.1 per nm2, rigid molecules (example 07).
+
+| No. | Where | What went wrong | Cause | What was done | Held by | State |
+|---|---|---|---|---|---|---|
+| F103 | insertion with several orientations tried | mean coverage 0.73 where the sum over states gives 0.637 | found: picking among those that fit favors crowded states, and `M / (N + 1) exp(-(dE - mu) / kT)` leaves that out | times the fraction that fits, and its inverse for a removal (configurational bias) | `test_two_molecules_in_each_others_way_against_the_partition_function` | fixed |
+| F104 | the filter for the whole molecule | 0.54 instead of 0.637 | found: applied to insertions only, so the reverse of a refused step was allowed | the whole molecule must fit for a removal too, as in arXiv:2610.22911 | the same, with a parent molecule | fixed |
+| F105 | `half_reaction_network` on a covered surface | "no O-H groups on the top of the slab" | found: the sides were parted at the mean height of all atoms, and the inhibitor lifted it above the silanols | the solid alone, when the slab has roles | `test_a_covered_surface_goes_into_a_network` | fixed |
+
+- **The parent molecule changes averages only where nothing leaves.**  While molecules
+  come and go, both inhibitors cover the same within the scatter.  Far above the reaction
+  energy the larger stops earlier: 0.33 against 0.39 of the silanols, means of five runs.
+- **The nitrogen of a silylamine is pyramidal** as it takes up the proton.  Put down
+  planar, its alkyls lie on the neighboring hydroxyls and nothing adsorbs at all.
