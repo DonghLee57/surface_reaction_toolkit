@@ -9,6 +9,7 @@ dist/
 venv/
 # calculation output
 runs/
+examples/*/output/
 *.log
 # maintainer's local planning, not published
 docs/PLAN.md

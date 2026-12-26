@@ -3,8 +3,13 @@ into a temporary folder."""
 
 import argparse
 import ast
+import csv
 import importlib.util
 import json
+import math
+import os
+import re
+import subprocess
 import sys
 from collections import Counter
 from pathlib import Path
@@ -18,8 +23,13 @@ ase = pytest.importorskip("ase")
 from ase.calculators.calculator import Calculator, all_changes
 from ase.io import read
 
+import srxnkit
+from srxnkit.graphs import read_roles
+
 FOLDER = Path(__file__).parents[1] / "examples"
 EXAMPLES = sorted(FOLDER.rglob("*.py"))
+#: those that write the files ``examples/README.md`` lists
+NUMBERED = sorted(p.name for p in FOLDER.iterdir() if re.match(r"\d\d_", p.name))
 
 
 class NoForces(Calculator):
@@ -93,3 +103,76 @@ def test_the_half_reaction_network_passes_its_checks(monkeypatch, tmp_path):
     run.main()                                   # exits when a check of its own fails
     assert len(list((tmp_path / "states").glob("*.extxyz"))) == 8
     assert "FAIL" not in (tmp_path / "verification.md").read_text(encoding="utf-8")
+
+
+def numbers(value):
+    if isinstance(value, dict):
+        value = list(value.values())
+    if isinstance(value, list):
+        for v in value:
+            yield from numbers(v)
+    elif isinstance(value, float):
+        yield value
+
+
+def test_there_are_six_numbered_examples():
+    assert len(NUMBERED) == 6
+
+
+@pytest.mark.parametrize("name", NUMBERED)
+def test_a_numbered_example_runs_and_writes_its_files(name, tmp_path):
+    pytest.importorskip("matplotlib")
+    out = tmp_path / "out"
+    done = subprocess.run(
+        [sys.executable, "-W", "error", str(FOLDER / name / "run.py"),
+         "--quick", "--out", str(out)], capture_output=True, text=True, encoding="utf-8",
+        check=False,
+        cwd=tmp_path, timeout=120, env={
+            **os.environ, "PYTHONPATH": str(FOLDER.parent), "PYTHONIOENCODING": "utf-8",
+            "MPLBACKEND": "Agg", "OMP_NUM_THREADS": "1", "OPENBLAS_NUM_THREADS": "1"})
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "Warning" not in done.stderr, done.stderr
+
+    manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["example"] == name and manifest["trusted"] is True
+    assert manifest["srxnkit_version"] == srxnkit.__version__
+    assert not any(manifest["overlapping_labels"].values())
+    written = {p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file()}
+    assert set(manifest["files"]) | {"manifest.json"} == written
+    assert {"summary.md", "data/results.json", "data/table.csv"} <= written
+
+    def refuse(constant):
+        raise AssertionError(f"{constant} in results.json")
+    results = json.loads((out / "data/results.json").read_text(encoding="utf-8"),
+                         parse_constant=refuse)
+    assert results["trusted"] is True and results["verdicts"]
+    found = list(numbers(results))
+    assert found and all(map(math.isfinite, found))
+    with (out / "data/table.csv").open(encoding="utf-8", newline="") as file:
+        assert len(list(csv.reader(file))) > 1
+
+    summary = (out / "summary.md").read_text(encoding="utf-8")
+    drawn = [p for p in written if p.startswith("figures/") and p.endswith(".png")]
+    assert len(drawn) >= 2
+    for figure in drawn:
+        assert f"({figure})" in summary
+        assert (out / figure).read_bytes().startswith(b"\x89PNG")
+        assert "<svg" in (out / figure).with_suffix(".svg").read_text(encoding="utf-8")
+    structures = [p for p in written if p.endswith(".extxyz")]
+    assert structures
+    for path in structures:
+        images = read(out / path, ":")
+        assert images and all(len(atoms) for atoms in images)
+        if name.startswith("04"):
+            assert all(read_roles(atoms).of("inhibitor") for atoms in images)
+
+
+@pytest.mark.parametrize("name", NUMBERED)
+def test_every_name_in_a_readme_exists(name):
+    text = (FOLDER / name / "README.md").read_text(encoding="utf-8")
+    names = set(re.findall(r"`(srxnkit(?:\.\w+)+)", text))
+    assert names
+    for path in names:
+        module, _, last = path.rpartition(".")
+        if not hasattr(importlib.import_module(module), last):
+            importlib.import_module(path)

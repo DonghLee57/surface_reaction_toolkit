@@ -29,23 +29,13 @@ precursor into the inputs of
   so a precursor on one hydroxyl reaches the next one in space and not only
   through the slab's bonds.
 
-This is the single exchange of :mod:`srxnkit.geometry.exchange` generalized: the same
-chemistry as rules on graphs, enumerated to a depth instead of chosen.  The
-network carries no geometry; :mod:`srxnkit.geometry.state_structures` builds a structure for
-each of its states.
+The network carries no geometry; :mod:`srxnkit.geometry.state_structures`
+builds a structure for each of its states.
 
 :func:`coreactant_network` is the other half of a cycle: the ligands are on
-the surface (``||-Al-CH3``), the proton donor comes from the gas (H2O), and
-the same families -- the co-reactant's adduct on a surface metal, exchange of
-a surface ligand with the co-reactant's proton, proton transfer -- run with
-the ligands as the mobile atoms.
-
-:func:`gas_phase_network` is the gas phase: one molecule alone (thermal
-decomposition of a precursor or an inhibitor) or several together (a
-precursor meeting an inhibitor in the gas), with :func:`gas_families` --
-Lewis adducts and their dissociation, sigma-bond metathesis, 1,2-addition
-across a metal-ligand multiple bond, 1,2-elimination -- and every state
-closed shell.  Needs ASE.
+the surface (``||-Al-CH3``), the proton donor comes from the gas (H2O).
+:func:`gas_phase_network` is the gas phase, every state closed shell: one
+molecule alone, or several together.  Needs ASE.
 """
 
 from __future__ import annotations
