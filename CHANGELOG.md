@@ -27,6 +27,9 @@
 
 ### Changed
 
+- `surfaces.relax_candidates` also takes the arrangements of `coverage_candidates`:
+  any `CandidateSet` (a slab, its sites, candidates with what is adsorbed last).
+- The continuous integration lints `examples/` and installs the `plot` extra by name.
 - `surfaces.coordination_numbers` and, above 64 atoms, `bond_pairs` search by cells: with the kernels 20
   and 7 times faster for 256 and 576 atoms. The result is the same.
 - `atoms`, `surfaces` and `networks` load their modules on demand: 5 ms to import

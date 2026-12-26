@@ -1,7 +1,7 @@
 # Compiled loops and several processes
 
-The optional C++ loops against Python, and one network relaxed in one, two and
-four processes. Times depend on the machine and are only reported; what is
+The optional C++ loops against Python, and 36 states relaxed to their minima in
+one, two and four processes. Times depend on the machine and are only reported; what is
 checked is that the numbers are the same.
 
 ## How it works
@@ -13,10 +13,16 @@ checked is that the numbers are the same.
 2. **Threads.** Neighbor lists and periodic images are shared out among OpenMP
    threads. `bond_pairs`, `coordination_numbers` and `embed_graph` spend their time
    elsewhere as well, and gain little from more than one.
-3. **Processes.** `n_workers` shares out whole states, each begun once the state
-   it grows from is done. With $p$ processes, a time $T_1$ in one and $T_0$ to start
-   them, the time is at least $T_0 + T_1 / p$, so short work gains nothing.
-4. **Not too many.** A worker calculates on one thread and starts no process of
+3. **Processes.** `n_workers` shares out whole states: every distinct way to put
+   three O on the bridges and hollows of Cu(100) 3x3, each relaxed with EMT. With
+   $p$ processes, a time $T_1$ in one and $T_0$ to start them, the time is at least
+   $T_0 + T_1 / p$, so short work gains nothing: with `--quick`, three states, two
+   processes are slower than one. `n_workers` of `srxnkit.networks` and
+   `srxnkit.surfaces` works the same way.
+4. **Converged.** Every state is relaxed until no atom free to move feels more
+   than 0.05 eV/A. The forces are then calculated anew, and the energies of any
+   number of processes may differ by $10^{-10}$ eV at most.
+5. **Not too many.** A worker calculates on one thread and starts no process of
    its own, whatever the program that started it allows. So $p$ workers keep $p$
    cores busy.
 
@@ -27,8 +33,9 @@ checked is that the numbers are the same.
 | 1 | `srxnkit.numerics.accel_available`, `srxnkit.numerics.accelerated` | `SRXNKIT_NO_ACCEL=1` |
 | 2 | `srxnkit.numerics.set_threads` | `OMP_NUM_THREADS` |
 | 1, 2 | `srxnkit.numerics.neighbors_within`, `srxnkit.numerics.minimum_image`, `srxnkit.graphs.bonds.bond_pairs`, `srxnkit.surfaces.coordination_numbers`, `srxnkit.geometry.embed_graph` | |
-| 3 | `srxnkit.networks.realize_network` | `n_workers`, `srxnkit.saddles.FollowingSettings` |
-| 4 | `srxnkit.numerics.parallel.parallel_map` | `n_workers` |
+| 3, 5 | `srxnkit.numerics.parallel_map` | `n_workers` |
+| 3 | `srxnkit.surfaces.coverage_candidates` | `kinds` |
+| 4 | `srxnkit.atoms.relax_to_minimum` | `srxnkit.saddles.FollowingSettings` |
 
 The loops are built with `python -m srxnkit.numerics.build_kernels` (a C++17
 compiler and the `accel` extra). Without them the example times Python alone and
@@ -42,14 +49,14 @@ A program that asks for more than one process keeps what it does under
     python examples/06_acceleration_and_parallelism/run.py [--out DIR] [--quick]
 
 `--out` is the folder for the output (default `examples/06_acceleration_and_parallelism/output`),
-`--quick` uses smaller systems and at most two processes. It takes about 35 s, or 5 s. The exit code is 0 when every check passed.
+`--quick` uses smaller systems and at most two processes. It takes about 45 s, or 5 s. The exit code is 0 when every check passed.
 The figures need the `plot` extra (matplotlib).
 
 ## Reading the output
 
-* `structures/`: the slabs, the complex before and after `embed_graph`, and some
-  states of the network. The relaxations are stopped after a few steps, for the
-  time alone: these are not minima, and their energies are only compared
-  between runs.
+* `structures/`: the slabs, the complex before and after `embed_graph`, and the
+  first relaxed states.
+* `data/results.json`, `states`: energy, force calls and the largest force left of
+  every state.
 * `fig1_cpp_speedup`: how many times as fast as Python, and the largest difference.
 * `fig2_parallel_scaling`: wall time and speedup against the number of processes.

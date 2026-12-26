@@ -1,7 +1,7 @@
 # Adsorption on one site, on two, and coverage
 
 How many ways there are to put molecules on Cu(111) and Cu(100), how few of
-them differ, and which of those are still different after relaxation (EMT).
+them differ, and which of those are still different after relaxation.
 
 ## How it works
 
@@ -19,10 +19,23 @@ them differ, and which of those are still different after relaxation (EMT).
    holds, $m = |G| / |G_\mathrm{candidate}|$, so
    $$\sum_\mathrm{candidates} m + n_\mathrm{too\ near} = n_\mathrm{all}.$$
    This is checked for every case.
-5. **Relax and merge.** Every candidate is relaxed. A result is laid on each
-   earlier one by the best motion of the slab with the best pairing of like
-   atoms; it is the same minimum when the bonds agree, the root-mean-square
-   displacement is at most 0.1 A and no atom is farther than 0.3 A.
+5. **Relax and merge.** `relax_candidates` takes the candidates of each kind. It
+   relaxes every one, pushes it off a saddle if it stops on one, and checks that
+   no vibration of what is adsorbed is imaginary. Two results are one minimum when
+   the same pieces are on the same sites, as far apart, within 10 meV, and no atom
+   is more than 0.5 A from its partner once one is laid on the other.
+6. **Whole.** What was put on the slab has to be there afterwards: the example
+   fails when an adsorbate is in other pieces than it began in.
+
+## Potentials
+
+O is relaxed with EMT, which holds it in the hollows of Cu(100). EMT does not
+know the bonds inside a molecule, so formate and ethylene are relaxed with a
+model (`whole_molecule.py`): EMT for the copper, springs that hold the molecule
+to its own shape $s$ however it is moved and turned, and a Morse function
+$V$ between its atoms and the metal, attractive for the two donors only:
+$$E = E_\mathrm{EMT} + \tfrac{k}{2} \sum_i |x_i - (R s_i + t)|^2
+  + \sum_{i,\,\mathrm{metal}} V(r).$$
 
 ## Functions
 
@@ -32,29 +45,30 @@ them differ, and which of those are still different after relaxation (EMT).
 | 2 | `srxnkit.surfaces.bidentate_candidates` | `distance_tol_A`, `tilts_deg` |
 | 3 | `srxnkit.surfaces.coverage_candidates` | `min_distance_A`, `crowded`, `limit` |
 | 5 | `srxnkit.surfaces.relax_candidates` | `srxnkit.saddles.FollowingSettings` |
-| 5 | `srxnkit.atoms.relax_to_minimum` | `srxnkit.saddles.FollowingSettings` |
 | 5 | `srxnkit.atoms.match_structures` | `rmsd_tol_A`, `max_tol_A`, `mirror` |
-
-`relax_candidates` takes the candidates of one molecule. The coverages are
-relaxed here with `relax_to_minimum` and merged with `match_structures`.
 
 ## Run
 
     python examples/02_adsorption_bidentate_and_coverage/run.py [--out DIR] [--quick]
 
 `--out` is the folder for the output (default `examples/02_adsorption_bidentate_and_coverage/output`),
-`--quick` relaxes fewer starts. It takes about 12 s, or 5 s. The exit code is 0 when every check passed.
+`--quick` relaxes fewer starts. It takes about 14 s, or 5 s. The exit code is 0 when every check passed.
 The figures need the `plot` extra (matplotlib).
 
 ## Reading the output
 
 * `structures/bidentate_*`, `coverage_*`: starts, with `multiplicity` and
-  `sites`; `minimum_*`: the distinct minima, with energy and forces.
+  `sites`; `minimum_*`: the distinct minima, with their energy.
+* `data/results.json`, `relaxed`: for every start whether it `converged`, is a
+  `minimum` and is `whole`, and `molecule_strain_A`, the largest change of a
+  distance inside the molecule.
 * `fig1_symmetry_reduction`: all arrangements against the distinct ones. `4×54`
   is four candidates that stand for 54 arrangements each.
 * `fig2_relaxed_spectrum`: the distinct minima and how many starts ended in each.
 
 ## Limits
 
-EMT is not made for these molecules: it splits CO on Cu(100) and takes H off
-ethylene. The structures show the algorithm, not the chemistry.
+The model of formate and ethylene is not fitted to anything. It keeps the
+molecules whole and pulls the donors into hollows; which site they prefer on real
+copper, and how strongly they bind, needs a better potential. Energies are
+compared within one adsorbate only.

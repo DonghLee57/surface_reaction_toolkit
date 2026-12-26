@@ -68,7 +68,7 @@ of code (26.9 k with docstrings and comments), and 415 lines of C++.  Look here 
 | both ends of one step | an edge of a network, relaxed: `networks.band_complexes`; several starts from bonds alone: `geometry.reaction_pairs` (see below) | |
 | minimum, saddle, band | `atoms.relax_to_minimum`, `find_saddle`, `minimum_energy_path` | |
 | the settings of a search or a network, kept together | `atoms.SaddleSearchSettings`, `MinimumPathSettings`, `ConnectedPathSettings`; `networks.network_settings` | a dictionary of keywords |
-| are two relaxed structures one minimum | `atoms.match_structures`; for candidates `surfaces.relax_candidates` does it | energy and site names alone |
+| are two relaxed structures one minimum | `atoms.match_structures`; for candidates of any kind (one molecule, fragments, two sites, coverages) `surfaces.relax_candidates` does it | energy and site names alone |
 | a band whose bonds jump between two images | `atoms.minimum_energy_path` and `barrier_between` run the finer ones themselves; on plain data `paths.saddle_from_band.resolve_band` | more images over the whole path |
 | a band on each edge of a network | `networks.compute_shared.edge_bands`, given how an edge's two ends are built | |
 | a path through intermediates | `atoms.connected_path`, `barrier_between` | |
