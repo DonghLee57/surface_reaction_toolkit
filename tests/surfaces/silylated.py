@@ -6,7 +6,10 @@ import numpy as np
 from ase import Atoms
 from ase.constraints import FixAtoms
 
+from srxnkit.graphs import AtomRole, StructureRoles, attach_roles
 from srxnkit.numerics import rotation_about, rotation_onto
+from srxnkit.surfaces import find_groups
+from srxnkit.surfaces.steric_fit import Body, Surroundings, anchors_of, random_turns
 
 BOND = {"SiC": 1.87, "SiN": 1.74, "SiCl": 2.07, "SiH": 1.48, "NC": 1.46, "CC": 1.53,
         "CH": 1.09, "NH": 1.01, "AlC": 1.96, "TiCl": 2.17}
@@ -71,3 +74,38 @@ def hydroxyls(n=4, spacing_A=5.0, *, cell=None, jitter_A=0.0, seed=0):
                  pbc=(True, True, False))
     slab.set_constraint(FixAtoms(range(n * n)))
     return slab
+
+
+def covered(slab, sites, fragment=None, *, scale=0.8, seed=0):
+    """``slab`` with ``fragment`` (trimethylsilyl) for the H of each hydroxyl of ``sites``,
+    by number, where one of 24 orientations has room beside those before; with roles."""
+    body, rng = Body.of(trimethylsilyl() if fragment is None else fragment), \
+        np.random.default_rng(seed)
+    parents = [g.parent for g in find_groups(slab, "O-H", side="both", operations=())]
+    atoms, pieces = slab.copy(), 0
+    for site in sites:
+        group = next(g for g in find_groups(atoms, "O-H", side="both", operations=())
+                     if g.parent == parents[site])
+        anchor, = anchors_of(atoms, [group])
+        x, there = atoms.get_positions(), np.ones(len(atoms), bool)
+        there[list(anchor.leaving)] = False
+        center = x[anchor.parent] + anchor.offset(atoms, body.symbols[body.binding[0]])
+        poses = body.x @ (anchor.axis @ random_turns(rng, 24, 60.0)).transpose(0, 2, 1)
+        clear = Surroundings(atoms.get_chemical_symbols(), atoms.cell[:], atoms.pbc).fits(
+            body, poses, center, x, there, Surroundings.bonds_from(atoms, [anchor]), scale)
+        if clear.any():
+            atoms = atoms[there]
+            atoms += Atoms(body.symbols, center + poses[clear.argmax()])
+            pieces += 1
+    n = len(body.symbols)
+    first = len(atoms) - n * pieces
+    groups = {f"inhibitor-{k + 1}": range(first + n * k, first + n * (k + 1))
+              for k in range(pieces)}
+    free = [(g.parent, g.terminal)
+            for g in find_groups(atoms, "O-H", side="both", operations=())]
+    groups |= {f"hydroxyl-{k + 1}": pair for k, pair in enumerate(free)}
+    reactive = {i for pair in free for i in pair}
+    attach_roles(atoms, StructureRoles.from_atoms(
+        {AtomRole.SUBSTRATE: set(range(first)) - reactive, AtomRole.REACTIVE_GROUP: reactive,
+         AtomRole.INHIBITOR: range(first, len(atoms))}, groups=groups))
+    return atoms
