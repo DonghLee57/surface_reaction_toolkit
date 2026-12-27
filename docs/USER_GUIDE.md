@@ -13,7 +13,8 @@ each part of the library, are in [`examples/`](../examples/README.md).
 - [5. The layers](#5-the-layers)
 - [6. Reading a result that is not trusted](#6-reading-a-result-that-is-not-trusted)
 - [7. Troubleshooting](#7-troubleshooting)
-- [8. Limits](#8-limits)
+- [8. Limits, and where `srxnkit` stops and `msdep` begins](#8-limits-and-where-srxnkit-stops-and-msdep-begins)
+  - [8.2 What `msdep` imports](#82-what-msdep-imports)
 - [9. Settings on one page](#9-settings-on-one-page)
 - [10. Speed](#10-speed)
 
@@ -517,6 +518,65 @@ assert np.allclose(adduct.positions[14:19], surface.positions[14:19])
 - Atoms that the symmetry of the surface exchanges must have the same role;
   otherwise the network is refused, and `symmetry=False` builds it.
 
+### 4.7 What an inhibitor leaves open
+
+`surfaces.steric_fit` says whether a rigid molecule has room on a site, among all that is
+there, periodic images included.  The sites need no order: an amorphous surface is as good
+as a crystal.  Here eight of 16 hydroxyls get an SiCl<sub>3</sub>, each in the first of 24
+orientations that is clear:
+
+```python
+import numpy as np
+from ase import Atoms
+from ase.build import molecule
+from srxnkit.graphs.contacts import CONTACT_SCALE
+from srxnkit.surfaces import evaluate_precursor_blocking, find_groups
+from srxnkit.surfaces.steric_fit import Body, Surroundings, anchors_of, random_turns
+
+flat = np.array([[4.6 * i, 4.6 * j, 5.0] for i in range(4) for j in range(4)])
+silica = Atoms("Si16O16H16", np.vstack([flat, flat + [0, 0, 1.63], flat + [0, 0, 2.60]]),
+               cell=[18.4, 18.4, 25.0], pbc=(True, True, False))
+body, rng = Body.of(molecule("SiCl4")[:4]), np.random.default_rng(0)       # Si binds
+
+covered, held = silica.copy(), 0
+for oxygen in range(16, 32, 2):
+    group = next(g for g in find_groups(covered, "O-H", side="both", operations=())
+                 if g.parent == oxygen)
+    anchor, = anchors_of(covered, [group])
+    x, there = covered.get_positions(), np.ones(len(covered), bool)
+    there[list(anchor.leaving)] = False                                    # its H goes
+    center = x[oxygen] + anchor.offset(covered, "Si")
+    poses = body.x @ (anchor.axis @ random_turns(rng, 24, 60.0)).transpose(0, 2, 1)
+    around = Surroundings(covered.get_chemical_symbols(), covered.cell[:], covered.pbc)
+    clear = around.fits(body, poses, center, x, there,
+                        Surroundings.bonds_from(covered, [anchor]), CONTACT_SCALE)
+    if clear.any():
+        covered = covered[there] + Atoms(body.symbols, center + poses[clear.argmax()])
+        held += 1
+```
+
+`evaluate_precursor_blocking` puts a whole precursor on each hydroxyl that is left, as near
+as two atoms that are not bonded come, and calls the site blocked when no orientation is
+clear (the probe of G. Kim, S. Han and Y. Kang, arXiv:2610.22911):
+
+```python
+left = find_groups(covered, "O-H", side="both", operations=())
+flat_methyls = 1.96 * np.array([[0, 0, 0], [1, 0, 0], [-0.5, 0.75**0.5, 0],
+                                [-0.5, -0.75**0.5, 0]])
+probe = Atoms("AlC3", flat_methyls)                    # Al(CH3)3 without its H
+report = evaluate_precursor_blocking(covered, left, probe, occupied=held)
+assert report.total_sites == 16 == held + report.unreacted_sites
+print(held, report.accessible_sites, round(report.blocking_efficiency, 2))
+```
+
+- **`occupied`** is how many sites inhibitors hold.  When the surface carries roles it is
+  the number of inhibitor groups.
+- **Geometry only.**  Nothing bends or moves aside, and nothing is weighed by an energy.
+  The verdict `blocking.orientations` warns when many sites were reached in one orientation
+  only: raise `orientation_tries`.
+- **Which sites an inhibitor takes** at a temperature and a pressure is for `msdep`
+  ([8.2](#82-what-msdep-imports)).
+
 ## 5. The layers
 
 | To get | Start in |
@@ -600,7 +660,8 @@ artifact as types (`MinimumArtifact`, `SaddleArtifact`, `PathArtifact`,
 `slab_sites`, `find_adsorption_sites`, `find_dangling_bonds`, `find_groups`,
 `place_molecule`, `adsorption_candidates`, `dissociated_candidates`,
 `generate_slabs`, `bidentate_candidates`, `coverage_candidates`, `coordination_numbers`,
-`relax_candidates`, `scan_slab_size` with `smallest_converged`, and pictures.
+`relax_candidates`, `scan_slab_size` with `smallest_converged`,
+`find_ligands`, `evaluate_precursor_blocking`, `steric_fit`, and pictures.
 
 ### networks
 A reaction network from beginning to end.
@@ -690,10 +751,10 @@ coordinates.
 **`ValueError`: ... not finite.**  A coordinate is not a number, mostly from a
 relaxation that blew up.  The message names the atoms; look at the step before.
 
-## 8. Limits
+## 8. Limits, and where `srxnkit` stops and `msdep` begins
 
-- No thermochemistry: partition functions, free energies, rates and
-  microkinetics are left to other packages.
+### 8.1 Limits
+
 - A network holds the steps its families, reach and depth allow.  ARTn can show
   that a minimum is missing, not that none is.
 - Bonds are read from distances.  A bond half broken is one or the other.
@@ -701,7 +762,48 @@ relaxation that blew up.  The message names the atoms; look at the step before.
   flags a polar one.
 - A saddle that passes every check is a saddle of this step.  That none is
   lower is not shown; `connected_path(..., lower_routes=True)` looks for one.
+- `surfaces.steric_fit` and `evaluate_precursor_blocking` take molecules as rigid.
 - `docs/CASE_LOG.md` lists every failure found so far and what became of it.
+
+### 8.2 What `msdep` imports
+
+- **In `srxnkit`**: analysis of reactions on a potential energy surface: numerics,
+  validation by verdicts, symmetry, bond graphs and chemical roles, reaction families
+  and steps without templates, structures from graphs, searches for saddles and paths,
+  vibrational modes and descents, slabs, sites, coordination and placements, geometric
+  checks of steric fit and of the sites a precursor reaches, and structure matching.
+- **In `msdep`, or another package built on srxnkit**: thermochemistry (partition
+  functions, free energies, chemical potentials), rate constants, microkinetics, grand
+  canonical and kinetic Monte Carlo, deposition cycles with their growth and
+  selectivity, and process simulation.
+
+What is meant to be imported from outside, and stays where it is:
+
+| From | Names |
+|---|---|
+| `srxnkit.surfaces` | `generate_slabs`, `find_adsorption_sites`, `find_dangling_bonds`, `find_groups`, `find_ligands`, `coordination_numbers`, `evaluate_precursor_blocking`, `vacuum_gap` |
+| `srxnkit.surfaces.steric_fit` | `Body`, `Surroundings`, `anchors_of`, `random_turns`, `random_pair_turns` |
+| `srxnkit.graphs` | `StructureRoles`, `AtomRole`, `attach_roles`, `read_roles` |
+| `srxnkit.graphs.bonds`, `srxnkit.graphs.contacts` | `bond_pairs`; `contact_distance` |
+| `srxnkit.numerics` | `neighbors_within`, `minimum_image` |
+| `srxnkit.atoms` | `minimum_energy_path`, `find_saddle`, `modes_from_calculator`, `match_structures` |
+| `srxnkit.networks` | `half_reaction_network`, `coreactant_network`, `explore_network` |
+| `srxnkit.geometry` | `placement_verdict` |
+| `srxnkit.validation.verdicts` | `Verdict`, `GuardReport` |
+| `srxnkit.validation.role_checks` | `inhibitor_intact` |
+
+What `msdep` adds:
+
+| It calculates | From |
+|---|---|
+| chemical potentials $\Delta\mu(T, P)$, free energies | energies of minima and their modes |
+| rates $k(T, P)$ by transition state theory | barriers, modes at the saddle, the verdicts on both |
+| coverages, by GCMC and kMC off any lattice | sites, `steric_fit`, energies of a calculator |
+| deposition cycles: growth per cycle, roughness, selectivity | all of these, pulse after pulse |
+
+A result carries its verdicts along: `GuardReport.absorb` takes those of what it was
+built from, and `trusted` is false when one of them failed.  The equations and exact tests
+for the sampling are in [MSDEP_HANDOFF.md](MSDEP_HANDOFF.md).
 
 ## 9. Settings on one page
 

@@ -36,6 +36,12 @@ def spanning_cell(cell: ArrayLike, pbc: Sequence[bool]) -> np.ndarray:
     return cell
 
 
+def _forward(steps: np.ndarray) -> np.ndarray:
+    """Which steps have a first component above 0, of those that are not 0."""
+    a, b, c = steps.T
+    return (a > 0) | ((a == 0) & ((b > 0) | ((b == 0) & (c > 0))))
+
+
 def neighbors_within(positions: ArrayLike, cutoff: float, *,
                      cell: ArrayLike | None = None,
                      pbc: Sequence[bool] = (False, False, False),
@@ -70,13 +76,11 @@ def neighbors_within(positions: ArrayLike, cutoff: float, *,
     height = 1.0 / np.linalg.norm(inverse, axis=0)
     spread = np.ptp(x @ inverse, axis=0)
     counts = np.where(pbc, np.ceil(cutoff / height + spread).astype(int), 0)
-    steps = np.array([np.array(k) - counts for k in np.ndindex(*(2 * counts + 1))])
+    steps = np.indices(2 * counts + 1).reshape(3, -1).T - counts
     shifts = steps @ cell
     fast = compiled()
     if fast is not None:
-        # a step forward is one whose first component that is not 0 is above it
-        forward = np.array([tuple(s) > (0, 0, 0) for s in steps.tolist()], bool)
-        i, j, which = fast.neighbor_pairs(x, of, shifts, forward, cutoff, threads())
+        i, j, which = fast.neighbor_pairs(x, of, shifts, _forward(steps), cutoff, threads())
         return i, j, shifts[which]
     from scipy.spatial import cKDTree
     low, high = x[of].min(axis=0) - cutoff, x[of].max(axis=0) + cutoff
@@ -86,7 +90,7 @@ def neighbors_within(positions: ArrayLike, cutoff: float, *,
     i = np.repeat(of, [len(f) for f in found])
     which = inside[np.concatenate(found).astype(int)]
     j, step = which % len(x), steps[which // len(x)]
-    forward = np.array([tuple(s) > (0, 0, 0) for s in step], bool)
+    forward = _forward(step)
     looked = np.zeros(len(x), bool)
     looked[of] = True
     # an atom finds itself, unmoved, and that is no pair: not forward either

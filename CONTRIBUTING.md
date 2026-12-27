@@ -8,9 +8,32 @@ repository.
 
 - Open an issue first for anything larger than a fix, so that the design
   can be agreed before the code is written.
+- **Scope check**: a pull request that adds thermochemistry,
+  microkinetics, grand canonical or kinetic Monte Carlo (GCMC, kMC) or
+  multi-cycle deposition loops is out of scope for `srxnkit` and should
+  target `msdep` instead. The boundary is below.
 - One change per pull request, with its tests.
 - `python -m pytest -q -n auto` and `python -m ruff check srxnkit tests`
   pass (CI runs both). ruff is pinned to 0.16.4.
+
+## Scope
+
+- **In `srxnkit`**: analysis of reactions on a potential energy surface:
+  numerics, validation by verdicts, symmetry, bond graphs and chemical
+  roles, reaction families and steps without templates, structures from
+  graphs, searches for saddles and paths, vibrational modes and descents,
+  slabs, sites, coordination and placements, geometric checks of steric
+  fit and of the sites a precursor reaches, and structure matching.
+- **In `msdep`, or another package built on srxnkit**: thermochemistry
+  (partition functions, free energies, chemical potentials), rate
+  constants, microkinetics, grand canonical and kinetic Monte Carlo,
+  deposition cycles with their growth and selectivity, and process
+  simulation.
+
+`tests/test_scope.py` keeps these words the same in every document and
+looks for names of the second kind in the package.
+[docs/MSDEP_HANDOFF.md](docs/MSDEP_HANDOFF.md) says what `msdep` builds
+on.
 
 ## How the code is written
 

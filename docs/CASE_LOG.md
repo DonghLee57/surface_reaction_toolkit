@@ -743,3 +743,41 @@ What one item costs where processes are used, and what starting them costs (Wind
 
 - **Sites cannot be counted alone.**  Ethanol by any of its atoms on the 14 sites of
   Cu(211) is 34 s of work.  A limit of 64 sites would have kept it in one process.
+
+## C24: an inhibitor on silanols by Monte Carlo
+
+DMATMS and HMDS on disordered silanols, 4.1 per nm2, rigid molecules.
+The Monte Carlo and the cycles of this section were taken out of srxnkit afterwards, as out
+of scope; code, tests and example are at commit `d027391`, the rules in
+`docs/MSDEP_HANDOFF.md`.  F105 is still held by a test here.
+
+| No. | Where | What went wrong | Cause | What was done | Held by | State |
+|---|---|---|---|---|---|---|
+| F103 | insertion with several orientations tried | mean coverage 0.73 where the sum over states gives 0.637 | found: picking among those that fit favors crowded states, and `M / (N + 1) exp(-(dE - mu) / kT)` leaves that out | times the fraction that fits, and its inverse for a removal (configurational bias) | `test_two_molecules_in_each_others_way_against_the_partition_function` | fixed |
+| F104 | the filter for the whole molecule | 0.54 instead of 0.637 | found: applied to insertions only, so the reverse of a refused step was allowed | the whole molecule must fit for a removal too, as in arXiv:2610.22911 | the same, with a parent molecule | fixed |
+| F105 | `half_reaction_network` on a covered surface | "no O-H groups on the top of the slab" | found: the sides were parted at the mean height of all atoms, and the inhibitor lifted it above the silanols | the solid alone, when the slab has roles | `test_a_covered_surface_goes_into_a_network` | fixed |
+
+- **The parent molecule changes averages only where nothing leaves.**  While molecules
+  come and go, both inhibitors cover the same within the scatter.  Far above the reaction
+  energy the larger stops earlier: 0.33 against 0.39 of the silanols, means of five runs.
+- **The nitrogen of a silylamine is pyramidal** as it takes up the proton.  Put down
+  planar, its alkyls lie on the neighboring hydroxyls and nothing adsorbs at all.
+
+## C25: Al(CH3)3 and water in cycles on silanols
+
+Rigid molecules, one or two hydroxyls for each aluminum, water for the methyls.
+The Monte Carlo and the cycles of this section were taken out of srxnkit afterwards, as out
+of scope; code, tests and example are at commit `d027391`, the rules in
+`docs/MSDEP_HANDOFF.md`.
+
+| No. | Where | What went wrong | Cause | What was done | Held by | State |
+|---|---|---|---|---|---|---|
+| F106 | a molecule held by two atoms | never turned end for end (seen in review, before any run) | found: each end was let near its own site only, so the turned one counted as a clash | bonds are counted from the nearer of the two atoms, and both sites take their mean bond length | `test_two_different_atoms_hold_a_molecule_either_way_around` | fixed |
+| F107 | names of the groups of several species | every group had the name of the last species | found: a generator read the name after the loop was over | the name is made when it is needed | `test_two_species_share_independent_sites` | fixed |
+| F108 | aluminum between two silanols | never happened, 0 of 6 pairs | found: a whole Al(CH3)3 over both oxygens at once has no room for its flat methyls | in the example the bridge asks for room for what it leaves only: it forms from a molecule already on one of the two | check `growth.both_ways_to_bind` of the example | worked around |
+
+- **In a small cell two sites are neighbors more than once.**  On a 2 x 2 lattice each pair
+  is one across two boundaries: 8 places, not 4, and the exact average needs all of them.
+- **A saturated layer of the inhibitor stopped growth altogether** on this surface, so the
+  example gives a short dose: the numbers show how the comparison works, not what
+  DMATMS does.

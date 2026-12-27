@@ -23,6 +23,14 @@
   card, under MPI, with files in one directory, or that does not pickle is used in one
   process, with a warning (`numerics.calculator_parallel_safe`, `calculator_workers`);
   one that does not pickle was an error.
+- `surfaces.evaluate_precursor_blocking`: which of the sites an inhibitor leaves a whole
+  precursor still reaches (after arXiv:2610.22911); `surfaces.steric_fit`: whether a rigid
+  molecule has room on one site or two, on any surface. `surfaces.find_ligands`: ligands
+  with all they hold, as sites.
+- The scope in writing: thermochemistry, rates, Monte Carlo and deposition cycles belong to
+  `msdep`, a package built on this one (`docs/MSDEP_HANDOFF.md`, `tests/test_scope.py`).
+  Monte Carlo and deposition cycles were in the repository between releases and are now in
+  `msdep`; the version from here is at commit `d027391`.
 - The keys of every artifact as types: `atoms.artifact_types`,
   `networks.artifact_types`.
 - User guide: roles, all settings on one page, speed.
@@ -42,6 +50,12 @@
   instead of 300 to 540.
 - Every public function has a docstring and types for its arguments and result, which a
   test holds.
+
+### Fixed
+
+- `find_groups` on a slab with an inhibitor on it: the atoms of the inhibitor lifted the
+  mean height above the groups, and none was found on the upper side. When the slab
+  carries roles, the sides are now those of the solid.
 
 ## 0.1.0
 

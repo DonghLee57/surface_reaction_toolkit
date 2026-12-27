@@ -13,6 +13,9 @@ write the same set of files.
 | [05_connected_path_and_matching](05_connected_path_and_matching/README.md) | the lowest way through several minima; when two structures are one | `connected_path`, `match_structures` |
 | [06_acceleration_and_parallelism](06_acceleration_and_parallelism/README.md) | compiled loops, threads, processes, and when none are started | `accelerated`, `set_threads`, `n_workers`, `effective_workers` |
 
+Coverages at a pressure and deposition cycles are not here: they belong to `msdep`
+([docs/MSDEP_HANDOFF.md](../docs/MSDEP_HANDOFF.md)).
+
 Three larger studies have their own output, described in each:
 
 | Study | Shows |
@@ -26,7 +29,7 @@ Three larger studies have their own output, described in each:
     pip install ".[plot]"
     python examples/01_slab_sites_and_coordination/run.py --quick --out runs/sites
 
-`--quick` takes 3 to 5 s, `--out` defaults to `output/` beside `run.py`.
+`--quick` takes 2 to 5 s, `--out` defaults to `output/` beside `run.py`.
 The exit code is 0 when every check passed, 1 otherwise.
 
 ## What each of the six writes

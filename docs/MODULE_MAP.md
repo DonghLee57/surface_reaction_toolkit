@@ -1,23 +1,38 @@
 # Module map
 
-What each module answers and which function to call: 108 modules, 17.6 k lines
-of code (26.9 k with docstrings and comments), and 415 lines of C++.  Look here before writing a helper; change the entry with the code.
+What each module answers and which function to call: 111 modules, 18.0 k lines
+of code (27.6 k with docstrings and comments), and 415 lines of C++.  Look here before writing a helper; change the entry with the code.
 
 ## Where things are
 
 | Layer | Code lines | Answers |
 |---|---|---|
-| `numerics` | 600 | shortest periodic image, neighbors within a cutoff, rotations, units; the compiled kernels and the processes |
+| `numerics` | 666 | shortest periodic image, neighbors within a cutoff, rotations, units; the compiled kernels and the processes |
 | `validation` | 1351 | can a result be trusted: verdicts, checks of saddles, modes, provenance, JSON records |
 | `symmetry` | 610 | operations as data, orbits, molecules, site lattices, distinct arrangements |
 | `graphs` | 955 | bonds, walks over them, element tables, contacts, relabeling, roles of atoms |
 | `reactions` | 1836 | states as graphs, reaction families, template-free steps |
-| `geometry` | 924 | structures from graphs |
+| `geometry` | 928 | structures from graphs |
 | `saddles` | 1355 | dimer, ARTn, eigenvector following, push directions |
 | `paths` | 1592 | bands, strings, ligand images, numbering by path |
 | `atoms` | 2516 | all of the above on ASE structures, with artifacts; are two structures one |
-| `surfaces` | 3481 | slabs, sites, coordination, dangling bonds, placement, candidates, coverage |
-| `networks` | 2356 | a network generated, relaxed, pruned, banded, drawn |
+| `surfaces` | 3839 | slabs, sites, coordination, dangling bonds, placement, candidates, coverage; whether a molecule fits, what an inhibitor blocks |
+| `networks` | 2358 | a network generated, relaxed, pruned, banded, drawn |
+
+## Scope
+
+- **In `srxnkit`**: analysis of reactions on a potential energy surface: numerics,
+  validation by verdicts, symmetry, bond graphs and chemical roles, reaction families
+  and steps without templates, structures from graphs, searches for saddles and paths,
+  vibrational modes and descents, slabs, sites, coordination and placements, geometric
+  checks of steric fit and of the sites a precursor reaches, and structure matching.
+- **In `msdep`, or another package built on srxnkit**: thermochemistry (partition
+  functions, free energies, chemical potentials), rate constants, microkinetics, grand
+  canonical and kinetic Monte Carlo, deposition cycles with their growth and
+  selectivity, and process simulation.
+
+What `msdep` imports is in section 8.2 of `docs/USER_GUIDE.md` and in
+`docs/MSDEP_HANDOFF.md`; `tests/test_scope.py` keeps the boundary.
 
 ## One function for each question
 
@@ -77,6 +92,9 @@ of code (26.9 k with docstrings and comments), and 415 lines of C++.  Look here 
 | steps without templates | `reactions.BondChange`; in the builders of `networks.from_structures`, `families=BOND_CHANGE` | |
 | where a molecule can sit | `surfaces.adsorption_candidates`, `dissociated_candidates`; held by two atoms `bidentate_candidates` | |
 | several adsorbates in one cell | `surfaces.coverage_candidates`; on site numbers alone `symmetry.distinct_arrangements` | |
+| which sites a precursor still reaches | `surfaces.evaluate_precursor_blocking` | `group_clearance_A`, which knows no molecule |
+| a ligand with all it holds, as a site | `surfaces.find_ligands` | `find_groups`, which knows the one atom |
+| does a rigid molecule fit on a site, in which orientations | `surfaces.steric_fit` | |
 | a slab from a crystal | `surfaces.generate_slabs` | one termination chosen by hand |
 | many independent pieces of work | `numerics.parallel_map`, `parallel_tree` with `min_items`; with a calculator `numerics.calculator_workers` first | a pool of its own |
 | how coordinated an atom or a site is | `surfaces.coordination_numbers` | |
