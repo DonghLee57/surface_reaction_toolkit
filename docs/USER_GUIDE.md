@@ -11,6 +11,7 @@ each part of the library, are in [`examples/`](../examples/README.md).
 - [4. Workflows](#4-workflows)
   - [4.6 What each atom is for: roles](#46-what-each-atom-is-for-roles)
   - [4.8 Interactive Viewer & Editor (`srxnkit.studio`)](#48-interactive-viewer--editor-srxnkitstudio)
+  - [4.9 How much room a molecule takes (`srxnkit.surfaces.sterics`)](#49-how-much-room-a-molecule-takes-srxnkitsurfacessterics)
 - [5. The layers](#5-the-layers)
 - [6. Reading a result that is not trusted](#6-reading-a-result-that-is-not-trusted)
 - [7. Troubleshooting](#7-troubleshooting)
@@ -626,6 +627,55 @@ slab, roles = apply_structure_edit(slab, roles, dict(
 assert not close_contacts(slab)
 ```
 
+### 4.9 How much room a molecule takes (`srxnkit.surfaces.sterics`)
+
+Three questions, for hard atoms and rigid molecules: what one molecule covers, how near a
+second one comes, and how open a place is.
+
+```python
+from ase.build import fcc111, molecule
+from srxnkit.surfaces import (adsorption_footprint, approach_solid_angle, buried_volume,
+                              pairwise_exclusion_radius)
+
+ammonia = molecule("NH3")                              # stands on its nitrogen
+shadow = adsorption_footprint(ammonia, binding=0)
+print(round(shadow.swept_radius_A, 2), round(shadow.projected_area_A2, 1))
+
+pair = pairwise_exclusion_radius(ammonia)              # two of them, spinning and tilting
+print(round(pair.min_clearance_distance_A, 2), round(pair.free_rotation_distance_A, 2),
+      round(pair.effective_radius_A, 2))
+assert pair.verdicts.trusted
+assert pair.min_clearance_distance_A < 2 * pair.effective_radius_A < pair.free_rotation_distance_A
+
+metal = fcc111("Pt", (4, 4, 3), vacuum=8.0)
+top = int(metal.positions[:, 2].argmax())
+crowded = metal.copy()
+crowded.extend(ammonia)
+crowded.positions[-4:] += metal.positions[top] + [2.8, 0, 2.1] - ammonia.positions[0]
+for slab in (metal, crowded):
+    print(round(buried_volume(slab, top).percent_buried, 1),
+          approach_solid_angle(slab, top).open_fraction)
+```
+
+- **The effective radius** is that of the hard disks that exclude the same area:
+  $B_2 = \frac12\int (1 - f(r))\,2\pi r\,dr$ with $f(r)$ the clear fraction of the
+  orientations at the distance $r$, and $R = \sqrt{B_2 / 2\pi}$.  For one atom it is the
+  radius of the atom.  $\sqrt{B_2 / \pi}$, also in use, is $\sqrt2$ times as much.
+- **Bound or on its way in.**  Give the fragment that stays, or the whole molecule with
+  the atom that binds.  Two species: `pairwise_exclusion_radius(a, b, binding_b=1)`, and
+  `height_offset_A` when the second is still higher.
+- **How the orientations are taken.**  Any turn about the normal, tilts up to
+  `max_tilt_deg`, all alike.  The verdict `sterics.orientations` warns when the radius is
+  uncertain by more than 2 %.  The shortest and the longest distance are the extremes of what
+  was tried, and move a little with `n_orientations`.
+- **The radii of the atoms** are 0.8 times van der Waals for how near molecules come, and
+  the full ones for `buried_volume`.  Published buried volumes mostly leave out the
+  hydrogens and widen the radii: pass `exclude` and `contact_scale=1.17`.
+- **`approach_solid_angle`** rolls a ball in along straight lines.  At an atom the ball rests
+  on it; at a point, its center is there.
+- `mean_projected_area`, `exposed_atoms` and `site_spacing` are the shadow over all
+  directions, the atoms seen from above, and the density and spacing of sites.
+
 ## 5. The layers
 
 | To get | Start in |
@@ -644,7 +694,8 @@ function answers which question.
 ### numerics
 `minimum_image`, `reduced_lattice`, `neighbors_within` (every image within a cutoff),
 `rotation_about`, `rotation_onto`,
-`kabsch_rotation`, `kabsch_align`, `unit_vector`, `on_one_line`, `trapezoid`;
+`kabsch_rotation`, `kabsch_align`, `unit_vector`, `on_one_line`, `trapezoid`,
+`union_of_disks` (their area, exactly), `hemisphere_directions`;
 `check_positions`, `check_cell`, `check_settings` refuse bad input; `units` holds the
 CODATA 2018 constants and conversions.  `accel`: whether the compiled kernels are in
 use, and on how many threads.  `parallel`: one function of many items in several
@@ -710,7 +761,8 @@ artifact as types (`MinimumArtifact`, `SaddleArtifact`, `PathArtifact`,
 `place_molecule`, `adsorption_candidates`, `dissociated_candidates`,
 `generate_slabs`, `bidentate_candidates`, `coverage_candidates`, `coordination_numbers`,
 `relax_candidates`, `scan_slab_size` with `smallest_converged`,
-`find_ligands`, `evaluate_precursor_blocking`, `steric_fit`, and pictures.
+`find_ligands`, `evaluate_precursor_blocking`, `steric_fit`, `sterics`
+([4.9](#49-how-much-room-a-molecule-takes-srxnkitsurfacessterics)), `site_spacing`, and pictures.
 
 ### networks
 A reaction network from beginning to end.
@@ -830,11 +882,11 @@ What is meant to be imported from outside, and stays where it is:
 
 | From | Names |
 |---|---|
-| `srxnkit.surfaces` | `generate_slabs`, `find_adsorption_sites`, `find_dangling_bonds`, `find_groups`, `find_ligands`, `coordination_numbers`, `evaluate_precursor_blocking`, `vacuum_gap` |
+| `srxnkit.surfaces` | `generate_slabs`, `find_adsorption_sites`, `find_dangling_bonds`, `find_groups`, `find_ligands`, `coordination_numbers`, `evaluate_precursor_blocking`, `vacuum_gap`, `adsorption_footprint`, `pairwise_exclusion_radius`, `mean_projected_area`, `buried_volume`, `approach_solid_angle`, `exposed_atoms`, `site_spacing` |
 | `srxnkit.surfaces.steric_fit` | `Body`, `Surroundings`, `anchors_of`, `random_turns`, `random_pair_turns` |
 | `srxnkit.graphs` | `StructureRoles`, `AtomRole`, `attach_roles`, `read_roles` |
 | `srxnkit.graphs.bonds`, `srxnkit.graphs.contacts` | `bond_pairs`; `contact_distance` |
-| `srxnkit.numerics` | `neighbors_within`, `minimum_image` |
+| `srxnkit.numerics` | `neighbors_within`, `minimum_image`, `union_of_disks`, `hemisphere_directions` |
 | `srxnkit.atoms` | `minimum_energy_path`, `find_saddle`, `modes_from_calculator`, `match_structures` |
 | `srxnkit.networks` | `half_reaction_network`, `coreactant_network`, `explore_network` |
 | `srxnkit.geometry` | `placement_verdict` |
@@ -852,7 +904,8 @@ What `msdep` adds:
 
 A result carries its verdicts along: `GuardReport.absorb` takes those of what it was
 built from, and `trusted` is false when one of them failed.  The equations and exact tests
-for the sampling are in [MSDEP_HANDOFF.md](MSDEP_HANDOFF.md).
+for the sampling are in [MSDEP_HANDOFF.md](MSDEP_HANDOFF.md); which functions of `msdep`
+have their place here, in [MSDEP_CROSS_AUDIT.md](MSDEP_CROSS_AUDIT.md).
 
 ## 9. Settings on one page
 

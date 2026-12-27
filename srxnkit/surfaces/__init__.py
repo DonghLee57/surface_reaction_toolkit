@@ -30,6 +30,9 @@ relaxed states read back.
     blocking           :func:`evaluate_precursor_blocking`: which of the sites
                        left a precursor can still reach
     steric_fit         does a rigid molecule fit on a site beside what is there
+    sterics            the room a molecule takes (its shadow, how near two of them
+                       come) and the room a place has (buried volume, open angle)
+    site_statistics    :func:`site_spacing`: density and spacing of sites
     coordination       :func:`coordination_numbers`: of atoms and sites, plain
                        and generalized
     slab_size          :func:`scan_slab_size`, :func:`smallest_converged`: how
@@ -68,11 +71,13 @@ if TYPE_CHECKING:
         placement,
         readback,
         relaxation,
+        site_statistics,
         sites,
         slab_size,
         slabs,
         starts,
         steric_fit,
+        sterics,
     )
     from .adsorption_sites import AdsorptionSite, find_adsorption_sites, site_orbits
     from .bidentate import (
@@ -110,6 +115,7 @@ if TYPE_CHECKING:
         relax_candidates,
         write_relaxed,
     )
+    from .site_statistics import SiteSpacing, site_spacing
     from .sites import Site, as_site, as_sites
     from .slab_size import (
         carry_adsorbate,
@@ -118,6 +124,18 @@ if TYPE_CHECKING:
         vacuum_gap,
     )
     from .slabs import SlabTermination, generate_slabs
+    from .sterics import (
+        ApproachConeResult,
+        BuriedVolumeResult,
+        ExclusionRadiusMetrics,
+        FootprintMetrics,
+        adsorption_footprint,
+        approach_solid_angle,
+        buried_volume,
+        exposed_atoms,
+        mean_projected_area,
+        pairwise_exclusion_radius,
+    )
 
 __getattr__, __dir__ = on_demand(__name__, {
     "adsorption_sites": ("AdsorptionSite", "find_adsorption_sites", "site_orbits"),
@@ -137,21 +155,25 @@ __getattr__, __dir__ = on_demand(__name__, {
     "placement": ("nearest_site", "place_molecule", "slab_sites"),
     "readback": (),
     "relaxation": ("CandidateSet", "RelaxedCandidate", "relax_candidates", "write_relaxed"),
+    "site_statistics": ("SiteSpacing", "site_spacing"),
     "sites": ("Site", "as_site", "as_sites"),
     "slab_size": ("carry_adsorbate", "scan_slab_size", "smallest_converged",
                   "vacuum_gap"),
     "slabs": ("SlabTermination", "generate_slabs"),
     "starts": (),
     "steric_fit": (),
+    "sterics": ("ApproachConeResult", "BuriedVolumeResult", "ExclusionRadiusMetrics", "FootprintMetrics", "adsorption_footprint", "approach_solid_angle", "buried_volume", "exposed_atoms", "mean_projected_area", "pairwise_exclusion_radius"),
 })
 
 __all__ = [
     "AdsorptionCandidate",
     "AdsorptionCandidates",
     "AdsorptionSite",
+    "ApproachConeResult",
     "BidentateCandidate",
     "BidentateCandidates",
     "BlockingReport",
+    "BuriedVolumeResult",
     "CandidateSet",
     "CoordinationNumbers",
     "CoverageCandidate",
@@ -159,18 +181,24 @@ __all__ = [
     "DanglingBond",
     "DissociatedCandidate",
     "DissociatedCandidates",
+    "ExclusionRadiusMetrics",
+    "FootprintMetrics",
     "ReactiveGroup",
     "RelaxedCandidate",
     "Site",
     "SiteBlockingStatus",
+    "SiteSpacing",
     "SlabTermination",
     "adsorption_candidates",
+    "adsorption_footprint",
     "adsorption_sites",
+    "approach_solid_angle",
     "as_site",
     "as_sites",
     "bidentate",
     "bidentate_candidates",
     "blocking",
+    "buried_volume",
     "candidates",
     "carry_adsorbate",
     "coordination",
@@ -182,6 +210,7 @@ __all__ = [
     "dissociated_candidates",
     "donor_pairs",
     "evaluate_precursor_blocking",
+    "exposed_atoms",
     "figures",
     "find_adsorption_sites",
     "find_dangling_bonds",
@@ -189,8 +218,10 @@ __all__ = [
     "find_ligands",
     "functional_groups",
     "generate_slabs",
+    "mean_projected_area",
     "nearest_site",
     "orientations",
+    "pairwise_exclusion_radius",
     "passivate",
     "place_bidentate",
     "place_molecule",
@@ -203,6 +234,8 @@ __all__ = [
     "relaxation",
     "scan_slab_size",
     "site_orbits",
+    "site_spacing",
+    "site_statistics",
     "sites",
     "slab_sites",
     "slab_size",
@@ -210,6 +243,7 @@ __all__ = [
     "smallest_converged",
     "starts",
     "steric_fit",
+    "sterics",
     "vacuum_gap",
     "write_candidates",
     "write_relaxed",

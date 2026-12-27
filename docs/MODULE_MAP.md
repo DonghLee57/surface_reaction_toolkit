@@ -1,13 +1,13 @@
 # Module map
 
-What each module answers and which function to call: 113 modules, 18.8 k lines
-of code (28.7 k with docstrings and comments), and 415 lines of C++.  Look here before writing a helper; change the entry with the code.
+What each module answers and which function to call: 116 modules, 19.2 k lines
+of code (29.3 k with docstrings and comments), and 415 lines of C++.  Look here before writing a helper; change the entry with the code.
 
 ## Where things are
 
 | Layer | Code lines | Answers |
 |---|---|---|
-| `numerics` | 666 | shortest periodic image, neighbors within a cutoff, rotations, units; the compiled kernels and the processes |
+| `numerics` | 730 | shortest periodic image, neighbors within a cutoff, rotations, areas of disks, units; the compiled kernels and the processes |
 | `validation` | 1351 | can a result be trusted: verdicts, checks of saddles, modes, provenance, JSON records |
 | `symmetry` | 610 | operations as data, orbits, molecules, site lattices, distinct arrangements |
 | `graphs` | 955 | bonds, walks over them, element tables, contacts, relabeling, roles of atoms |
@@ -16,7 +16,7 @@ of code (28.7 k with docstrings and comments), and 415 lines of C++.  Look here 
 | `saddles` | 1355 | dimer, ARTn, eigenvector following, push directions |
 | `paths` | 1592 | bands, strings, ligand images, numbering by path |
 | `atoms` | 2516 | all of the above on ASE structures, with artifacts; are two structures one |
-| `surfaces` | 3839 | slabs, sites, coordination, dangling bonds, placement, candidates, coverage; whether a molecule fits, what an inhibitor blocks |
+| `surfaces` | 4186 | slabs, sites, coordination, dangling bonds, placement, candidates, coverage; whether a molecule fits, how much room it takes, what an inhibitor blocks |
 | `networks` | 2358 | a network generated, relaxed, pruned, banded, drawn |
 | `studio`, `studio_ops` | 758 | beside the layers, imported by none: a page in the browser (`studio_ui.html`) that shows and edits structures; its edits on plain structures |
 
@@ -96,6 +96,11 @@ What `msdep` imports is in section 8.2 of `docs/USER_GUIDE.md` and in
 | which sites a precursor still reaches | `surfaces.evaluate_precursor_blocking` | `group_clearance_A`, which knows no molecule |
 | a ligand with all it holds, as a site | `surfaces.find_ligands` | `find_groups`, which knows the one atom |
 | does a rigid molecule fit on a site, in which orientations | `surfaces.steric_fit` | |
+| how much room a molecule takes, how near two come | `surfaces.adsorption_footprint`, `surfaces.pairwise_exclusion_radius` | the largest distance of an atom, as a radius |
+| how open a site is, how full its surroundings | `surfaces.approach_solid_angle`, `surfaces.buried_volume` | |
+| which atoms are seen from above | `surfaces.exposed_atoms` | the highest atoms |
+| density and spacing of sites | `surfaces.site_spacing` | the shortest image, in a small cell |
+| the area disks cover together, even directions | `numerics.union_of_disks`, `hemisphere_directions` | counting on a grid |
 | a slab from a crystal | `surfaces.generate_slabs` | one termination chosen by hand |
 | many independent pieces of work | `numerics.parallel_map`, `parallel_tree` with `min_items`; with a calculator `numerics.calculator_workers` first | a pool of its own |
 | how coordinated an atom or a site is | `surfaces.coordination_numbers` | |

@@ -50,6 +50,7 @@ below; when one of these names changes, `msdep` has to follow.
 | who is who | `srxnkit.graphs.StructureRoles`, `srxnkit.graphs.AtomRole`, `srxnkit.graphs.attach_roles`, `srxnkit.graphs.read_roles` |
 | sites per area, the vacuum left | `srxnkit.surfaces.functional_groups.group_density_per_nm2`, `srxnkit.surfaces.vacuum_gap` |
 | evidence | `srxnkit.validation.verdicts.Verdict`, `srxnkit.validation.verdicts.GuardReport`, `srxnkit.validation.verdicts.Severity`, `srxnkit.validation.role_checks.inhibitor_intact` |
+| how much room a species takes, how open a site is | `srxnkit.surfaces.sterics`; what it replaces in `msdep` is in [MSDEP_CROSS_AUDIT.md](MSDEP_CROSS_AUDIT.md) |
 | bonds and contacts | `srxnkit.graphs.bonds.bond_pairs`, `srxnkit.graphs.bonds.molecule_bonds`, `srxnkit.graphs.bonds.covalent_distance`, `srxnkit.graphs.bonds.BOND_SCALE`, `srxnkit.graphs.contacts.contact_radius`, `srxnkit.graphs.contacts.CONTACT_SCALE` |
 | smaller parts | `srxnkit.graphs.roles.molecule_roles`, `srxnkit.surfaces.functional_groups.ReactiveGroup`, `srxnkit.surfaces.functional_groups.middle_height_A`, `srxnkit.surfaces.orientations.binding_indices`, `srxnkit.surfaces.sites.as_site`, `srxnkit.numerics.check_settings`, `srxnkit.numerics.minimum_image`, `srxnkit.numerics.unit_vector`, `srxnkit.numerics.units.kT` |
 

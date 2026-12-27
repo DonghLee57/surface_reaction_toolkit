@@ -5,6 +5,8 @@
                 direction, Kabsch), whether atoms lie on one line, unit
                 vectors, the trapezoid rule under either NumPy spelling
     neighbors   the pairs of atoms within a cutoff, every periodic image counted
+    disks       the area disks cover together, directions spread evenly over a
+                hemisphere
     accel       whether the compiled inner loops are used, on how many threads
                 (:mod:`~srxnkit.numerics.build_kernels` compiles them)
     parallel    a function of many items in several processes, one thread each,
@@ -21,6 +23,7 @@ from __future__ import annotations
 from . import accel, units
 from .accel import accel_available, accelerated, set_threads
 from .checks import check_cell, check_positions, check_settings, settings_from
+from .disks import DiskUnion, hemisphere_directions, union_of_disks
 from .neighbors import neighbors_within, spanning_cell
 from .parallel import (
     calculator_parallel_safe,
@@ -42,6 +45,7 @@ from .primitives import (
 )
 
 __all__ = [
+    "DiskUnion",
     "accel",
     "accel_available",
     "accelerated",
@@ -51,6 +55,7 @@ __all__ = [
     "check_positions",
     "check_settings",
     "effective_workers",
+    "hemisphere_directions",
     "kabsch_align",
     "kabsch_rotation",
     "minimum_image",
@@ -65,6 +70,7 @@ __all__ = [
     "settings_from",
     "spanning_cell",
     "trapezoid",
+    "union_of_disks",
     "unit_vector",
     "units",
 ]

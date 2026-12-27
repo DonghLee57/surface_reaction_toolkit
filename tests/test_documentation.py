@@ -14,7 +14,8 @@ BLOCK = re.compile(r"(<!-- not run: .+? -->\n)?```python\n(.*?)```", re.DOTALL)
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("name", ["README.md", "docs/USER_GUIDE.md"])
+@pytest.mark.parametrize("name", ["README.md", "docs/USER_GUIDE.md",
+                                  "docs/MSDEP_CROSS_AUDIT.md"])
 def test_the_programs_run(name):
     text = (ROOT / name).read_text(encoding="utf-8")
     blocks = list(BLOCK.finditer(text))
@@ -29,7 +30,7 @@ def test_the_programs_run(name):
 
 
 @pytest.mark.parametrize("name", ["README.md", "docs/USER_GUIDE.md", "docs/MODULE_MAP.md",
-                                  "docs/MSDEP_HANDOFF.md"])
+                                  "docs/MSDEP_HANDOFF.md", "docs/MSDEP_CROSS_AUDIT.md"])
 def test_every_name_of_the_library_exists(name):
     """``layer.module.name`` and ``layer.name`` in code marks can be found."""
     import importlib
