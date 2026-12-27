@@ -29,6 +29,9 @@ accel = ["pybind11>=2.12"]
 # ruff is pinned: its default rule set changes between versions
 dev = ["pytest>=7", "pytest-xdist>=3", "ruff==0.16.4"]
 
+[project.scripts]
+srxnkit-studio = "srxnkit.studio:main"
+
 [tool.setuptools.dynamic]
 version = {attr = "srxnkit.__version__"}
 
@@ -36,7 +39,7 @@ version = {attr = "srxnkit.__version__"}
 include = ["srxnkit*"]
 
 [tool.setuptools.package-data]
-srxnkit = ["numerics/kernels.cpp"]
+srxnkit = ["numerics/kernels.cpp", "studio_ui.html"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

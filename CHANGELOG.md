@@ -27,6 +27,8 @@
   precursor still reaches (after arXiv:2610.22911); `surfaces.steric_fit`: whether a rigid
   molecule has room on one site or two, on any surface. `surfaces.find_ligands`: ligands
   with all they hold, as sites.
+- `python -m srxnkit.studio`: a page in the browser that shows structures, bands and results,
+  colors atoms by role, and edits and saves structures. Nothing else to install.
 - The scope in writing: thermochemistry, rates, Monte Carlo and deposition cycles belong to
   `msdep`, a package built on this one (`docs/MSDEP_HANDOFF.md`, `tests/test_scope.py`).
   Monte Carlo and deposition cycles were in the repository between releases and are now in

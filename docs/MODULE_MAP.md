@@ -1,7 +1,7 @@
 # Module map
 
-What each module answers and which function to call: 111 modules, 18.0 k lines
-of code (27.6 k with docstrings and comments), and 415 lines of C++.  Look here before writing a helper; change the entry with the code.
+What each module answers and which function to call: 113 modules, 18.8 k lines
+of code (28.7 k with docstrings and comments), and 415 lines of C++.  Look here before writing a helper; change the entry with the code.
 
 ## Where things are
 
@@ -18,6 +18,7 @@ of code (27.6 k with docstrings and comments), and 415 lines of C++.  Look here 
 | `atoms` | 2516 | all of the above on ASE structures, with artifacts; are two structures one |
 | `surfaces` | 3839 | slabs, sites, coordination, dangling bonds, placement, candidates, coverage; whether a molecule fits, what an inhibitor blocks |
 | `networks` | 2358 | a network generated, relaxed, pruned, banded, drawn |
+| `studio`, `studio_ops` | 758 | beside the layers, imported by none: a page in the browser (`studio_ui.html`) that shows and edits structures; its edits on plain structures |
 
 ## Scope
 

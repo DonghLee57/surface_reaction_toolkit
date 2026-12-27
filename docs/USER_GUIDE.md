@@ -10,6 +10,7 @@ each part of the library, are in [`examples/`](../examples/README.md).
 - [3. Core data structures](#3-core-data-structures)
 - [4. Workflows](#4-workflows)
   - [4.6 What each atom is for: roles](#46-what-each-atom-is-for-roles)
+  - [4.8 Interactive Viewer & Editor (`srxnkit.studio`)](#48-interactive-viewer--editor-srxnkitstudio)
 - [5. The layers](#5-the-layers)
 - [6. Reading a result that is not trusted](#6-reading-a-result-that-is-not-trusted)
 - [7. Troubleshooting](#7-troubleshooting)
@@ -576,6 +577,54 @@ print(held, report.accessible_sites, round(report.blocking_efficiency, 2))
   only: raise `orientation_tries`.
 - **Which sites an inhibitor takes** at a temperature and a pressure is for `msdep`
   ([8.2](#82-what-msdep-imports)).
+
+### 4.8 Interactive Viewer & Editor (`srxnkit.studio`)
+
+```sh
+python -m srxnkit.studio examples/
+```
+
+serves one page to the browser of this computer (`srxnkit-studio` is the same command).  On
+a server without a screen, start it there and forward the port from your own computer, then
+open `http://localhost:8765`:
+
+```sh
+python -m srxnkit.studio runs/ --no-browser --port 8765
+ssh -L 8765:localhost:8765 user@host
+```
+
+- **Files.**  Every `.extxyz`, `.xyz` and `.cif` below the folder, and every folder of
+  results with a `manifest.json`: its verdicts with what each does not see, its table, its
+  figures.
+- **View.**  Drag to turn, Ctrl+drag or the right button to shift, wheel to zoom.  Click an
+  atom for its place, its role and its distance from the last one; Shift+click selects
+  several.  Color, opacity and visibility are set for each role.  A band plays with the
+  energy and the largest force of each frame.
+- **Edit.**  Add, move and delete atoms, assign roles and groups, or guess the roles from
+  the bonds; undo and redo.  Red rings mark atoms that are too near each other.
+- **Save.**  Only as `.extxyz`, with the roles.  The other frames of the file stay as they
+  are, letter by letter.  When atoms were moved, added or deleted, the energy and the forces
+  of that frame are left out, for they belong to another structure.  A file that another
+  program has changed since is not overwritten.
+- **Who can reach it.**  Nothing outside the folder is read or written, and only this
+  computer is answered.  Others with an account on it can reach the port: `--token` asks
+  for a secret that is in the address it prints.  `--host` opens it to the network,
+  unencrypted; prefer `ssh`.
+
+The edits are plain functions in `srxnkit.studio_ops`, for use without a browser:
+
+```python
+from ase.build import fcc111
+from srxnkit.studio_ops import apply_structure_edit, close_contacts
+
+slab = fcc111("Cu", (3, 3, 3), vacuum=8.0)
+slab, roles = apply_structure_edit(slab, None, dict(
+    action="add_atom", symbol="O", relative_to=18, offset_A=(0, 0, 1.0)))
+print(close_contacts(slab)[0][:2])                     # (18, 27): too near
+slab, roles = apply_structure_edit(slab, roles, dict(
+    action="move_atoms", indices=[27], delta_A=(0, 0, 0.8)))
+assert not close_contacts(slab)
+```
 
 ## 5. The layers
 
