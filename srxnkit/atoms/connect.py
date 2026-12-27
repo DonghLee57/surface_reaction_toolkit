@@ -10,7 +10,10 @@ pair of known minima to join. Each cycle then does three things:
 
 * a climbing-image band runs between the pair, and further ones between two of
   its images when a bond jumps across them beside the top;
-* **every** interior maximum of the band is refined to a saddle (dimer or
+* a maximum with bonds that neither end has is relaxed. If it keeps them, it is a
+  shallow intermediate between two saddles closer than the images: it joins the
+  database, and the next bands run to it instead;
+* **every** other interior maximum of the band is refined to a saddle (dimer or
   P-RFO). A candidate is kept only if it converged with a negative
   curvature;
 * each new saddle is descended both ways, and the minima it reaches join the
@@ -69,6 +72,7 @@ from .connection_database import (
     restored_cycles,
     restored_exploration,
     same_by_bonds,
+    sorted_maxima,
     written_band,
 )
 from .endpoints import aligned_endpoints, prepared_final
@@ -215,7 +219,7 @@ class _Search:
 
     def _band_maxima(self, cycle: dict, label: str, report: GuardReport) -> list:
         """The band of ``cycle`` run: ``(band, image, whether a finer band)`` of
-        each maximum to refine."""
+        each maximum to refine; none when one of them is an intermediate."""
         opt, objective, counted, kind = self.options, self.objective, self.counted, self.kind
         a, b = cycle["pair"]
         xa_stored = self.graph.minima[a].x
@@ -229,17 +233,25 @@ class _Search:
             objective, counted, kind, xa, xb, images, opt.settings, report,
             tag=label, interpolation=cycle["interpolation"], string_record=string_record,
             start_record=start_record)
-        top, peak, resolution, _ = resolved_top(
-            objective, counted, kind, ends[0], b_aligned, band, record["peak_index"],
-            opt.settings, report, max_bands=opt.max_bands, tag=label)
         cycle["band"] = {k: record[k] for k in (
             "converged", "steps", "force_calls", "climbing_index", "climb_stopped", "maxima",
             "energies_eV", "forward_barrier_eV")}
         if self.workdir is not None:
             cycle["band"]["images"] = written_band(self.workdir, self.tag, cycle["cycle"],
                                                    frames)
-        cycle["band"]["resolution"] = resolution
-        tops = [(band, index, False) for index in record["maxima"][:opt.max_candidates]]
+        maxima, cycle["rests"] = sorted_maxima(
+            self.graph, objective, counted, kind, band.images,
+            record["maxima"][:opt.max_candidates])
+        if cycle["rests"]:
+            # every way from a to b along this band leads through them: the bands to
+            # them show the other maxima better, and a second one from a to b nothing
+            while self.graph.attempts(a, b) < opt.max_attempts:
+                self.graph.record_attempt(a, b)
+            return []
+        tops = [(band, index, False) for index in maxima]
+        top, peak, cycle["band"]["resolution"], _ = resolved_top(
+            objective, counted, kind, ends[0], b_aligned, band, record["peak_index"],
+            opt.settings, report, max_bands=opt.max_bands, tag=label)
         if top is not band:              # the highest one, or one the band did not show
             tops[:1] = [(top, peak, True)]
         return tops

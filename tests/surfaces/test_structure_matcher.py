@@ -3,6 +3,7 @@ that are not, with the reason."""
 
 import numpy as np
 import pytest
+from every_case import every
 
 pytest.importorskip("ase")
 pytest.importorskip("spglib")
@@ -64,10 +65,10 @@ def _laid_on(first, second, match):
     assert sorted(match.permutation) == list(range(len(first)))
 
 
-@pytest.mark.parametrize("how", [
+@every("how", [
     ("renumbered",), ("wrapped",), ("moved",), ("other vectors",), ("turned",),
     ("renumbered", "wrapped", "moved", "other vectors", "turned")], ids="+".join)
-@pytest.mark.parametrize("label", ["top1", "hollow3-L1"])
+@every("label", ["top1", "hollow3-L1"])
 def test_one_adsorbate_described_twice(label, how):
     slab = _slab()
     first = _on(slab, _site(slab, label), 20.0)
@@ -174,8 +175,8 @@ def test_the_reason_is_said():
     assert "match.bonds" in _reasons(match_structures(one, split))
 
 
-@pytest.mark.parametrize("name", ["CH3OH", "CH3CH2OH", "C6H6", "CO2", "CO", "O", "CH4",
-                                  "C2H2", "SF6"])
+@every("name", ["CH3OH", "CH3CH2OH", "C6H6", "CO2", "CO", "O", "CH4",
+                "C2H2", "SF6"])
 def test_a_molecule_is_itself_however_it_lies(name):
     from ase.collections import g2
     first = molecule(name) if name in g2.names else Atoms(

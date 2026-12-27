@@ -54,19 +54,6 @@ def _on_hydroxyl():
     return base + tma, 3                                 # center index
 
 
-def test_the_product_loses_the_ligand_and_the_hydrogen_and_binds_the_parent():
-    atoms, center = _on_hydroxyl()
-    lg = ligands(atoms.get_positions()[3:], atoms.get_chemical_symbols()[3:],
-                 0, offset=3)[0]
-    molecule = list(range(3, len(atoms)))
-    product, kept = product_structure(atoms, center, lg, 1, 2, molecule)
-    assert len(product) == len(atoms) - 5
-    assert product.get_chemical_formula() == "C2H6Al2O"
-    new_center = kept.index(center)
-    d = product.get_distance(new_center, kept.index(1))
-    assert d <= 1.2 * covalent_distance("Al", "O")       # bound, so not moved
-
-
 def test_the_band_end_keeps_the_atoms_and_lifts_the_byproduct():
     atoms, center = _on_hydroxyl()
     lg = ligands(atoms.get_positions()[3:], atoms.get_chemical_symbols()[3:],

@@ -19,7 +19,7 @@ import sys
 from importlib.util import resolve_name
 from pathlib import Path
 
-import pytest
+from every_case import every
 
 import srxnkit
 
@@ -119,7 +119,7 @@ def test_no_two_modules_import_each_other():
     assert not _mutual_imports(_modules())
 
 
-@pytest.mark.parametrize("source", [
+@every("source", [
     "from .neighbor import _hidden", "from srxnkit.numerics.neighbor import _hidden",
     "def f():\n    from . import neighbor\n    return neighbor._hidden()"])
 def test_a_private_name_of_another_module_is_seen(source):
@@ -143,7 +143,7 @@ def test_each_layer_imports_only_the_layers_below_it():
     assert not bad, bad
 
 
-@pytest.mark.parametrize("source, module", [
+@every("source, module", [
     ("from srxnkit import networks", "srxnkit.numerics.probe"),
     ("from .. import networks", "srxnkit.numerics.probe"),
     ("from ..networks import states", "srxnkit.numerics.probe"),
@@ -157,7 +157,7 @@ def test_the_check_catches_each_kind_of_bad_import(source, module):
     assert list(_violations(module, package, ast.parse(source)))
 
 
-@pytest.mark.parametrize("source", [
+@every("source", [
     "import numpy as np",
     "from scipy.optimize import minimize",
     "from ase.mep.neb import idpp_interpolate",

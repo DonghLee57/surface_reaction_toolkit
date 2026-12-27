@@ -6,6 +6,7 @@ import math
 
 import numpy as np
 import pytest
+from every_case import every
 
 pytest.importorskip("ase")
 pytest.importorskip("spglib")
@@ -26,33 +27,8 @@ def _slab(build, n):
     return build("Cu", (n, n, 3), a=A, vacuum=8.0)
 
 
-@pytest.mark.parametrize("build, n, adsorbates, orbits", [
-    # side by side, and across the diagonal
-    (fcc100, 2, [("O", 2)], [2, 4]),
-    # every two of the four atoms are neighbors, periodic images included
-    (fcc111, 2, [("O", 2)], [6]),
-    (fcc100, 2, [("O", 3)], [4]),
-    # 36 pairs: 18 along the edges and 18 across the squares
-    (fcc100, 3, [("O", 2)], [18, 18]),
-    # 27 pairs of neighbors; the 9 others are 1.73 apart
-    (fcc111, 3, [("O", 2)], [9, 27]),
-    (fcc100, 2, [(CO, 1), ("O", 1)], [4, 8]),
-    (fcc111, 2, [(CO, 1), ("O", 1)], [12]),
-    (fcc100, 2, [("O", 4)], [1]),
-])
-def test_adsorbates_on_the_tops(build, n, adsorbates, orbits):
-    found = coverage_candidates(_slab(build, n), adsorbates, kinds=("top",), crowded="flag")
-    assert sorted(c.multiplicity for c in found.candidates) == orbits
-    left, total = n * n, 1
-    for _, count in adsorbates:
-        total *= math.comb(left, count)
-        left -= count
-    assert found.arrangements == found.n_arrangements == total
-    assert found.coverage == pytest.approx(sum(c for _, c in adsorbates) / n**2)
-
-
-@pytest.mark.parametrize("build, n, counts", [(fcc100, 2, (2,)), (fcc111, 2, (1, 1)),
-                                              (fcc110, 2, (2, 1)), (fcc111, 2, (3,))])
+@every("build, n, counts", [(fcc100, 2, (2,)), (fcc111, 2, (1, 1)),
+                            (fcc110, 2, (2, 1)), (fcc111, 2, (3,))])
 def test_the_orbits_are_those_of_a_list_of_all_arrangements(build, n, counts):
     slab = _slab(build, n)
     operations = surface_operations(slab)

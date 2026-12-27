@@ -4,6 +4,7 @@ import itertools
 
 import numpy as np
 import pytest
+from every_case import every
 
 pytest.importorskip("ase")
 from ase import Atoms
@@ -46,7 +47,7 @@ def _top(slab):
     return int(np.argmax(slab.positions[:, 2]))
 
 
-@pytest.mark.parametrize("build, size, plane, cn, gcn", [
+@every("build, size, plane, cn, gcn", [
     (fcc111, (1, 1, 5), (1, 1, 1), 9, (6 * 9 + 3 * 12) / 12),
     (fcc100, (1, 1, 5), (1, 0, 0), 8, (4 * 8 + 4 * 12) / 12),
     (fcc110, (1, 1, 7), (1, 1, 0), 7, (2 * 7 + 4 * 11 + 1 * 12) / 12),
@@ -60,7 +61,7 @@ def test_the_outermost_atom_of_a_facet(build, size, plane, cn, gcn):
     assert found.cn[top] == cn and found.gcn[top] == pytest.approx(gcn)
 
 
-@pytest.mark.parametrize("plane", [(5, 3, 1), (3, 1, 1), (3, 2, 1), (2, 1, 0)])
+@every("plane", [(5, 3, 1), (3, 1, 1), (3, 2, 1), (2, 1, 0)])
 def test_every_exposed_atom_of_a_stepped_or_kinked_facet(plane):
     """An atom ``n`` layers down of the half crystal, for every ``n`` that is not
     yet bulk."""
@@ -82,7 +83,7 @@ def test_every_exposed_atom_of_a_stepped_or_kinked_facet(plane):
     assert got == want and len(want) > 3
 
 
-@pytest.mark.parametrize("build, plane, sites", [
+@every("build, plane, sites", [
     (fcc111, (1, 1, 1), {("bridge", 2): ([(0, 0, 0), (1, -1, 0)], 18),
                          ("hollow", 1): ([(0, 0, 0), (1, -1, 0), (1, 0, -1)], 22),
                          ("hollow", 2): ([(0, 0, 0), (1, -1, 0), (0, -1, 1)], 22)}),
@@ -144,9 +145,9 @@ def _described(slab, how, rng):
     return out
 
 
-@pytest.mark.parametrize("how", ["2x2", "turned", "moved", "renumbered", "skewed"])
-@pytest.mark.parametrize("build", [lambda: fcc211("Pt", (3, 1, 4), a=3.92, vacuum=8.0),
-                                   vacancy_111])
+@every("how", ["2x2", "turned", "moved", "renumbered", "skewed"])
+@every("build", [lambda: fcc211("Pt", (3, 1, 4), a=3.92, vacuum=8.0),
+                 vacancy_111])
 def test_the_numbers_are_those_of_the_surface_not_of_its_cell(build, how):
     slab = build()
     other = _described(slab, how, np.random.default_rng(5))

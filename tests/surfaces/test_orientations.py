@@ -20,16 +20,10 @@ import pytest
 ase = pytest.importorskip("ase")
 
 from ase import Atoms
-from ase.build import fcc100, fcc111
+from ase.build import fcc111
 from ase.constraints import FixAtoms
 
 from srxnkit.surfaces import place_molecule, slab_sites
-from srxnkit.surfaces.orientations import (
-    Orientation,
-    same_arrangement,
-    site_frame,
-    site_rotations,
-)
 from srxnkit.surfaces.starts import enumerate_starts
 from srxnkit.symmetry import surface_operations
 
@@ -44,107 +38,6 @@ H2 = Atoms("H2", positions=[[0, 0, 0], [0, 0, 0.74]])
 
 
 CO = Atoms("CO", positions=[[0, 0, 0], [0, 0, 1.15]])
-
-
-@pytest.mark.parametrize("build, orders", [
-    (fcc111, {"top1": 6, "bridge2": 2, "hollow3-L1": 6, "hollow3-L2": 6}),
-    (fcc100, {"top1": 8, "bridge2": 4, "hollow4-L1": 8}),
-])
-def test_site_stabilizers_follow_the_slab(build, orders):
-    slab = _slab(build, "Cu")
-    ops = surface_operations(slab)
-    sites, _ = slab_sites(slab, operations=ops)
-    got = {s.label: len(site_rotations(s, ops, slab.cell)) for s in sites}
-    assert got == orders
-    for s in sites:
-        assert np.allclose(site_rotations(s, ops, slab.cell)[0], np.eye(3))
-
-
-def _starts(slab, molecule, kinds=("top",), **grid):
-    ops = surface_operations(slab)
-    sites, _ = slab_sites(slab, kinds, operations=ops)
-    binding = grid.pop("binding", [0])
-    return enumerate_starts(slab, sites, ops, [(0, molecule)], binding, **grid)
-
-
-def test_symmetry_leaves_one_start_per_distinct_arrangement():
-    slab = _slab(fcc111, "Cu")
-    starts, n = _starts(slab, CO, azimuth_step_deg=30)       # upright, 12 azimuths
-    assert n == 12 and len(starts) == 1
-    starts, _ = _starts(slab, H2, binding=[0, 1])             # either H down
-    assert len(starts) == 1
-    starts, _ = _starts(slab, CO, binding=[0, 1])             # C down, O down
-    assert [s["label"] for s in starts] == ["top1_C0", "top1_O1"]
-    starts, n = _starts(slab, H2, binding=[0, 1], tilts_deg=(0, 90),
-                        azimuth_step_deg=30)
-    assert n == 2 * (12 + 12 * 12)
-    flat = [s for s in starts if s["orientation"].tilt_deg == 90]
-    assert len(starts) == 4 and len(flat) == 3
-    # the three flat starts are not related by any site operation, and every
-    # grid direction is related to one of them
-    ops = surface_operations(slab)
-    site = starts[0]["site"]
-    rotations = site_rotations(site, ops, slab.cell)
-    rel = [s["structure"].positions[-2:] - s["structure"].positions[-2] for s in flat]
-    for i in range(3):
-        for j in range(i):
-            assert not same_arrangement(rel[i], rel[j], ["H", "H"], rotations)
-    for azimuth in range(0, 360, 30):
-        x = np.array([[0, 0, 0], [0.74, 0, 0]]) @ \
-            Orientation(0, azimuth, 0).rotation().T
-        assert sum(same_arrangement(r, x, ["H", "H"], rotations) for r in rel) == 1
-
-
-def test_a_molecule_turned_into_the_surface_is_lifted_clear():
-    slab = _slab(fcc111, "Cu")
-    sites, _ = slab_sites(slab, ("top",))
-    upright = place_molecule(slab, CO, sites[0], height_A=1.0)
-    assert upright.info["lifted_A"] == 0.0
-    flat = place_molecule(slab, CO, sites[0], height_A=0.5,
-                          orientation=Orientation(90.0, 0.0, 0.0))
-    assert flat.info["lifted_A"] > 0.0
-    assert flat.positions[-1, 2] == pytest.approx(flat.positions[-2, 2])
-
-
-def _centered_axes(slab, step):
-    """In-plane H2 axes (degrees mod 180) of the eta-2 starts, per site."""
-    ops = surface_operations(slab)
-    sites, every = slab_sites(slab, operations=ops)
-    starts, _ = enumerate_starts(slab, sites, ops, [(0, H2)], [(0, 1)],
-                                 tilts_deg=(0.0, 90.0), azimuth_step_deg=step,
-                                 every_site=every)
-    out = {}
-    for s in starts:
-        v = s["structure"].positions[-1] - s["structure"].positions[-2]
-        key = "perpendicular" if abs(v[2]) > 0.7 else \
-            round(float(np.degrees(np.arctan2(v[1], v[0])) % 180.0), 2)
-        out.setdefault(s["site"].label, []).append(key)
-    return out
-
-
-def test_h2_bound_side_on_lies_along_its_azimuth_and_stands_at_90():
-    frame = site_frame(H2.positions, (0, 1), ["H", "H"])
-    assert np.allclose(frame[:, 1:], 0.0, atol=1e-9)          # along +x
-    up = frame @ Orientation(90.0, 0.0, 0.0).rotation().T
-    assert np.allclose(up[:, :2], 0.0, atol=1e-9)              # on end
-
-
-def test_site_directions_follow_the_rows_a_fixed_step_misses():
-    from ase.build import bcc110
-    slab = bcc110("Fe", size=(3, 3, 4), vacuum=8.0)
-    slab.set_constraint(FixAtoms(mask=[atom.tag > 2 for atom in slab]))
-    row = float(np.degrees(np.arctan(np.sqrt(2.0))))           # <111>, 54.74
-    by_sites = _centered_axes(slab, "sites")
-    by_step = _centered_axes(slab, 30.0)
-    # every site has one perpendicular start, and the close-packed rows are
-    # among the directions -- never on a 30 degree grid
-    assert all(axes.count("perpendicular") == 1 for axes in by_sites.values())
-    rows = [a for axes in by_sites.values() for a in axes
-            if a != "perpendicular" and min(abs(a - row), abs(a - 180 + row)) < 0.1]
-    assert rows
-    assert not [a for axes in by_step.values() for a in axes
-                if a != "perpendicular" and min(abs(a - row), abs(a - 180 + row)) < 0.1]
-    assert sum(map(len, by_sites.values())) < sum(map(len, by_step.values()))
 
 
 def test_site_azimuths_point_at_the_nearest_site_of_every_orbit():

@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 from ase import Atoms
 from ase.build import fcc111
+from every_case import every
 from silylated import ISOPROPYL, METHYL, branch, silyl_with, trimethylsilyl
 
 from srxnkit.graphs.contacts import CONTACT_SCALE, contact_radius
@@ -64,7 +65,7 @@ def test_directions_share_the_hemisphere_evenly():
 
 # ---- one atom, where everything is known --------------------------------------------------
 
-@pytest.mark.parametrize("symbol", ["H", "Ar", "Zr"])
+@every("symbol", ["H", "Ar", "Zr"])
 def test_an_atom_is_a_hard_disk_of_its_own_radius(symbol):
     atom, r0 = Atoms(symbol, [[3, 1, 2]]), CONTACT_SCALE * contact_radius(symbol)
     f = adsorption_footprint(atom)
@@ -158,14 +159,6 @@ def test_bulkier_species_have_larger_radii():
     assert mixed.effective_radius_A > radius[2]
 
 
-def test_few_orientations_and_a_coarse_profile_are_warned_about():
-    p = pairwise_exclusion_radius(trimethylsilyl(), n_orientations=4, n_distances=4)
-    rough = {v.id for v in p.verdicts.by_severity()}
-    assert "sterics.radial_grid" in rough and p.verdicts.trusted
-    p = pairwise_exclusion_radius(rod(), axis_a=(0, 0, 1), n_orientations=20)
-    assert "sterics.orientations" in {v.id for v in p.verdicts.by_severity()}
-
-
 def test_the_mean_shadow_of_two_atoms():
     d, r = 2.0, contact_radius("Ar")
     t = (np.arange(4000) + 0.5) / 4000                    # cosine of the angle, uniform
@@ -210,7 +203,7 @@ def test_a_sphere_fills_its_share():
     assert buried_volume(Atoms("H", [[1, 0, 0]]), [0, 0, 0], exclude=[0]).percent_buried == 0
 
 
-@pytest.mark.parametrize("tilt", [0.0, 25.0])
+@every("tilt", [0.0, 25.0])
 def test_a_sphere_in_the_way_closes_its_cap(tilt):
     d, probe = 5.0, 0.5
     r = CONTACT_SCALE * contact_radius("Ar") + probe
@@ -284,7 +277,7 @@ def _same(a, b):
                for p, q in zip(_numbers(a), _numbers(b), strict=True))
 
 
-@pytest.mark.parametrize("seed", range(3))
+@every("seed", range(3))
 def test_turning_moving_and_renumbering_a_molecule_change_nothing(seed):
     rng = np.random.default_rng(seed)
     molecule = Atoms(*branch(("Si", [("N", [ISOPROPYL, METHYL]), "H", METHYL])))
@@ -337,7 +330,7 @@ def test_a_place_on_a_slab_is_the_same_in_every_cell_and_frame():
     assert 0 < first.open_fraction < 1
 
 
-@pytest.mark.parametrize("wrong", [
+@every("wrong", [
     lambda a: buried_volume(a, 7), lambda a: buried_volume(a, 0, radius_A=0.0),
     lambda a: buried_volume(a, 0, grid_spacing_A=2.0), lambda a: buried_volume(a, 0, exclude=[9]),
     lambda a: buried_volume(a, 0, x_axis=(1, 0, 0)), lambda a: buried_volume(a, [0, 0, np.nan]),

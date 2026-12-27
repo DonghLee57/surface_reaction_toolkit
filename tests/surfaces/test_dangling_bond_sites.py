@@ -3,6 +3,7 @@ on any other site."""
 
 import numpy as np
 import pytest
+from every_case import every
 
 ase = pytest.importorskip("ase")
 
@@ -109,7 +110,7 @@ def test_dangling_bonds_are_sites_with_their_own_orbits(slab):
     assert len({s.orbit for s in both}) == len(both)    # families numbered apart
 
 
-@pytest.mark.parametrize("name, expected", [("NH3", 3), ("H2O", 4)])
+@every("name, expected", [("NH3", 3), ("H2O", 4)])
 def test_starts_are_reduced_by_the_molecule_and_the_bond_symmetry(slab, name, expected):
     """A 30-degree grid about the bond gives 12 turns; the molecule's own
     rotation axis (C3 for NH3, C2 for H2O) and the mirror through the bond

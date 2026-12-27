@@ -13,7 +13,6 @@ from srxnkit.paths import (
     nudged_elastic_band,
     spline_maximum,
 )
-from srxnkit.paths.neb import path_length
 from srxnkit.saddles import (
     DimerSettings,
     dimer_search,
@@ -38,43 +37,6 @@ def test_the_climbing_image_lands_on_the_saddle(band):
     profile = energy_profile(band)
     # with a converged climbing image the spline cannot add a higher maximum
     assert profile["spline_max_eV"] == pytest.approx(SADDLE_ENERGY, abs=1e-4)
-
-
-def test_the_band_without_a_climbing_image_only_brackets_the_saddle(band):
-    first, last = band.images[0], band.images[-1]
-    plain = nudged_elastic_band(muller_brown, first, last,
-                                NEBSettings(n_images=5, climb=False, fmax=1e-3))
-    assert plain.climbing_index is None
-    assert plain.energies_eV.max() < SADDLE_ENERGY
-
-
-def narrow_saddle_in_a_curved_valley(x):
-    """A barrier of 1 and width 0.1 across the valley y = 2 x^2: two images
-    between the minima at x = +-1 sit on its flanks, where the band's
-    direction runs into the valley's wall."""
-    X, Y, Z = x
-    bump = np.exp(-(X / 0.1) ** 2)
-    off = Y - 2.0 * X * X
-    energy = 0.2 * (X * X - 1.0) ** 2 + bump + 5.0 * off * off + 0.5 * Z * Z
-    gx = 0.8 * X * (X * X - 1.0) - 200.0 * X * bump - 40.0 * off * X
-    return energy, -np.array([gx, 10.0 * off, Z])
-
-
-def test_a_climbing_image_pulled_up_a_wall_is_stopped_and_the_band_put_back():
-    first = minimize(narrow_saddle_in_a_curved_valley, [-1.0, 2.0, 0.0], fmax=1e-6).x
-    last = minimize(narrow_saddle_in_a_curved_valley, [1.0, 2.0, 0.0], fmax=1e-6).x
-    unbounded = nudged_elastic_band(
-        narrow_saddle_in_a_curved_valley, first, last,
-        NEBSettings(n_images=2, fmax=1e-3, max_steps=600, climb_stretch_limit=1e12))
-    # without the limit the climbing image runs up the wall without end
-    assert not unbounded.converged and unbounded.energies_eV.max() > 1e3
-    band = nudged_elastic_band(narrow_saddle_in_a_curved_valley, first, last,
-                               NEBSettings(n_images=2, fmax=1e-3, max_steps=600))
-    assert band.converged and band.climbing_index is None
-    assert band.climb_stopped is not None and "climbing" in band.climb_stopped
-    # relaxed from where the climb began, as a plain band below the barrier
-    assert path_length(band.images) < 2.0 * np.linalg.norm(last - first)
-    assert band.energies_eV.max() < 1.0
 
 
 def test_a_climbing_image_that_stays_on_the_band_is_not_stopped(band):

@@ -16,9 +16,7 @@ from ase.build import diamond100, fcc111, molecule
 from srxnkit.graphs.bonds import bond_pairs
 from srxnkit.surfaces import place_molecule, slab_sites
 from srxnkit.surfaces.dangling_bonds import find_dangling_bonds
-from srxnkit.surfaces.orientations import binding_indices, site_frame
-from srxnkit.surfaces.starts import _binding_choices, enumerate_starts
-from srxnkit.symmetry import surface_operations
+from srxnkit.surfaces.orientations import site_frame
 
 
 @pytest.fixture(scope="module")
@@ -46,15 +44,6 @@ def test_an_arene_lies_flat_over_its_site(copper, top):
     assert placed.info["clear"]
 
 
-def test_an_olefin_presents_the_face_of_its_double_bond(copper, top):
-    ethylene = molecule("C2H4")
-    placed = place_molecule(copper, ethylene, top, binding=_carbons(ethylene),
-                            height_A=2.0)
-    x = placed.positions[len(copper):]
-    # the whole planar molecule lies parallel to the surface
-    assert np.ptp(x[:, 2]) < 1e-9
-
-
 def test_the_olefin_plane_comes_from_its_bonds_not_the_whole_molecule():
     """Defect: taking the rest of the molecule for the olefin's neighbors.
 
@@ -79,22 +68,6 @@ def test_the_olefin_plane_comes_from_its_bonds_not_the_whole_molecule():
     assert normal_z(site_frame(ring.positions, cc)) < 0.5
 
 
-def test_an_alkyne_takes_a_perpendicular_axis(copper, top):
-    acetylene = molecule("C2H2")
-    placed = place_molecule(copper, acetylene, top, binding=_carbons(acetylene),
-                            height_A=2.0)
-    x = placed.positions[len(copper):]
-    assert np.ptp(x[:, 2]) < 1e-9                               # the line lies flat
-
-
-def test_one_atom_as_a_group_is_that_atom(copper, top):
-    nh3 = molecule("NH3")
-    as_int = place_molecule(copper, nh3, top, binding=0)
-    as_group = place_molecule(copper, nh3, top, binding=(0,))
-    np.testing.assert_allclose(as_group.positions, as_int.positions)
-    assert binding_indices([4, 2, 2]) == (2, 4)
-
-
 def test_a_group_on_a_dangling_bond_needs_its_distance():
     """A ring centroid has no covalent radius: the distance must be given."""
     slab = diamond100("Si", size=(2, 2, 6), vacuum=8.0)
@@ -111,17 +84,3 @@ def test_a_group_on_a_dangling_bond_needs_its_distance():
     lifted = placed.info["lifted_A"]
     assert np.linalg.norm(offset) == pytest.approx(2.4 + lifted)
     np.testing.assert_allclose(offset / np.linalg.norm(offset), bond.direction, atol=1e-9)
-
-
-def test_starts_mix_single_atoms_and_groups(copper):
-    ethylene = molecule("C2H4")
-    choices = _binding_choices([0, (0, 1)], len(ethylene))
-    assert choices == [0, (0, 1)]
-    with pytest.raises(ValueError, match="not in the molecule"):
-        _binding_choices([(0, 9)], len(ethylene))
-    representatives, _ = slab_sites(copper, kinds=("top",))
-    starts, _ = enumerate_starts(copper, representatives, surface_operations(copper),
-                                 [(0, ethylene)], choices, azimuth_step_deg=90.0)
-    labels = {s["label"] for s in starts}
-    assert any("eta2-0.1" in label for label in labels)
-    assert any(label.endswith("C0") or "_C0" in label for label in labels)

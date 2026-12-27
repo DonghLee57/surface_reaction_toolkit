@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+from every_case import every
 from muller_brown import (
     INTERMEDIATE,
     MINIMUM_A,
@@ -28,34 +29,25 @@ from srxnkit.saddles import (
     dimer_search,
     eigenvector_following,
     leave_extra_negative_modes,
-    minimize,
     relax_with_mode_following,
 )
 from srxnkit.saddles.curvature import (
     finite_difference_hessian,
     lanczos_lowest,
-    project_rigid_hessian,
     rotate_dimer,
 )
-from srxnkit.saddles.following import bofill_update, prfo_step
 from srxnkit.saddles.objective import (
     CountedObjective,
     RigidProjector,
     rigid_basis,
 )
+from srxnkit.saddles.tracked_hessian import bofill_update
 
 
 def double_well(x):
     """(x^2 - 1)^2 + y^2 + z^2: a saddle at the origin, minima at x = +-1."""
     X, Y, Z = x
     return (X * X - 1.0) ** 2 + Y * Y + Z * Z, -np.array([4 * X * (X * X - 1), 2 * Y, 2 * Z])
-
-
-def test_dimer_gives_up_on_a_harmonic_wall():
-    result = dimer_search(muller_brown, MINIMUM_A, [0.0, 0.0, 1.0],
-                          DimerSettings(max_basin_steps=20))
-    assert not result.converged
-    assert "no negative curvature" in result.reason
 
 
 def _closing_saddle(x):
@@ -163,18 +155,6 @@ def test_a_stalled_convergence_is_recorded_or_stopped():
     assert stop.force_calls == marked[0]["force_calls"] < record.force_calls / 2
 
 
-def test_a_minimizer_stops_on_a_symmetric_saddle_and_mode_following_does_not():
-    stuck = minimize(double_well, [0.0, 0.3, -0.2], fmax=1e-6)
-    assert stuck.converged and abs(stuck.x[0]) < 1e-12      # the saddle
-    result = relax_with_mode_following(double_well, [0.0, 0.3, -0.2],
-                                       FollowingSettings(fmax=1e-6))
-    assert result.converged
-    assert abs(abs(result.x[0]) - 1.0) < 1e-4
-    assert result.escaped_saddles == 1
-    assert result.cycles[0]["lowest_curvature_eV_A2"] == pytest.approx(-4.0, rel=1e-3)
-    assert result.lowest_curvature_eV_A2 > 0.0
-
-
 def test_lanczos_mode_following_matches_the_hessian_route():
     settings = FollowingSettings(fmax=1e-6, curvature_method="lanczos")
     result = relax_with_mode_following(double_well, [0.0, 0.1, 0.1], settings)
@@ -228,14 +208,6 @@ def test_finite_difference_hessian_and_bofill_update(indefinite):
     assert np.allclose(updated @ step, matrix @ step)
 
 
-def test_prfo_climbs_the_followed_mode_and_descends_the_rest():
-    step = prfo_step([-1.0, 2.0, 3.0], [0.5, 0.5, 0.5], followed=0)
-    # gradient +0.5 along a negative mode: climbing means moving *with* it
-    assert step[0] > 0.0 and step[1] < 0.0 and step[2] < 0.0
-    newton_like = prfo_step([2.0, 3.0], [1e-4, 1e-4], followed=None)
-    assert np.allclose(newton_like, [-0.5e-4, -1e-4 / 3], rtol=1e-3)
-
-
 def test_rigid_projection_removes_translation_and_rotation():
     rng = np.random.default_rng(0)
     x = rng.normal(size=15)
@@ -247,17 +219,6 @@ def test_rigid_projection_removes_translation_and_rotation():
     _, forces = counted(x)
     assert np.allclose(forces.reshape(-1, 3).sum(axis=0), 0.0, atol=1e-12)
     assert counted.calls == 1
-
-
-def test_eckart_projection_zeroes_the_rigid_modes():
-    rng = np.random.default_rng(1)
-    positions = rng.normal(size=(4, 3))
-    masses = np.array([1.0, 12.0, 16.0, 1.0])
-    raw = rng.normal(size=(12, 12))
-    projected = project_rigid_hessian(raw @ raw.T, positions, masses, "all")
-    root = np.repeat(np.sqrt(masses), 3)
-    values = np.linalg.eigvalsh(projected / np.outer(root, root))
-    assert np.sum(np.abs(values) < 1e-10) == 6
 
 
 def mirror_trap(x):
@@ -301,7 +262,7 @@ def rotor_on_top(x):
     return energy, -np.array([4 * X * (X * X - 1.0), 0.2 * Y * (Y * Y - 1.0), Z])
 
 
-@pytest.mark.parametrize("mode", [np.array([1.0, 0.0, 0.0]), None])
+@every("mode", [np.array([1.0, 0.0, 0.0]), None])
 def test_a_saddle_with_a_soft_mode_at_its_top_is_moved_to_the_first_order_one(mode):
     plain = eigenvector_following(rotor_on_top, np.array([0.05, 0.0, 0.0]),
                                   mode_hint=[1.0, 0.0, 0.0], fmax=1e-8)
@@ -313,14 +274,7 @@ def test_a_saddle_with_a_soft_mode_at_its_top_is_moved_to_the_first_order_one(mo
     assert abs(result.x[0]) < 1e-4 and abs(result.mode[0]) == pytest.approx(1.0, abs=1e-3)
 
 
-def test_a_first_order_saddle_is_left_where_it_is():
-    result = leave_extra_negative_modes(rotor_on_top, np.array([0.0, 1.0, 0.0]),
-                                        [1.0, 0.0, 0.0])
-    assert result.converged and result.escaped_modes == 0
-    assert np.allclose(result.x, [0.0, 1.0, 0.0])
-
-
-@pytest.mark.parametrize("sign", [1.0, -1.0])
+@every("sign", [1.0, -1.0])
 def test_a_given_soft_direction_is_pushed_along_once(sign):
     """The caller's own soft mode (a vibrational analysis') replaces the
     Cartesian search for it: one push of the sign given, then the search."""

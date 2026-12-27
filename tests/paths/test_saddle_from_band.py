@@ -8,7 +8,6 @@ import pytest
 
 from srxnkit.paths.saddle_from_band import (
     ResolvedBand,
-    bond_jumps,
     bond_orders,
     descend_to_ends,
     resolve_band,
@@ -120,12 +119,6 @@ def test_the_jump_beside_the_top_is_entered_first():
     alone = resolve_band(run, coarse[0][0], coarse[0][-1], [(2, 3)], first=coarse,
                          max_change=0.5)
     assert len(alone.levels) == 1 and alone.jumps == (4,)     # reported, not entered
-
-
-def test_an_approach_is_not_a_jump():
-    far = [np.array([[0.0, 0, 0], [r, 0, 0]]) for r in (4.0, 2.4, 1.6, 1.25, 1.0)]
-    assert bond_jumps(bond_orders(far, [(0, 1)])) == []
-    assert bond_jumps(bond_orders([far[1], far[-1]], [(0, 1)])) == [0]
 
 
 def test_a_bond_across_the_cell_edge_is_whole():

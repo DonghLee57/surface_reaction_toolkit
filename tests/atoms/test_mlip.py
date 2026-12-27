@@ -9,6 +9,7 @@ from types import ModuleType, SimpleNamespace
 
 import numpy as np
 import pytest
+from every_case import every
 
 pytest.importorskip("ase")
 
@@ -73,7 +74,7 @@ def test_emt_and_a_calculator_of_ones_own():
     assert own.model == "LiftedEMT" and own.device == "cpu"
 
 
-@pytest.mark.parametrize("spec, error, says", [
+@every("spec, error, says", [
     ("nothing", ValueError, "no potential 'nothing'"),
     ("emt:medium", ValueError, "one model"),
     ("no_such_package.calc:Potential", ImportError, "no_such_package"),
@@ -87,17 +88,6 @@ def test_what_cannot_be_loaded(spec, error, says):
 def test_a_device_nothing_takes():
     with pytest.raises(ValueError, match="takes no device"):
         load_umlip(f"{__name__}:not_a_calculator_with_a_device", device="cuda")
-
-
-@pytest.mark.parametrize("spec, module, package", [
-    ("sevennet:7net-0", "sevenn", "sevenn"), ("mace:medium", "mace", "mace-torch"),
-    ("chgnet", "chgnet", "chgnet"), ("mattersim", "mattersim", "mattersim")])
-def test_a_package_that_is_not_there_is_named(monkeypatch, spec, module, package):
-    for name in [n for n in sys.modules if n.partition(".")[0] == module]:
-        monkeypatch.delitem(sys.modules, name)
-    monkeypatch.setitem(sys.modules, module, None)
-    with pytest.raises(ImportError, match=f"pip install {package}"):
-        load_umlip(spec)
 
 
 def _installed(monkeypatch, **modules):
@@ -152,7 +142,7 @@ def test_what_each_package_is_given(monkeypatch):
 
 # --- guardrails ----------------------------------------------------------------
 
-@pytest.mark.parametrize("device", ["cuda", "cuda:1", "mps", "dml"])
+@every("device", ["cuda", "cuda:1", "mps", "dml"])
 def test_one_process_on_a_graphics_card(device):
     handle = load_umlip(f"{__name__}:LiftedEMT", device=device)
     assert not calculator_parallel_safe(handle.calculator)

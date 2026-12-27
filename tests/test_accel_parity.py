@@ -10,6 +10,7 @@ import sys
 
 import numpy as np
 import pytest
+from every_case import every
 
 from srxnkit.geometry import embed_graph, embedding
 from srxnkit.numerics import (
@@ -58,8 +59,8 @@ def _slab(repeat=6, layers=3):
     return x, cell * [[repeat], [repeat], [1]]
 
 
-@pytest.mark.parametrize("cell", CELLS)
-@pytest.mark.parametrize("pbc", PERIODIC)
+@every("cell", CELLS)
+@every("pbc", PERIODIC)
 def test_the_shortest_image(cell, pbc, both):
     rng = np.random.default_rng(4)
     d = rng.uniform(-25, 25, (40, 130, 3))
@@ -70,9 +71,9 @@ def test_the_shortest_image(cell, pbc, both):
     assert np.array_equal(both(lambda: minimum_image(d[1, 2], CELLS[cell], pbc))[0], slow[1, 2])
 
 
-@pytest.mark.parametrize("cell", CELLS)
-@pytest.mark.parametrize("pbc", PERIODIC)
-@pytest.mark.parametrize("cutoff", [1.7, 5.5])
+@every("cell", CELLS)
+@every("pbc", PERIODIC)
+@every("cutoff", [1.7, 5.5])
 def test_the_neighbors(cell, pbc, cutoff, both):
     x = np.random.default_rng(1).uniform(-0.3, 1.4, (90, 3)) @ CELLS[cell]
     for of in (None, [3, 5, 80], []):
@@ -153,7 +154,7 @@ def test_an_embedding_and_its_energy(both, monkeypatch):
     assert (fast.missing, fast.extra, fast.closest) == (slow.missing, slow.extra, slow.closest)
 
 
-@pytest.mark.parametrize("cell", [None, *CELLS])
+@every("cell", [None, *CELLS])
 def test_images_and_what_they_do_to_the_atoms(cell, both):
     """Halides changing places, in cells they fill and in space."""
     t = np.array([[1, 1, 1], [1, -1, -1], [-1, 1, -1], [-1, -1, 1]]) / np.sqrt(3)
@@ -211,7 +212,7 @@ def test_the_number_of_threads():
             set_threads(wrong)
 
 
-@pytest.mark.parametrize("given, on, threads", [
+@every("given, on, threads", [
     ({"SRXNKIT_NO_ACCEL": "1"}, False, 1),
     ({"SRXNKIT_NO_ACCEL": "0", "OMP_NUM_THREADS": "3"}, None, 3),
     ({"OMP_NUM_THREADS": "4,2"}, None, 4),

@@ -37,12 +37,12 @@ from _common.plotting import (
 )
 
 from srxnkit.atoms import (
+    connected_path,
     load_umlip,
-    minimum_energy_path,
     refine_barrier_with_calculator,
     relax_to_minimum,
 )
-from srxnkit.atoms.band_start import band_start_images, idpp_images, start_report
+from srxnkit.atoms.band_start import idpp_images, start_report
 from srxnkit.geometry import embed_graph
 from srxnkit.graphs import AtomRole, StructureRoles, attach_roles, read_roles
 from srxnkit.graphs.bonds import connected_pieces, molecule_bonds
@@ -52,7 +52,7 @@ from srxnkit.networks import (
     step_ends,
 )
 from srxnkit.paths import NEBSettings, ligand_images
-from srxnkit.saddles import EigenvectorFollowingSettings, FollowingSettings
+from srxnkit.saddles import DimerSettings, FollowingSettings
 from srxnkit.validation.role_checks import role_integrity
 from srxnkit.validation.transition_checks import band_start_sound
 
@@ -284,7 +284,8 @@ def draw_channels(bundle: Bundle, rows: list) -> None:
 
 
 def computed(bundle: Bundle, args, slabs: dict, networks: dict) -> list:
-    """The barrier of each step asked for, by the fast potential and then the accurate one."""
+    """The barriers of each step asked for, by the fast potential and then the accurate one:
+    as many as there are intermediates on the way, and one."""
     fast = load_umlip(args.calculator, device=args.device)
     accurate = load_umlip(args.refine_calculator, device=args.device) \
         if args.refine_calculator else None
@@ -304,32 +305,37 @@ def computed(bundle: Bundle, args, slabs: dict, networks: dict) -> list:
             _, final, _ = step_ends(network, start, edge)
             final = relax_to_minimum(final, fast.calculator, verify=False,
                                      settings=RELAX)["atoms"]
-            images, _ = band_start_images(start, final, IMAGES, range(8, len(start)), tag=tag)
-            step = minimum_energy_path(
-                start, final, fast.calculator, images=images, relabel=False,
-                refine="eigenvector", identity="bond_graph", tag=tag,
-                settings=NEBSettings(n_images=IMAGES, fmax=0.1, max_steps=300),
-                refine_settings=EigenvectorFollowingSettings(fmax=0.03))
-            row = dict(precursor=name, state=network.names[edge.target],
-                       mechanism=edge.family, step=edge.label,
-                       barrier_eV=step["initial_barrier_eV"], refined_barrier_eV=None,
-                       reverse_barrier_eV=step["final_barrier_eV"],
-                       refined_reverse_barrier_eV=None, trusted=step["trusted"])
-            if accurate:
-                step = refine_barrier_with_calculator(
-                    step, accurate, fast_calculator=fast, identity="bond_graph",
-                    relax_settings=RELAX,
-                    open_shell=edge.open_shell, tag=tag)
-                row.update(refined_barrier_eV=step["initial_barrier_eV"],
-                           refined_reverse_barrier_eV=step["final_barrier_eV"],
-                           trusted=step["trusted"])
-            bundle.report.absorb(step["guards"], source=tag)
-            bundle.structure(f"{tag}_path", step["images"])
-            bundle.structure(f"{tag}_saddle", step["atoms"])
-            row["imaginary_modes"] = (step["verification"] or {}).get("order")
-            row["descent"] = " / ".join(str(side["reached"]) for side in
-                                        (step["descent"] or {}).values()) or None
-            rows.append(row)
+            found = connected_path(
+                start, final, fast.calculator, relabel=False, identity="bond_graph",
+                settings=NEBSettings(n_images=IMAGES, fmax=0.05, max_steps=500),
+                refine_settings=DimerSettings(fmax=0.02), tag=tag)
+            bundle.report.absorb(found["guards"], source=tag)
+            shared = dict(precursor=name, state=network.names[edge.target],
+                          mechanism=edge.family, step=edge.label)
+            if found["chain"] is None:
+                rows.append(dict(shared, part="not joined", trusted=False))
+                continue
+            chain, energies = found["atoms"], found["chain"]["energies_eV"]
+            bundle.structure(f"{tag}_path", chain)
+            parts = len(chain) // 2
+            for k in range(parts):
+                low, top, end = energies[2 * k:2 * k + 3]
+                row = dict(shared, part=f"{k + 1} of {parts}", start_eV=low - energies[0],
+                           barrier_eV=top - low, reverse_barrier_eV=top - end,
+                           refined_barrier_eV=None, refined_reverse_barrier_eV=None,
+                           trusted=found["trusted"])
+                if accurate:
+                    refined = refine_barrier_with_calculator(
+                        dict(atoms=chain[2 * k + 1], images=chain[2 * k:2 * k + 3],
+                             initial_barrier_eV=top - low, final_barrier_eV=top - end),
+                        accurate, fast_calculator=fast, identity="bond_graph",
+                        relax_settings=RELAX, open_shell=edge.open_shell, tag=f"{tag}_{k + 1}")
+                    bundle.report.absorb(refined["guards"], source=f"{tag}_{k + 1}")
+                    bundle.structure(f"{tag}_{k + 1}_refined", refined["images"])
+                    row.update(refined_barrier_eV=refined["initial_barrier_eV"],
+                               refined_reverse_barrier_eV=refined["final_barrier_eV"],
+                               trusted=refined["trusted"])
+                rows.append(row)
     if not rows:
         raise SystemExit("no such step: see the table in summary.md of --stage build")
     return rows

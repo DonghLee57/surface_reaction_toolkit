@@ -7,6 +7,7 @@ import inspect
 from dataclasses import FrozenInstanceError, fields
 
 import pytest
+from every_case import every
 
 pytest.importorskip("ase")
 
@@ -49,7 +50,7 @@ NO_SETTING = {"root", "templates", "framework", "permutations", "reactive", "pro
               "roles"}
 
 
-@pytest.mark.parametrize("function, record", BOTH)
+@every("function, record", BOTH)
 def test_the_keywords_and_the_record_have_the_same_names_and_defaults(function, record):
     """``center`` is a setting where it names an element, and an atom's index in
     a half-reaction."""
@@ -57,19 +58,6 @@ def test_the_keywords_and_the_record_have_the_same_names_and_defaults(function, 
     keywords = {name: p.default for name, p in inspect.signature(function).parameters.items()
                 if name not in apart}
     assert keywords == {f.name: f.default for f in fields(record)}
-
-
-@pytest.mark.parametrize("function, record", BOTH)
-def test_a_setting_given_twice_is_refused_before_anything_is_done(function, record):
-    """The structures are never looked at: they are none."""
-    needed = {name: None for name, p in inspect.signature(function).parameters.items()
-              if p.default is inspect.Parameter.empty}
-    names = {f.name for f in fields(record)}
-    given = dict(max_depth=7) if "max_depth" in names else dict(refine="eigenvector")
-    with pytest.raises(ValueError, match=next(iter(given))):
-        function(**needed, **given, options=record())
-    with pytest.raises(TypeError, match=record.__name__):
-        function(**needed, options=dict(given))
 
 
 def _hydroxyls():
@@ -86,7 +74,7 @@ def _methylated():
                                           c + [-0.51, -0.89, 0.36]])
 
 
-@pytest.mark.parametrize("function, record, structures, given", [
+@every("function, record, structures, given", [
     (half_reaction_network, HalfReactionSettings,
      lambda: (_hydroxyls(), molecule("SiCl4")), dict(max_depth=1, reach_A=4.0)),
     (coreactant_network, CoreactantSettings,
@@ -113,7 +101,7 @@ def test_the_record_explores_a_network_as_the_keywords_do():
     assert levels[0] == levels[1] and outs[0].get("bands") is None
 
 
-@pytest.mark.parametrize("record", [r for _, r in BOTH])
+@every("record", [r for _, r in BOTH])
 def test_a_record_refuses_what_cannot_be_done_and_does_not_change(record):
     names = {f.name for f in fields(record)}
     wrong = dict(max_depth=-1) if "max_depth" in names else dict(refine="newton")

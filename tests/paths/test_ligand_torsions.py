@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+from every_case import every
 
 pytest.importorskip("scipy")
 
@@ -49,7 +50,7 @@ def straight(x, y):
     return x + np.linspace(0, 1, 9)[:, None, None] * (y - x)
 
 
-@pytest.mark.parametrize("degrees", [60, 120, 170])
+@every("degrees", [60, 120, 170])
 def test_a_methyl_on_a_slab_turns_about_its_own_bond(degrees):
     """The two methyls of an amide the opposite ways: no turn of the ligand as
     a whole does it, and in straight lines the hydrogens cut through."""

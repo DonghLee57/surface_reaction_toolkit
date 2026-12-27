@@ -69,6 +69,13 @@
 
 ### Fixed
 
+- `atoms.connected_path`: a highest image with bonds that neither end has is relaxed, and
+  where it keeps them it joins the chain as an intermediate. Before, the search was sent to
+  a saddle from inside a shallow minimum and did not converge.
+- `saddles.eigenvector_following` measures the curvature along its mode after every 0.2 A
+  and computes the Hessian again when the updates have its sign wrong; after that it follows
+  a mode that is unstable where it now is. Before, it could climb a stiff bond by 5 eV.
+  `bofill_update` is now in `saddles.tracked_hessian`.
 - `find_groups` on a slab with an inhibitor on it: the atoms of the inhibitor lifted the
   mean height above the groups, and none was found on the upper side. When the slab
   carries roles, the sides are now those of the solid.

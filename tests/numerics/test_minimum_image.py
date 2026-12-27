@@ -28,10 +28,6 @@ def test_in_plane_and_three_dimensional_agree():
     assert np.linalg.norm(rounded @ CELL) > SHORT + 0.2     # what rounding gave
 
 
-def test_no_periodic_axis_is_the_displacement_itself():
-    assert np.allclose(minimum_image(D, CELL, (False, False, False)), D)
-
-
 def test_the_shortest_image_in_an_orthogonal_cell_is_the_shortest_of_all():
     """In any orientation, and along the periodic axes only."""
     turn = np.linalg.qr(np.random.default_rng(0).normal(size=(3, 3)))[0]

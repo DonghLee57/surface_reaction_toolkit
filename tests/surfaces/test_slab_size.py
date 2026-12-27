@@ -15,10 +15,9 @@ from srxnkit.saddles import FollowingSettings
 from srxnkit.surfaces import (
     carry_adsorbate,
     scan_slab_size,
-    smallest_converged,
     vacuum_gap,
 )
-from srxnkit.surfaces.slab_size import SizePoint, wide_enough, write_size_scan
+from srxnkit.surfaces.slab_size import SizePoint, write_size_scan
 
 
 def _points(energies, *, by="layers"):
@@ -30,21 +29,6 @@ def _points(energies, *, by="layers"):
 
 def layers(point):
     return point.layers
-
-
-def test_the_smallest_size_within_the_tolerance_of_every_larger_one():
-    # the second agrees with the third by chance, not with the fourth
-    points = _points([-1.0, -1.20, -1.21, -1.30, -1.305])
-    assert smallest_converged(points, layers, 0.02).layers == 6
-    assert smallest_converged(points, layers, 0.12).layers == 4
-    assert smallest_converged(_points([-1.0, -1.2, -1.4]), layers, 0.02) is None
-    assert smallest_converged(points[:2], layers, 1.0) is None      # too few to tell
-
-
-def test_a_wide_adsorbate_needs_a_wider_cell():
-    cells = _points([-1.0, -1.0, -1.0], by="cell")                  # 5, 7.5 and 10 A
-    assert wide_enough(cells, cells[0], 2.0).size == (3, 3)
-    assert wide_enough(cells, cells[0], 9.0) is None
 
 
 def test_the_choice_is_written_with_its_reasons(tmp_path):

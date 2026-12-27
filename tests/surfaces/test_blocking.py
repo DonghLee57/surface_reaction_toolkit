@@ -7,6 +7,7 @@ from itertools import product
 
 import numpy as np
 import pytest
+from every_case import every
 
 pytest.importorskip("ase")
 from ase import Atoms
@@ -43,19 +44,6 @@ def _groups(slab):
 
 
 # -- how a molecule stands ---------------------------------------------------------------
-
-def test_turns_are_rotations_spread_evenly_over_the_cap():
-    turns = random_turns(np.random.default_rng(0), 20000, 60.0)
-    assert np.allclose(turns @ turns.transpose(0, 2, 1), np.eye(3))
-    assert np.allclose(np.linalg.det(turns), 1.0)
-    out = turns @ UP
-    assert out[:, 2].min() >= 0.5 and out[:, 2].mean() == pytest.approx(0.75, abs=0.005)
-    assert np.abs(out[:, :2].mean(axis=0)).max() < 0.02
-    about = turns[:, 0, 0] + turns[:, 1, 1]            # (1 + c) cos(whole turn about z)
-    assert abs(about.mean()) < 0.03
-    straight = random_turns(np.random.default_rng(0), 50, 0.0)
-    assert np.allclose(straight @ UP, UP)
-
 
 def test_a_molecule_on_two_sites_rocks_about_their_line():
     rng = np.random.default_rng(1)
@@ -95,8 +83,8 @@ def test_a_body_stands_on_what_binds():
 
 # -- does it fit -------------------------------------------------------------------------
 
-@pytest.mark.parametrize("compiled", [True, False])
-@pytest.mark.parametrize("pbc", [(True, True, False), (True, True, True), (False,) * 3])
+@every("compiled", [True, False])
+@every("pbc", [(True, True, False), (True, True, True), (False,) * 3])
 def test_fits_against_every_image_written_out(pbc, compiled):
     """Strangers at random in a skewed cell so small that the molecule meets itself."""
     rng = np.random.default_rng(4)

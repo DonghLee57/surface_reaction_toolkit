@@ -16,6 +16,7 @@ from itertools import product
 
 import numpy as np
 import pytest
+from every_case import every
 
 from srxnkit.networks import enumerate_gas_network
 from srxnkit.networks.from_structures import (
@@ -97,9 +98,9 @@ TABLE = [
 ]
 
 
-@pytest.mark.parametrize("rules", RULES)
-@pytest.mark.parametrize("reactants, products, ways, back", TABLE,
-                         ids=[f"{'+'.join(r)}-{'+'.join(p)}" for r, p, *_ in TABLE])
+@every("rules", RULES)
+@every("reactants, products, ways, back", TABLE,
+       ids=[f"{'+'.join(r)}-{'+'.join(p)}" for r, p, *_ in TABLE])
 def test_the_steps_of_the_mechanism_and_their_reverse(reactants, products, ways, back, rules):
     for start, end, count in ((reactants, products, ways), (products, reactants, back)):
         found = _steps(start, rules)

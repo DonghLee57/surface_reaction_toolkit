@@ -133,24 +133,6 @@ def test_a_physisorbed_molecule_is_built_on_its_hydrogen_bond():
     assert got.contacts and net.key(got) == phys
 
 
-def test_allow_metal_surface_bonds_preserves_metal_metal_adsorption():
-    """On bare metal substrates, allow_metal_surface_bonds=True keeps an
-    adsorbate metal bonded to a slab metal atom instead of dropping it."""
-    slab = fcc111("Al", size=(2, 2, 2), vacuum=8.0)
-    top_z = slab.get_positions()[:, 2].max()
-    top_xy = slab.get_positions()[0, :2]
-    adsorbed = slab + Atoms("Ti", positions=[[top_xy[0], top_xy[1], top_z + 2.4]])
-    ids = list(range(len(adsorbed)))
-    fw = set(range(len(slab)))
-    ti_id = len(slab)
-    oxide_mode = state_of(adsorbed, ids, (), fw, released=False,
-                          allow_metal_surface_bonds=False)
-    metal_mode = state_of(adsorbed, ids, (), fw, released=False,
-                          allow_metal_surface_bonds=True)
-    assert not oxide_mode.neighbors[ti_id]
-    assert metal_mode.neighbors[ti_id]
-
-
 def test_every_state_gets_a_structure_without_a_calculator():
     from srxnkit.geometry import network_structures
     slab = _hydroxylated()

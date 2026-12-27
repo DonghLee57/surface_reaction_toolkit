@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+from every_case import every
 
 ase = pytest.importorskip("ase")
 
@@ -70,7 +71,7 @@ def test_h2_on_bcc110_lies_along_the_close_packed_rows():
                for c in result.candidates)
 
 
-@pytest.mark.parametrize("make, name, binding, height", [
+@every("make, name, binding, height", [
     (lambda: fcc111("Cu", size=(3, 3, 3), vacuum=8.0), "NH3", 0, "bonded"),
     (lambda: bcc110("Fe", size=(3, 3, 3), vacuum=8.0), "H2", (0, 1), 2.0),
 ])
@@ -293,21 +294,7 @@ def test_an_adsorbate_is_carried_to_a_wider_thicker_scaled_cell_at_its_site():
     assert np.allclose(h[:, 2] - wide.positions[:, 2].max(), [1.01, 1.212])
 
 
-def test_a_stretched_molecule_is_whole_a_split_one_in_pieces_across_the_cell_edge():
-    from srxnkit.surfaces.relaxation import _pieces
-
-    cell = np.diag([5.0, 5.0, 20.0])
-    pbc = (True, True, False)
-    # the gas bond on 7net-omni (0.752 A) and an elongated dihydrogen (0.95 A)
-    for d in (0.752, 0.95):
-        assert _pieces(["H", "H"], [(1, 1, 5), (1 + d, 1, 5)], cell, pbc) == (("H2",), ())
-    # whole across the cell's edge, by its periodic image
-    assert _pieces(["H", "H"], [(0.2, 1, 5), (4.6, 1, 5)], cell, pbc)[0] == ("H2",)
-    pieces, apart = _pieces(["H", "H"], [(0.5, 1, 5), (3.0, 1, 5)], cell, pbc)
-    assert pieces == ("H", "H") and np.allclose(apart, [2.5])
-
-
-@pytest.mark.parametrize("surface, metal", [(fcc111, "Cu"), (bcc110, "W")])
+@every("surface, metal", [(fcc111, "Cu"), (bcc110, "W")])
 def test_the_candidates_do_not_depend_on_the_size_of_the_cell(surface, metal):
     """In a small cell several images of one site are equally near, and in a
     skewed one the rounded image is not always the nearest."""
@@ -357,3 +344,17 @@ def test_states_that_share_sites_and_energy_are_one_only_if_they_lie_on_each_oth
     assert same() == [None, 0, 0, None]
     assert same(same_displacement_A=None) == [None, 0, 0, 0]
     assert same(same_displacement_A=0.05) == [None, 0, None, None]
+
+
+def test_a_stretched_molecule_is_whole_a_split_one_in_pieces_across_the_cell_edge():
+    from srxnkit.surfaces.relaxation import _pieces
+
+    cell = np.diag([5.0, 5.0, 20.0])
+    pbc = (True, True, False)
+    # the gas bond on 7net-omni (0.752 A) and an elongated dihydrogen (0.95 A)
+    for d in (0.752, 0.95):
+        assert _pieces(["H", "H"], [(1, 1, 5), (1 + d, 1, 5)], cell, pbc) == (("H2",), ())
+    # whole across the cell's edge, by its periodic image
+    assert _pieces(["H", "H"], [(0.2, 1, 5), (4.6, 1, 5)], cell, pbc)[0] == ("H2",)
+    pieces, apart = _pieces(["H", "H"], [(0.5, 1, 5), (3.0, 1, 5)], cell, pbc)
+    assert pieces == ("H", "H") and np.allclose(apart, [2.5])

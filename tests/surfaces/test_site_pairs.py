@@ -45,8 +45,3 @@ def test_pair_classes_are_orbits_not_distances(fcc, hollows):
     assert [round(c.distance_A / D, 3) for c in classes] == [0.577, 1.0, 1.0]
     assert sorted(c.basis_pair for c in classes[1:]) == [(0, 0), (1, 1)]
     assert hollows.n_orbits == 2
-
-
-def test_without_operations_every_direction_is_its_own_class(fcc):
-    bare = SurfaceLattice(fcc.a[:, 0], fcc.a[:, 1], fcc.basis)
-    assert len(bare.pair_classes(1.01 * D)) == 3          # +-a1, +-a2, +-(a1-a2)

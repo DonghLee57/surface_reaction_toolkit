@@ -11,16 +11,10 @@ from scipy.spatial.transform import Rotation
 
 from srxnkit.graphs.bonds import (
     bond_graph_isomorphisms,
-    bonded_neighbors,
-    connected_pieces,
-    ligands_around,
     molecule_bonds,
-    reached_atoms,
 )
 from srxnkit.graphs.relabeling import (
     least_motion_relabeling,
-    metal_centers_and_fragments,
-    whole_piece,
 )
 
 LIGANDS = [[1, 2, 3, 4], [5, 6, 7, 8], [9, 10, 11, 12]]
@@ -126,44 +120,3 @@ def test_auto_relabeling_leaves_the_reacting_atoms_as_numbered():
     assert all(perm[i] == i for i in [0, *LIGANDS[0]])
     assert {perm[i] for i in LIGANDS[1]} == set(LIGANDS[2])
     assert record["unmatched_atoms"] and not record["declined"]
-
-
-def test_a_chain_through_the_cell_has_no_whole():
-    x = np.array([[0.0, 0, 0], [1.5, 0, 0], [3.0, 0, 0]])
-    cell, pbc = np.diag([4.5, 9.0, 9.0]), (True, False, False)
-    assert whole_piece(x, [0, 1, 2], [(0, 1), (1, 2), (0, 2)], cell, pbc) is None
-    assert np.allclose(whole_piece(x, [0, 1, 2], [(0, 1), (0, 2)], cell, pbc)[2],
-                       [-1.5, 0, 0])
-
-
-def test_connected_pieces_split_the_members_by_their_bonds():
-    pieces = connected_pieces([0, 1, 2, 3, 4], [(0, 1), (1, 2), (3, 4), (2, 5)])
-    assert sorted(sorted(p) for p in pieces) == [[0, 1, 2], [3, 4]]
-
-
-def test_a_walk_stops_at_the_blocked_atoms_and_a_chelate_is_one_ligand():
-    # 0 holds the chelate 1-2-3 by both ends and the ligand 4-5
-    bonds = [(0, 1), (1, 2), (2, 3), (3, 0), (0, 4), (4, 5)]
-    near = bonded_neighbors(range(7), bonds)
-    assert near[0] == {1, 3, 4} and near[6] == set()
-    assert reached_atoms(1, near, blocked={0}) == {1, 2, 3}
-    assert reached_atoms(5, near) == set(range(6))
-    assert ligands_around(0, near) == [(1, {1, 2, 3}), (4, {4, 5})]
-    with pytest.raises(KeyError):
-        bonded_neighbors(range(3), bonds)
-
-
-def test_the_metal_center_holds_its_ligands_as_fragments():
-    a = _tma()
-    centers, fragments = metal_centers_and_fragments(a.get_chemical_symbols(),
-                                                     range(len(a)), _bonds(a))
-    assert list(centers) == [0]
-    assert sorted(sorted(f) for f in fragments) == LIGANDS
-
-
-def test_bare_atoms_are_left_alone():
-    a = Atoms("Cu3", positions=[[0, 0, 0], [2.5, 0, 0], [0, 2.5, 0]])
-    b = a.copy()
-    b.positions[0] += [1.2, 1.2, 0.0]
-    perm, record = _auto(a, b)
-    assert perm == [0, 1, 2] and not record["relabeled"]

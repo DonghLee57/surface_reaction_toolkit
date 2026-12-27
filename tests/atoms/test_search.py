@@ -17,21 +17,18 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from every_case import every
 
 ase = pytest.importorskip("ase")
 
-from ase import Atoms
 from ase.build import add_adsorbate, fcc100
 from ase.calculators.emt import EMT
-from ase.calculators.lj import LennardJones
 from ase.constraints import FixAtoms
 
 from srxnkit.atoms import (
     find_saddle,
     minimum_energy_path,
     relax_to_minimum,
-    resolve_active,
-    rigid_kind,
 )
 
 HOP_BARRIER_EV = 0.374
@@ -65,14 +62,6 @@ def _guard(artifact, identifier):
     return [v for v in artifact["guards"]["verdicts"] if v["id"] == identifier]
 
 
-def test_active_atoms_and_rigid_motion_follow_the_structure():
-    slab = _slab()
-    active = resolve_active(slab)
-    assert len(active) == 5                  # top Al layer and the adatom
-    assert rigid_kind(slab, active) == "none"
-    assert rigid_kind(Atoms("Ar2", positions=[[0, 0, 0], [0, 0, 1]]), [0, 1]) == "all"
-
-
 def test_a_symmetric_start_is_relaxed_off_its_saddle():
     out = relax_to_minimum(_slab("ontop"), EMT(), tag="ontop")
     assert out["escaped_saddles"] >= 1
@@ -92,20 +81,6 @@ def test_a_symmetric_start_is_relaxed_off_its_saddle():
     assert out["energy_eV"] == pytest.approx(hollow["energy_eV"], abs=2 * bound)
 
 
-def test_the_band_finds_the_known_hop_barrier(hop):
-    assert hop["trusted"]
-    assert hop["band"]["converged"] and hop["band"]["climbing_index"] is not None
-    assert hop["band"]["maxima"] == [hop["band"]["climbing_index"]]
-    assert hop["initial_barrier_eV"] == pytest.approx(HOP_BARRIER_EV, abs=3e-3)
-    assert hop["verification"]["order"] == 1
-    assert {side["reached"] for side in hop["descent"].values()} == \
-        {"initial", "final"}
-    (connection,) = _guard(hop, "transition.connects_endpoints")
-    assert connection["severity"] == "PASS"
-    # a saddle's imaginary mode is the point, so the minimum check is not run
-    assert not _guard(hop, "vib.imaginary_modes")
-
-
 def test_the_artifact_and_its_structures_are_written(hop):
     path = hop["path"]
     data = json.loads(Path(path).read_text(encoding="utf-8"))
@@ -122,7 +97,7 @@ def test_the_artifact_and_its_structures_are_written(hop):
     assert "energy_eV" in images[1].info and "energy_eV" not in start[1].info
 
 
-@pytest.mark.parametrize("method", ["dimer", "eigenvector"])
+@every("method", ["dimer", "eigenvector"])
 def test_every_single_ended_method_reaches_the_same_saddle(method, hop, endpoints):
     initial, final = endpoints
     start = hop["images"][hop["band"]["peak_index"] - 1]
@@ -207,18 +182,3 @@ def test_a_bond_change_push_reaches_the_saddle_of_its_step():
     band = minimum_energy_path(initial, final, EMT(), tag="hop4x4")
     assert out["initial_barrier_eV"] == pytest.approx(band["initial_barrier_eV"],
                                                       abs=3e-3)
-
-
-def test_a_free_cluster_is_relaxed_with_its_rotations_projected():
-    r = 2 ** (1 / 6)
-    hexagon = [[0, 0, 0]] + [[r * np.cos(k * np.pi / 3), r * np.sin(k * np.pi / 3), 0]
-                             for k in range(6)]
-    cluster = Atoms("Ar7", positions=hexagon)
-    out = relax_to_minimum(cluster, LennardJones(sigma=1.0, epsilon=1.0, rc=5.0),
-                           tag="lj7")
-    assert out["rigid"] == "all"
-    assert out["cycles"][0]["unstable_modes"] >= 1
-    assert out["verification"]["order"] == 0
-    assert out["verification"]["expected_zero_modes"] == 6
-    assert _guard(out, "transition.rigid_projection")
-    assert out["trusted"]

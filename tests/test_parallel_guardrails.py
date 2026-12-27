@@ -10,6 +10,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
+from every_case import every
 
 from srxnkit.numerics import (
     accel,
@@ -133,7 +134,7 @@ class _Weights:
         yield SimpleNamespace(device=self.on)
 
 
-@pytest.mark.parametrize("calculator, why", [
+@every("calculator, why", [
     (SimpleNamespace(device="cuda:0"), "cuda:0"),
     (SimpleNamespace(device="mps"), "mps"),
     (SimpleNamespace(device="privateuseone:0"), "privateuseone"),

@@ -1,7 +1,7 @@
 # Module map
 
-What each module answers and which function to call: 119 modules, 19.9 k lines
-of code (30.4 k with docstrings and comments), and 415 lines of C++.  Look here before writing a helper; change the entry with the code.
+What each module answers and which function to call: 120 modules, 20.0 k lines
+of code (30.6 k with docstrings and comments), and 415 lines of C++.  Look here before writing a helper; change the entry with the code.
 
 ## Where things are
 
@@ -13,9 +13,9 @@ of code (30.4 k with docstrings and comments), and 415 lines of C++.  Look here 
 | `graphs` | 955 | bonds, walks over them, element tables, contacts, relabeling, roles of atoms |
 | `reactions` | 2106 | states as graphs, reaction families, how ligands fall apart, template-free steps |
 | `geometry` | 928 | structures from graphs |
-| `saddles` | 1355 | dimer, ARTn, eigenvector following, push directions |
+| `saddles` | 1387 | dimer, ARTn, eigenvector following and the Hessian it keeps, push directions |
 | `paths` | 1592 | bands, strings, ligand images, numbering by path |
-| `atoms` | 2775 | all of the above on ASE structures, with artifacts; machine-learned potentials by name; are two structures one |
+| `atoms` | 2818 | all of the above on ASE structures, with artifacts; machine-learned potentials by name; are two structures one |
 | `surfaces` | 4186 | slabs, sites, coordination, dangling bonds, placement, candidates, coverage; whether a molecule fits, how much room it takes, what an inhibitor blocks |
 | `networks` | 2527 | a network generated, relaxed, pruned, banded, drawn |
 | `studio`, `studio_ops` | 758 | beside the layers, imported by none: a page in the browser (`studio_ui.html`) that shows and edits structures; its edits on plain structures |
