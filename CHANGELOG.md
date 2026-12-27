@@ -4,6 +4,8 @@
 
 ### Added
 
+- `networks.msdep_handoff`: computed surface steps and the room of surface species as one
+  checked JSON file for `msdep` (`srxnkit-msdep-handoff/1.0`).
 - `srxnkit.graphs.roles`: what each atom is there for (`StructureRoles`, `AtomRole`),
   with groups and frozen atoms, kept in `Atoms.info` and through a file. Networks,
   embedding, ligand matching and first images take `roles` and read them from the
