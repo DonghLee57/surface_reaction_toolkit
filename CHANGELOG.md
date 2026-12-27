@@ -29,8 +29,8 @@
   with all they hold, as sites.
 - The scope in writing: thermochemistry, rates, Monte Carlo and deposition cycles belong to
   `msdep`, a package built on this one (`docs/MSDEP_HANDOFF.md`, `tests/test_scope.py`).
-  Monte Carlo and deposition cycles were in the repository between releases and are gone
-  again; they are at commit `d027391`.
+  Monte Carlo and deposition cycles were in the repository between releases and are now in
+  `msdep`; the version from here is at commit `d027391`.
 - The keys of every artifact as types: `atoms.artifact_types`,
   `networks.artifact_types`.
 - User guide: roles, all settings on one page, speed.
