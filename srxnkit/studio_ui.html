@@ -1,0 +1,723 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>srxnkit studio</title>
+<link rel="icon" href="data:,">
+<style>
+:root { color-scheme: light;
+  --bg: #f4f5f7; --panel: #ffffff; --line: #d5d9df; --text: #1b2028; --soft: #5b6572; --accent: #1f5fbf; --field: #ffffff;
+  --hover: #eaeef4; --good: #176b3a; --warn: #8a5a00; --bad: #b3261e; }
+:root[data-theme=dark] { color-scheme: dark;
+  --bg: #14171b; --panel: #1c2026; --line: #333a44; --text: #e6e9ed; --soft: #9aa5b3; --accent: #7db0ff; --field: #14171b;
+  --hover: #272d36; --good: #6fd39a; --warn: #f0bd5a; --bad: #ff8f85; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme]) { color-scheme: dark;
+  --bg: #14171b; --panel: #1c2026; --line: #333a44; --text: #e6e9ed; --soft: #9aa5b3; --accent: #7db0ff; --field: #14171b;
+  --hover: #272d36; --good: #6fd39a; --warn: #f0bd5a; --bad: #ff8f85; } }
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { display: grid; grid-template: auto minmax(0, 1fr) / 260px minmax(0, 1fr) 330px;
+  background: var(--bg); color: var(--text); font: 13px/1.45 system-ui, sans-serif; }
+header { grid-column: 1 / -1; display: flex; gap: 10px; align-items: center; flex-wrap: wrap;
+  padding: 6px 12px; background: var(--panel); border-bottom: 1px solid var(--line); }
+header h1 { font-size: 14px; margin: 0; }
+#where { color: var(--soft); overflow-wrap: anywhere; flex: 1; min-width: 100px; }
+aside { background: var(--panel); overflow: auto; padding: 10px 12px; min-width: 0; }
+#left { border-right: 1px solid var(--line); }
+#right { border-left: 1px solid var(--line); }
+main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.bar { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; padding: 6px 10px;
+  background: var(--panel); border-bottom: 1px solid var(--line); }
+#stage { flex: 1; position: relative; min-height: 220px; }
+#view { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+#view:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+#empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--soft);
+  pointer-events: none; text-align: center; padding: 20px; }
+#play { border: 0; border-top: 1px solid var(--line); }
+#frame { flex: 1; min-width: 80px; }
+#curve { width: 100%; height: 54px; display: block; background: var(--panel); }
+#picked { padding: 6px 10px; background: var(--panel); border-top: 1px solid var(--line);
+  min-height: 32px; font-variant-numeric: tabular-nums; }
+button, input, select { font: inherit; color: inherit; background: var(--field);
+  border: 1px solid var(--line); border-radius: 5px; padding: 3px 8px; min-width: 0; }
+button { cursor: pointer; }
+button:hover:not(:disabled, .main) { background: var(--hover); }
+button:disabled { opacity: .45; cursor: default; }
+button[aria-pressed=true], .tab[aria-selected=true] { border-color: var(--accent); color: var(--accent); }
+button.main { background: var(--accent); color: var(--panel); border-color: var(--accent); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+input[type=color] { width: 30px; height: 24px; padding: 1px; }
+input[type=range] { padding: 0; accent-color: var(--accent); }
+input[type=number] { width: 74px; }
+h2 { font-size: 12px; margin: 14px 0 6px; color: var(--soft); font-weight: 600; }
+h2:first-child { margin-top: 2px; }
+.row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 5px 0; }
+.row > label { color: var(--soft); }
+.grow { flex: 1; }
+.item { display: flex; width: 100%; gap: 6px; border: 0; background: none; text-align: left;
+  padding: 3px 6px; align-items: baseline; }
+.item span:first-child { flex: 1; overflow-wrap: anywhere; }
+.item small { color: var(--soft); white-space: nowrap; }
+.item[aria-current=true] { background: var(--hover); color: var(--accent); }
+.nested { padding-left: 12px; }
+.badge { font-size: 11px; font-weight: 600; white-space: nowrap; }
+.TRUSTED, .PASS { color: var(--good); } .WARN { color: var(--warn); }
+.FAIL, .LAW { color: var(--bad); } .UNKNOWN, .INFO { color: var(--soft); }
+.role { display: grid; grid-template-columns: 18px 30px minmax(0, 1fr) 80px 34px; gap: 6px;
+  align-items: center; margin: 4px 0; }
+.role button { text-align: left; border: 0; background: none; padding: 2px; overflow-wrap: anywhere; }
+.role output { text-align: right; color: var(--soft); font-variant-numeric: tabular-nums; }
+.nudge { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+.scroll { overflow: auto; max-height: 300px; border: 1px solid var(--line); border-radius: 5px; }
+table { border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+th, td { padding: 2px 7px; text-align: left; white-space: nowrap; border-bottom: 1px solid var(--line); }
+th { position: sticky; top: 0; background: var(--panel); }
+pre { margin: 0; padding: 6px; font-size: 11px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.verdict { border-top: 1px solid var(--line); padding: 6px 0; overflow-wrap: anywhere; }
+.verdict p { margin: 2px 0; } .verdict .note { color: var(--soft); }
+.figures { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.figures button { padding: 3px; background: #fff; }
+.figures img, dialog img { display: block; max-width: 100%; background: #fff; }
+dialog { max-width: min(92vw, 1100px); border: 1px solid var(--line); border-radius: 8px;
+  background: var(--panel); color: var(--text); }
+dialog::backdrop { background: rgb(0 0 0 / .45); }
+#toast { position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%); max-width: 80vw;
+  background: var(--text); color: var(--panel); padding: 8px 14px; border-radius: 6px; }
+#toast.bad { background: var(--bad); }
+[hidden] { display: none !important; }
+@media (max-width: 960px) {
+  html, body { height: auto; }
+  body { grid-template: auto / minmax(0, 1fr); }
+  aside { border: 0 !important; border-bottom: 1px solid var(--line) !important; }
+  #left { max-height: 220px; } #stage { flex: none; height: 60vh; }
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>srxnkit studio</h1>
+  <span id="where"></span>
+  <button id="clash" class="FAIL" hidden></button>
+  <button id="undo" title="Ctrl+Z" disabled>Undo</button>
+  <button id="redo" title="Ctrl+Y" disabled>Redo</button>
+  <button id="save" title="Ctrl+S" disabled>Save</button>
+  <button id="saveAs" disabled>Save as…</button>
+  <button id="theme">Theme: auto</button>
+</header>
+
+<aside id="left" aria-label="Files">
+  <div class="row"><input id="search" class="grow" type="search" placeholder="Filter files"
+    aria-label="Filter files"><button id="rescan">Reload</button></div>
+  <div id="tree"></div>
+</aside>
+
+<main>
+  <div class="bar" role="toolbar" aria-label="View">
+    <button data-view="z" title="Look down z">Top z</button>
+    <button data-view="x" title="Look along x">Side x</button>
+    <button data-view="y" title="Look along y">Side y</button>
+    <button id="reset">Reset view</button>
+    <button id="perspective" aria-pressed="false">Perspective</button>
+    <button id="bonds" aria-pressed="true">Bonds</button>
+    <button id="cell" aria-pressed="true">Cell</button>
+    <button id="labels" aria-pressed="false">Labels</button>
+    <label>Size <input id="size" type="range" min="0.2" max="1.2" step="0.05" value="0.55"
+      aria-label="Atom size"></label>
+  </div>
+  <div id="stage"><canvas id="view" tabindex="0"
+    aria-label="Structure. Drag to turn, wheel to zoom, click an atom to select it."></canvas>
+    <div id="empty">Choose a structure on the left.</div></div>
+  <div id="picked" aria-live="polite">Nothing selected</div>
+  <canvas id="curve" hidden aria-label="Energy of each frame"></canvas>
+  <div id="play" class="bar" hidden>
+    <button id="run">Play</button>
+    <input id="frame" type="range" min="0" value="0" step="1" aria-label="Frame">
+    <span id="frameText"></span>
+  </div>
+</main>
+
+<aside id="right" aria-label="Style, edit and results">
+  <div class="row" role="tablist">
+    <button class="tab" role="tab" data-tab="style" aria-selected="true">Roles</button>
+    <button class="tab" role="tab" data-tab="edit" aria-selected="false">Edit</button>
+    <button class="tab" role="tab" data-tab="results" aria-selected="false">Results</button>
+  </div>
+  <section id="style">
+    <h2>Color</h2>
+    <div class="row"><button id="byRole" aria-pressed="true">By role</button>
+      <button id="byElement" aria-pressed="false">By element</button></div>
+    <h2>Role: show, color, select, opacity</h2>
+    <div id="roles"></div>
+    <div class="row"><button id="highlight">Highlight active site</button>
+      <button id="opaque">All opaque</button><button id="infer">Infer roles</button></div>
+    <h2>Groups</h2><div id="groups"></div>
+    <p id="rolesProblem" class="WARN"></p>
+  </section>
+  <section id="edit" hidden>
+    <h2>Selection</h2>
+    <div class="row"><span id="count" class="grow">0 atoms</span>
+      <button id="selectAll">All</button><button id="selectNone">None</button>
+      <button id="remove" title="Delete">Delete</button></div>
+    <h2>Move the selection</h2>
+    <div class="row"><label for="step">Step</label><select id="step"><option>0.05</option>
+      <option selected>0.1</option><option>0.5</option><option>1.0</option></select> Å</div>
+    <div class="nudge" id="nudge"></div>
+    <div class="row"><input id="toX" type="number" step="0.1" aria-label="x" placeholder="x">
+      <input id="toY" type="number" step="0.1" aria-label="y" placeholder="y">
+      <input id="toZ" type="number" step="0.1" aria-label="z" placeholder="z">
+      <button id="moveTo" title="Several atoms move as one, their middle to this place">Move to</button></div>
+    <h2>Role of the selection</h2>
+    <div class="row"><select id="newRole" aria-label="Role"></select>
+      <input id="newGroup" class="grow" placeholder="Group" aria-label="Group" title="Optional: the group to put them into">
+      <button id="assign">Assign</button></div>
+    <h2>Add an atom</h2>
+    <div class="row"><input id="element" list="elements" value="H" size="4" aria-label="Element">
+      <datalist id="elements"></datalist>
+      <select id="addRole" aria-label="Role of the new atom"></select></div>
+    <div class="row"><select id="addHow" aria-label="Place"><option value="offset">From the selected atom</option>
+      <option value="place">At x, y, z</option></select></div>
+    <div class="row"><input id="addX" type="number" step="0.1" value="0" aria-label="x" placeholder="x">
+      <input id="addY" type="number" step="0.1" value="0" aria-label="y" placeholder="y">
+      <input id="addZ" type="number" step="0.1" value="1" aria-label="z" placeholder="z"> Å
+      <button id="add" class="main">Add</button></div>
+    <div id="saveBox" hidden><h2>Save as, below the folder shown</h2>
+      <div class="row"><input id="saveName" class="grow" aria-label="File name">
+        <button id="saveGo" class="main">Save</button></div></div>
+  </section>
+  <section id="results" hidden><p>Choose a result folder on the left.</p></section>
+</aside>
+<dialog id="dialog"></dialog>
+<div id="toast" role="status" hidden></div>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const NONE = "UNASSIGNED";
+const ROLES = {substrate: "#8f99a5", reactive_group: "#e69f00", precursor: "#d6246e",
+  ligand: "#2a86e0", inhibitor: "#8352c4", coreactant: "#0f9d76", spectator: "#96694c",
+  [NONE]: "#c4c9b0"};
+const ELEMENTS = {H: "#e8e8e8", Li: "#cc80ff", B: "#ffb5b5", C: "#707070", N: "#4f6bed", O: "#ee2c2c",
+  F: "#7ecb45", Na: "#ab5cf2", Mg: "#6fdd2a", Al: "#bfa6a6", Si: "#e0b48c", P: "#ff8000", S: "#e6d02c",
+  Cl: "#30d030", K: "#8f40d4", Ca: "#3dce2a", Ti: "#a6a9ad", V: "#a6a6ab", Cr: "#8a99c7", Mn: "#9c7ac7",
+  Fe: "#e06633", Co: "#f090a0", Ni: "#50d050", Cu: "#c88033", Zn: "#7d80b0", Ga: "#c28f8f", Ge: "#668f8f",
+  As: "#bd80e3", Se: "#ffa100", Br: "#a62929", Sr: "#00d92e", Y: "#7fd9d9", Zr: "#6fc4c4", Nb: "#73c2c9",
+  Mo: "#54b5b5", Ru: "#248f8f", Rh: "#0a7d8c", Pd: "#006985", Ag: "#a9a9b4", In: "#a67573", Sn: "#668080",
+  Te: "#d47a00", I: "#940094", La: "#70d4ff", Hf: "#4dc2ff", Ta: "#4da6ff", W: "#2194d6", Re: "#267dab",
+  Ir: "#175487", Pt: "#a5a5b8", Au: "#e8bd1f", Pb: "#575961", Bi: "#9e4fb5"};
+const S = {path: "", data: null, saved: null, undo: [], redo: [], sel: new Set(), last: null, before: null,
+  frames: new Map(), files: {bundles: [], structures: []}, bundle: "", playing: false, load: 0,
+  numbering: 0};     // goes up when an index may mean another atom
+const V = {R: null, zoom: 1, pan: [0, 0], perspective: false, bonds: true, cell: true, labels: false, byRole: true,
+  size: .55, styles: Object.fromEntries(Object.entries(ROLES).map(
+    ([r, color]) => [r, {color, opacity: 1, shown: true}])), drawn: []};
+
+// ---- small helpers -------------------------------------------------------------------
+function el(tag, props = {}, ...children) {       // text is always text, never markup
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props))
+    if (k.startsWith("on")) e[k] = v; else if (k === "class") e.className = v;
+    else if (v !== undefined && v !== false) e.setAttribute(k, v === true ? "" : v);
+  e.append(...children.filter(c => c !== null && c !== undefined));
+  return e;
+}
+let toastTimer;
+function toast(text, bad = false) {
+  $("toast").textContent = text; $("toast").className = bad ? "bad" : ""; $("toast").hidden = false;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => $("toast").hidden = true, bad ? 7000 : 2500);
+}
+function ask(text, yes) {
+  const d = $("dialog");
+  return new Promise(done => {
+    d.replaceChildren(el("p", {}, text), el("div", {class: "row"},
+      el("button", {class: "main", onclick: () => d.close("yes")}, yes),
+      el("button", {onclick: () => d.close("")}, "Cancel")));
+    d.returnValue = ""; d.onclose = () => done(d.returnValue === "yes"); d.showModal();
+  });
+}
+async function api(path, body) {
+  const reply = await fetch(path, body === undefined ? {} : {method: "POST",
+    headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+  const data = await reply.json().catch(() => ({error: reply.statusText}));
+  if (!reply.ok) throw Object.assign(new Error(data.error || reply.statusText), {status: reply.status});
+  return data;
+}
+const attempt = f => async (...a) => { try { return await f(...a); } catch (e) { toast(e.message, true); } };
+const number = (x, digits = 3) => x === null || x === undefined ? "–" : Number(x).toFixed(digits);
+const dirty = () => S.data !== null && S.data !== S.saved;
+const press = (id, on) => $(id).setAttribute("aria-pressed", on);
+
+// ---- files ---------------------------------------------------------------------------
+async function scan() {
+  S.files = await api("/api/workspace");
+  for (const some of [S.files.bundles, S.files.structures])       // S2 before S10
+    some.sort((a, b) => a.path.localeCompare(b.path, undefined, {numeric: true}));
+  drawTree();
+  if (S.files.truncated) toast("There are more files than are listed: start in a smaller folder.", true);
+}
+function drawTree() {
+  const wanted = $("search").value.trim().toLowerCase(), tree = $("tree");
+  const now = [wanted, S.path, S.bundle, dirty()].join("\n");
+  if (drawTree.last === now && drawTree.files === S.files) return;           // or the focus would be lost
+  drawTree.last = now; drawTree.files = S.files;
+  const fits = (...t) => t.some(x => x.toLowerCase().includes(wanted));
+  const inside = (b, f) => b.path === "." || f.path.startsWith(b.path + "/");
+  const file = (f, name) => el("button", {class: "item", title: f.path, "aria-current": f.path === S.path,
+    onclick: attempt(() => open(f.path))}, el("span", {}, name + (f.path === S.path && dirty() ? " * unsaved" : "")),
+    f.n_frames > 1 ? el("small", {}, f.n_frames + " frames") : null);
+  tree.replaceChildren(); const held = new Set();
+  if (S.files.bundles.length) tree.append(el("h2", {}, "Results"));
+  // the innermost folder with a manifest holds a file
+  const owner = f => S.files.bundles.filter(b => inside(b, f)).sort((a, b) => b.path.length - a.path.length)[0];
+  for (const b of S.files.bundles) {
+    const all = S.files.structures.filter(f => owner(f) === b);
+    all.forEach(f => held.add(f.path));
+    const some = fits(b.path, b.name) ? all : all.filter(f => fits(f.path));
+    if (!some.length && !fits(b.path, b.name, b.status)) continue;
+    tree.append(el("button", {class: "item", title: b.path, "aria-current": b.path === S.bundle,
+      onclick: attempt(() => openBundle(b.path))}, el("span", {}, b.path === "." ? b.name : b.path),
+      el("span", {class: "badge " + b.status}, b.status)));
+    const box = el("div", {class: "nested"});
+    if (b.path === S.bundle || wanted || some.some(f => f.path === S.path)) box.append(...some.map(f => file(f, f.name)));
+    tree.append(box);
+  }
+  const others = S.files.structures.filter(f => !held.has(f.path) && fits(f.path));
+  if (others.length) tree.append(el("h2", {}, "Structures"), ...others.map(f => file(f, f.path)));
+  if (!tree.childNodes.length) tree.append(el("p", {}, wanted ? "No file fits." : "No structure below this folder."));
+}
+async function leave() { return !dirty() || await ask("The changes are not saved.", "Discard them"); }
+async function open(path, frame = 0, asked = false) {
+  if (!asked && !await leave()) return drawTree();
+  stop();
+  const mine = ++S.load, other = path !== S.path;
+  const data = await api(`/api/structure?path=${encodeURIComponent(path)}&frame=${frame}`);
+  if (mine !== S.load) return;                          // another was asked for meanwhile
+  if (other) S.frames.clear();
+  show(path, data, other);
+}
+function show(path, data, other) {
+  const same = !other && S.data && S.data.symbols.length === data.symbols.length;
+  Object.assign(S, {path, data, saved: data, undo: [], redo: []});
+  S.frames.set(data.frame, data);
+  S.numbering++;
+  if (!same) { S.sel.clear(); S.last = S.before = null; }
+  if (other || !V.R) resetView();
+  $("rolesProblem").textContent = data.roles_problem ? "The roles in the file are not used: " + data.roles_problem : "";
+  $("saveBox").hidden = true;
+  refresh();
+}
+async function openBundle(path) {
+  const b = await api("/api/bundle?path=" + encodeURIComponent(path));
+  S.bundle = path; drawBundle(b); tab("results"); drawTree();
+}
+function drawBundle(b) {
+  const box = $("results");
+  const line = (text, cls) => text ? el("p", {class: cls || ""}, String(text)) : null;
+  const plain = v => v !== null && typeof v === "object" ? JSON.stringify(v) : String(v);
+  box.replaceChildren(el("h2", {}, b.path), el("p", {class: "badge " + b.status}, b.status));
+  if (b.figures.length) {
+    const pictures = b.figures.filter(f => f.endsWith(".png") || !b.figures.includes(f.slice(0, -3) + "png"));
+    box.append(el("h2", {}, "Figures"), el("div", {class: "figures"}, ...pictures.map(f => {
+      const source = "/api/file?path=" + encodeURIComponent(f), name = f.split("/").pop();
+      return el("button", {title: name, onclick: () => {
+        $("dialog").onclose = null;
+        $("dialog").replaceChildren(el("img", {src: source, alt: name}), el("button", {onclick: () => $("dialog").close()}, "Close"));
+        $("dialog").showModal(); }}, el("img", {src: source, alt: name, loading: "lazy"}));
+    })));
+  }
+  box.append(el("h2", {}, `Verdicts (${b.verdicts.length})`));
+  const rank = {LAW: 0, FAIL: 1, WARN: 2, INFO: 3, PASS: 4};
+  for (const v of [...b.verdicts].sort((x, y) => (rank[x.severity] ?? 5) - (rank[y.severity] ?? 5)))
+    box.append(el("div", {class: "verdict"}, el("span", {class: "badge " + v.severity}, String(v.severity)), " ", String(v.id),
+      line(v.summary), line(v.value !== null && v.value !== undefined ? `value ${v.value}` + (v.expected ? `; expected ${v.expected}` : "") : v.expected && "expected " + v.expected, "note"),
+      line(v.detail, "note"), line(v.interpretation, "note"), line(v.blind_to && "Does not see: " + v.blind_to, "note")));
+  if (b.table.columns.length) box.append(el("h2", {}, `Table (${b.table.rows.length}${b.table.truncated ? " first" : ""} rows)`),
+    el("div", {class: "scroll"}, el("table", {}, el("thead", {}, el("tr", {}, ...b.table.columns.map(c => el("th", {}, c)))),
+      el("tbody", {}, ...b.table.rows.map(r => el("tr", {}, ...r.map(c => el("td", {}, c))))))));
+  box.append(el("h2", {}, "Provenance"), el("div", {class: "scroll"}, el("table", {}, ...Object.entries(b.manifest)
+    .filter(([k]) => k !== "files").map(([k, v]) => el("tr", {}, el("th", {}, k), el("td", {}, plain(v)))))));
+  const {verdicts, ...rest} = b.results;
+  box.append(el("details", {}, el("summary", {}, "results.json"), el("div", {class: "scroll"}, el("pre", {}, JSON.stringify(rest, null, 1)))));
+}
+
+// ---- edits: one after the other, each on the result of the last ----------------------
+let queue = Promise.resolve();
+const inTurn = f => queue = queue.then(attempt(f));
+function edit(change, after) {                        // what is selected at the click is meant
+  const numbering = S.numbering;
+  return inTurn(async () => {
+    if (!S.data) return;
+    if (S.numbering !== numbering) throw new Error("Not done: the atoms were numbered anew meanwhile.");
+    stop();
+    const was = S.data, got = await api("/api/structure/edit", {structure: was, edit: change});
+    if (S.data !== was) return;
+    S.undo.push(was); S.redo = [];
+    if (S.undo.length > 200) S.undo.shift();
+    S.data = {...was, ...got};
+    if (after) after(); else keepSelection(was);
+    refresh();
+  });
+}
+function keepSelection(was) {
+  if (was.symbols.length !== S.data.symbols.length) { S.numbering++; S.sel.clear(); S.last = S.before = null; }
+}
+const history = back => inTurn(() => {
+  const [from, to] = back ? [S.undo, S.redo] : [S.redo, S.undo];
+  if (!from.length) return;
+  const was = S.data; to.push(was); S.data = from.pop(); keepSelection(was); refresh();
+});
+const chosen = () => [...S.sel].sort((a, b) => a - b);
+function needSelection() { if (S.sel.size) return true; toast("Select atoms first.", true); return false; }
+const nudge = delta => needSelection() && edit({action: "move_atoms", indices: chosen(), delta_A: delta});
+const place = ids => ids.map(i => { const v = $(i).valueAsNumber; if (!Number.isFinite(v)) throw new Error("Fill in x, y and z."); return v; });
+async function removeSelected() {
+  if (!needSelection()) return;
+  if (S.sel.size > 10 && !await ask(`Delete ${S.sel.size} atoms?`, "Delete")) return;
+  edit({action: "delete_atoms", indices: chosen()});
+}
+async function save(name) {
+  await queue;
+  if (!S.data) return;
+  if (!name && !S.path.toLowerCase().endsWith(".extxyz")) return askName();
+  const bare = S.data.roles.map((r, i) => r === NONE ? i : -1).filter(i => i >= 0);
+  if (bare.length && bare.length < S.data.roles.length) {
+    if (!await ask(`${bare.length} atom${bare.length === 1 ? " has" : "s have"} no role. A file keeps roles of all atoms or of none.`, "Make them spectators")) return;
+    await edit({action: "assign_role", indices: bare, role: "spectator"});
+  }
+  await inTurn(() => write(name));
+}
+async function write(name) {
+  const {path, data} = S, body = {path, frame: data.frame, version: data.version, structure: data, ...(name ? {save_as: name} : {})};
+  let got;
+  try { got = await api("/api/structure/save", body); }
+  catch (e) {
+    if (e.status !== 409 || !name || !/ exists$/.test(e.message)) throw e;
+    if (!await ask(`${name} exists.`, "Replace it")) return;
+    got = await api("/api/structure/save", {...body, overwrite: true});
+  }
+  toast("Saved " + got.path);
+  if (S.path === path && S.data === data) {           // still open: go on in the file saved
+    S.frames.clear(); const {sel, last, before, numbering} = S;
+    show(got.path, got.structure, false); Object.assign(S, {sel, last, before, numbering});
+  }
+  await scan(); refresh();
+}
+function askName() {
+  if (!S.path) return;
+  tab("edit"); $("saveBox").hidden = false;
+  $("saveName").value = S.path.replace(/\.[^./]*$/, "") + (S.path.endsWith(".extxyz") ? "_edited" : "") + ".extxyz";
+  $("saveName").focus(); $("saveBox").scrollIntoView();
+}
+
+// ---- panels --------------------------------------------------------------------------
+function refresh() {
+  const d = S.data;
+  $("empty").hidden = !!d;
+  $("where").textContent = d ? `${S.path}${dirty() ? " * unsaved" : ""} · ${d.symbols.length} atoms` : "";
+  document.title = (dirty() ? "* " : "") + (S.path ? S.path.split("/").pop() + " – " : "") + "srxnkit studio";
+  $("undo").disabled = !S.undo.length; $("redo").disabled = !S.redo.length;
+  $("save").disabled = !dirty(); $("saveAs").disabled = !d;
+  $("clash").hidden = !d || !d.contacts.length;
+  if (d) $("clash").textContent = `${d.contacts.length} close contact${d.contacts.length === 1 ? "" : "s"}`;
+  drawRoles(); drawSelection(); drawFrames(); drawTree(); paint();
+}
+function drawRoles() {
+  const box = $("roles"), counts = {}; box.replaceChildren(); $("groups").replaceChildren();
+  if (!S.data) return;
+  S.data.roles.forEach(r => counts[r] = (counts[r] || 0) + 1);
+  for (const [role, n] of Object.entries(counts).sort((a, b) => Object.keys(ROLES).indexOf(a[0]) - Object.keys(ROLES).indexOf(b[0]))) {
+    const s = V.styles[role], out = el("output", {}, s.opacity.toFixed(2));
+    const shown = el("input", {type: "checkbox", "aria-label": `Show ${role}`, onchange: e => { s.shown = e.target.checked; paint(); }});
+    shown.checked = s.shown;
+    const color = el("input", {type: "color", "aria-label": `Color of ${role}`, oninput: e => { s.color = e.target.value; paint(); }});
+    color.value = s.color;
+    const opacity = el("input", {type: "range", min: 0, max: 1, step: .05, "aria-label": `Opacity of ${role}`,
+      oninput: e => { s.opacity = e.target.valueAsNumber; out.textContent = s.opacity.toFixed(2); paint(); }});
+    opacity.value = s.opacity;
+    box.append(el("div", {class: "role"}, shown, color,
+      el("button", {title: "Select these atoms", onclick: e => select(S.data.roles.flatMap((r, i) => r === role ? [i] : []), e.shiftKey)}, `${role} (${n})`), opacity, out));
+  }
+  const groups = Object.entries(S.data.groups);
+  $("groups").append(...(groups.length ? groups.map(([name, some]) => el("button", {class: "item",
+    onclick: e => select(some, e.shiftKey)}, el("span", {}, name), el("small", {}, `${S.data.roles[some[0]]}, ${some.length}`)))
+    : [el("span", {class: "UNKNOWN"}, "None")]));
+}
+function select(some, add) {
+  if (!add) S.sel.clear();
+  some.forEach(i => S.sel.add(i)); S.last = some.length === 1 ? some[0] : null; S.before = null;
+  drawSelection(); paint();
+}
+function shortest(i, j) {                            // over the nearest periodic images
+  const {positions_A: x, cell_A: c, pbc} = S.data, d = [0, 1, 2].map(k => x[j][k] - x[i][k]);
+  const span = pbc.map(p => p ? [-1, 0, 1] : [0]); let best = Infinity;
+  for (const a of span[0]) for (const b of span[1]) for (const e of span[2])
+    best = Math.min(best, Math.hypot(...[0, 1, 2].map(k => d[k] + a * c[0][k] + b * c[1][k] + e * c[2][k])));
+  return best;
+}
+function drawSelection() {
+  const d = S.data, some = chosen(), out = [];
+  $("count").textContent = `${some.length} atom${some.length === 1 ? "" : "s"}`;
+  if (!some.length) { out.push("Nothing selected"); for (const id of ["toX", "toY", "toZ"]) $(id).value = ""; }
+  else {
+    const i = S.sel.has(S.last) ? S.last : some.length === 1 ? some[0] : null;
+    if (i !== null) {
+      const group = Object.entries(d.groups).find(([, g]) => g.includes(i));
+      out.push(`${d.symbols[i]} ${i} · (${d.positions_A[i].map(v => number(v)).join(", ")}) Å · ${d.roles[i]}` +
+        (group ? ` · ${group[0]}` : "") + (d.frozen.includes(i) ? " · frozen" : ""));
+      if (S.before !== null && S.before !== i && S.before < d.symbols.length)
+        out.push(` · ${number(shortest(S.before, i))} Å from ${d.symbols[S.before]} ${S.before}`);
+    }
+    if (some.length > 1) out.push(`${i === null ? "" : " · "}${some.length} selected`);
+    const middle = [0, 1, 2].map(k => some.reduce((t, a) => t + d.positions_A[a][k], 0) / some.length);
+    ["toX", "toY", "toZ"].forEach((id, k) => { if (document.activeElement !== $(id)) $(id).value = middle[k].toFixed(3); });
+  }
+  $("picked").textContent = out.join("");
+}
+function drawFrames() {
+  const d = S.data, many = d && d.n_frames > 1, known = d && d.energies_eV.some(e => e !== null);
+  $("play").hidden = !d || !(many || known); $("curve").hidden = !(many && known);
+  if (!d) return;
+  $("run").hidden = $("frame").hidden = !many;
+  $("frame").max = d.n_frames - 1; $("frame").value = d.frame;
+  $("frameText").textContent = (many ? `frame ${d.frame + 1} of ${d.n_frames} · ` : "") +
+    (known ? `E ${number(d.energies_eV[d.frame], 4)} eV · fmax ${number(d.fmax_eV_A[d.frame])} eV/Å` + (dirty() ? " (as in the file)" : "")
+      : "no energies in the file");
+  if ($("curve").hidden) return;
+  const [g, w, h] = sized($("curve"));
+  const E = d.energies_eV, real = E.filter(e => e !== null), low = Math.min(...real), high = Math.max(...real);
+  const X = k => 12 + (w - 24) * k / (E.length - 1), Y = e => h - 8 - (h - 16) * (e - low) / (high - low || 1);
+  g.strokeStyle = g.fillStyle = color("--accent"); g.lineWidth = 1.5; g.beginPath();
+  let pen = false; E.forEach((e, k) => { if (e === null) pen = false; else { g[pen ? "lineTo" : "moveTo"](X(k), Y(e)); pen = true; } }); g.stroke();
+  if (E[d.frame] !== null) { g.beginPath(); g.arc(X(d.frame), Y(E[d.frame]), 4, 0, 7); g.fill(); }
+}
+async function goTo(frame) {
+  if (S.frames.has(frame) && !dirty()) { S.load++; return show(S.path, S.frames.get(frame), false); }
+  const was = S.data.frame;
+  if (!await leave()) { $("frame").value = was; return; }
+  await open(S.path, frame, true);
+}
+async function run() {
+  if (S.playing) return stop();
+  if (!await leave()) return;
+  if (dirty()) { S.data = S.saved; S.undo = []; S.redo = []; }
+  S.playing = true; $("run").textContent = "Pause";
+  const path = S.path;
+  try {
+    while (S.playing && S.path === path) {
+      const next = (S.data.frame + 1) % S.data.n_frames;
+      const data = S.frames.get(next) || await api(`/api/structure?path=${encodeURIComponent(path)}&frame=${next}`);
+      if (!S.playing || S.path !== path) break;
+      show(path, data, false);
+      await new Promise(r => setTimeout(r, 120));
+    }
+  } catch (e) { toast(e.message, true); }
+  stop();
+}
+function stop() { S.playing = false; $("run").textContent = "Play"; }
+function tab(name) {
+  for (const t of document.querySelectorAll(".tab")) {
+    t.setAttribute("aria-selected", t.dataset.tab === name); $(t.dataset.tab).hidden = t.dataset.tab !== name; }
+}
+
+// ---- drawing -------------------------------------------------------------------------
+const VIEWS = {z: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], x: [[0, 1, 0], [0, 0, 1], [1, 0, 0]], y: [[-1, 0, 0], [0, 0, 1], [0, 1, 0]]};
+const times = (A, B) => A.map(r => [0, 1, 2].map(k => r[0] * B[0][k] + r[1] * B[1][k] + r[2] * B[2][k]));
+const turned = (R, v) => R.map(r => r[0] * v[0] + r[1] * v[1] + r[2] * v[2]);
+const TILT = -1.2;
+function resetView() {
+  V.R = times([[1, 0, 0], [0, Math.cos(TILT), -Math.sin(TILT)], [0, Math.sin(TILT), Math.cos(TILT)]],
+    [[Math.cos(.4), -Math.sin(.4), 0], [Math.sin(.4), Math.cos(.4), 0], [0, 0, 1]]);
+  V.zoom = 1; V.pan = [0, 0]; measure(); paint();
+}
+function measure() {                                  // fixed while editing, or the picture would jump
+  if (!S.data) return;
+  const x = S.data.positions_A, lo = [0, 1, 2].map(k => Math.min(...x.map(p => p[k]))), hi = [0, 1, 2].map(k => Math.max(...x.map(p => p[k])));
+  V.middle = lo.map((l, k) => (l + hi[k]) / 2); V.extent = Math.max(4, Math.hypot(...hi.map((h, k) => h - lo[k])) + 3);
+}
+function sized(canvas) {
+  const w = canvas.clientWidth, h = canvas.clientHeight, ratio = window.devicePixelRatio || 1;
+  if (canvas.width !== Math.round(w * ratio) || canvas.height !== Math.round(h * ratio)) {
+    canvas.width = Math.round(w * ratio); canvas.height = Math.round(h * ratio); }
+  const g = canvas.getContext("2d"); g.setTransform(ratio, 0, 0, ratio, 0, 0); g.clearRect(0, 0, w, h); return [g, w, h];
+}
+const color = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const balls = new Map();
+function ball(hex) {                                  // one shaded picture for each color
+  let c = balls.get(hex); if (c) return c;
+  const mix = (t, to) => "rgb(" + [1, 3, 5].map(k => Math.round(parseInt(hex.slice(k, k + 2), 16) * (1 - t) + to * t)).join() + ")";
+  c = document.createElement("canvas"); c.width = c.height = 128;
+  const g = c.getContext("2d"), s = g.createRadialGradient(46, 42, 4, 64, 64, 62);
+  s.addColorStop(0, mix(.65, 255)); s.addColorStop(.45, hex); s.addColorStop(1, mix(.45, 0));
+  g.fillStyle = s; g.beginPath(); g.arc(64, 64, 62, 0, 7); g.fill();
+  if (balls.size > 400) balls.clear();
+  balls.set(hex, c); return c;
+}
+function elementColor(s) {
+  if (ELEMENTS[s]) return ELEMENTS[s];
+  const n = [...s].reduce((t, c) => t * 31 + c.charCodeAt(0), 7), part = k => (90 + (n >> k) % 130).toString(16).padStart(2, "0");
+  return "#" + part(0) + part(3) + part(6);
+}
+let waiting = false;
+function paint() { if (!waiting) { waiting = true; requestAnimationFrame(() => { waiting = false; draw(); }); } }
+function draw() {
+  const [g, w, h] = sized($("view")), d = S.data; V.drawn = [];
+  if (!d) return;
+  const scale = Math.min(w, h) / V.extent * V.zoom, far = V.extent * 1.6;
+  const at = p => {
+    const q = turned(V.R, p.map((v, k) => v - V.middle[k])), f = V.perspective ? far / Math.max(far * .05, far - q[2]) : 1;
+    return {x: w / 2 + V.pan[0] + q[0] * scale * f, y: h / 2 + V.pan[1] - q[1] * scale * f, z: q[2], s: scale * f};
+  };
+  const X = d.positions_A, style = i => V.styles[d.roles[i]], paintOf = i => V.byRole ? style(i).color : elementColor(d.symbols[i]);
+  const radius = i => d.radii_A[d.symbols[i]] * V.size, seen = i => style(i).shown && style(i).opacity > 0;
+  const things = [], P = X.map(at);
+  X.forEach((_, i) => { if (seen(i)) things.push({z: P[i].z, i}); });
+  if (V.bonds) d.bonds.forEach(([i, j], k) => {
+    if (!seen(i) || !seen(j)) return;
+    const shift = d.bond_shifts_A[k], v = X[j].map((q, m) => q + shift[m] - X[i][m]), L = Math.hypot(...v) || 1;
+    for (const [a, sign] of [[i, 1], [j, -1]]) {      // half to each atom, from its surface to the middle
+      const from = Math.min(.5, radius(a) * .85 / L), p = t => at(X[a].map((q, m) => q + sign * t * v[m])), b = p(from), e = p(.5);
+      things.push({z: (b.z + e.z) / 2, b, e, a});
+    }
+  });
+  if (V.cell) cellLines(d.cell_A, at).forEach(l => things.push(l));
+  things.sort((a, b) => a.z - b.z);                   // from the back to the front
+  const line = color("--soft"), mark = color("--accent"), text = color("--text"), bad = color("--bad"); g.lineCap = "butt";
+  for (const t of things) {
+    if (t.cell) { g.globalAlpha = .7; g.strokeStyle = line; g.lineWidth = 1; stroke(g, t.b, t.e); continue; }
+    if (t.b) {
+      g.globalAlpha = style(t.a).opacity; const wide = Math.max(1, .2 * V.size / .55 * t.b.s);
+      g.strokeStyle = "rgb(0 0 0 / .45)"; g.lineWidth = wide + 1.5; stroke(g, t.b, t.e);
+      g.strokeStyle = paintOf(t.a); g.lineWidth = wide; stroke(g, t.b, t.e); continue;
+    }
+    const p = P[t.i], r = Math.max(2, radius(t.i) * p.s); g.globalAlpha = style(t.i).opacity;
+    g.drawImage(ball(paintOf(t.i)), p.x - r, p.y - r, 2 * r, 2 * r); V.drawn.push({i: t.i, x: p.x, y: p.y, r});
+    g.globalAlpha = 1;
+    if (S.sel.has(t.i)) { g.strokeStyle = mark; g.lineWidth = 2.5; g.beginPath(); g.arc(p.x, p.y, r + 2.5, 0, 7); g.stroke(); }
+    if (V.labels) { g.fillStyle = text; g.font = "11px system-ui, sans-serif"; g.fillText(d.symbols[t.i] + t.i, p.x + r * .6, p.y - r * .6); }
+  }
+  g.globalAlpha = 1; g.strokeStyle = bad; g.lineWidth = 2; g.setLineDash([4, 3]);
+  for (const c of d.contacts) if (c.atoms.every(seen)) for (const i of c.atoms) {
+    g.beginPath(); g.arc(P[i].x, P[i].y, Math.max(2, radius(i) * P[i].s) + 5, 0, 7); g.stroke(); }
+  g.setLineDash([]); axes(g, h, text);
+}
+function stroke(g, a, b) { g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke(); }
+function cellLines(c, at) {
+  if (c.some(v => Math.hypot(...v) < 1e-9)) return [];
+  const out = [], corner = (a, b, e) => [0, 1, 2].map(k => a * c[0][k] + b * c[1][k] + e * c[2][k]);
+  for (let n = 0; n < 8; n++) for (let axis = 0; axis < 3; axis++) {
+    const bits = [n & 1, n >> 1 & 1, n >> 2 & 1]; if (bits[axis]) continue;
+    const end = [...bits]; end[axis] = 1; const a = corner(...bits), b = corner(...end);
+    for (let k = 0; k < 8; k++) {                     // in pieces, so that atoms hide them where they should
+      const p = t => at(a.map((v, m) => v + (b[m] - v) * t)), s = p(k / 8), e = p((k + 1) / 8);
+      out.push({cell: true, z: (s.z + e.z) / 2, b: s, e}); }
+  }
+  return out;
+}
+function axes(g, h, text) {
+  g.lineWidth = 2; g.font = "11px system-ui, sans-serif";
+  ["x", "y", "z"].forEach((name, k) => {
+    const v = V.R.map(r => r[k]), x = 40 + 24 * v[0], y = h - 40 - 24 * v[1];
+    g.strokeStyle = g.fillStyle = text; stroke(g, {x: 40, y: h - 40}, {x, y}); g.fillText(name, x + 3 + 5 * v[0], y + 3 - 6 * v[1]); });
+}
+
+// ---- mouse and keys ------------------------------------------------------------------
+const view = $("view"); let drag = null;
+view.onpointerdown = e => { drag = {x: e.clientX, y: e.clientY, moved: false, pan: e.button !== 0 || e.ctrlKey}; view.setPointerCapture(e.pointerId); };
+view.onpointermove = e => {
+  if (!drag || !S.data) return;
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+  if (!drag.moved && Math.hypot(dx, dy) < 4) return;
+  drag.moved = true; drag.x = e.clientX; drag.y = e.clientY;
+  if (drag.pan) { V.pan[0] += dx; V.pan[1] += dy; } else turn(dx * .01, dy * .01);
+  paint();
+};
+view.onpointerup = e => { if (drag && !drag.moved && S.data && e.button === 0) pick(e); drag = null; };
+view.onpointercancel = () => drag = null;
+view.oncontextmenu = e => e.preventDefault();
+view.addEventListener("wheel", e => { e.preventDefault(); V.zoom = Math.min(40, Math.max(.1, V.zoom * Math.exp(-e.deltaY * .0012))); paint(); }, {passive: false});
+function turn(a, b) {
+  const [c, s, k, t] = [Math.cos(a), Math.sin(a), Math.cos(b), Math.sin(b)];
+  V.R = times(times([[1, 0, 0], [0, k, -t], [0, t, k]], [[c, 0, s], [0, 1, 0], [-s, 0, c]]), V.R);
+  const unit = v => { const n = Math.hypot(...v); return v.map(q => q / n); };        // keep it a rotation
+  const x = unit(V.R[0]), y0 = V.R[1], xy = x[0] * y0[0] + x[1] * y0[1] + x[2] * y0[2], y = unit(y0.map((q, m) => q - xy * x[m]));
+  V.R = [x, y, [x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]]];
+}
+function pick(e) {
+  const box = view.getBoundingClientRect(), x = e.clientX - box.left, y = e.clientY - box.top;
+  const hit = V.drawn.filter(p => Math.hypot(p.x - x, p.y - y) <= Math.max(p.r, 5)).pop();        // the front one
+  if (!hit) { if (!e.shiftKey) { S.sel.clear(); S.last = S.before = null; } }
+  else {
+    S.before = S.last;
+    if (e.shiftKey) { if (S.sel.has(hit.i)) S.sel.delete(hit.i); else S.sel.add(hit.i); }
+    else { S.sel.clear(); S.sel.add(hit.i); }
+    S.last = hit.i;
+  }
+  drawSelection(); paint();
+}
+document.onkeydown = e => {
+  if ($("dialog").open) return;
+  const key = e.key.toLowerCase(), command = e.ctrlKey || e.metaKey, typing = /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) && e.target.type !== "range";
+  if (command && key === "s") { e.preventDefault(); if (dirty()) attempt(save)(); return; }
+  if (typing) return;
+  if (command && key === "z") { e.preventDefault(); history(!e.shiftKey); }
+  else if (command && key === "y") { e.preventDefault(); history(false); }
+  else if (e.key === "Delete") removeSelected();
+  else if (e.key === "Escape") select([]);
+  else if (e.target === view && e.key.startsWith("Arrow")) { e.preventDefault();
+    turn({ArrowLeft: -.1, ArrowRight: .1}[e.key] || 0, {ArrowUp: -.1, ArrowDown: .1}[e.key] || 0); paint(); }
+};
+window.onbeforeunload = e => { if (dirty()) e.preventDefault(); };
+new ResizeObserver(() => { paint(); if (S.data) drawFrames(); }).observe($("stage"));
+
+// ---- buttons -------------------------------------------------------------------------
+$("search").oninput = drawTree; $("rescan").onclick = attempt(scan);
+$("undo").onclick = () => history(true); $("redo").onclick = () => history(false);
+$("save").onclick = attempt(() => save()); $("saveAs").onclick = askName;
+$("saveGo").onclick = attempt(() => { const n = $("saveName").value.trim(); if (!n) throw new Error("Give a file name."); return save(n); });
+$("clash").onclick = () => { select([...new Set(S.data.contacts.flatMap(c => c.atoms))]); const c = S.data.contacts[0];
+  toast(`Nearest: ${c.atoms.map(i => S.data.symbols[i] + " " + i).join(" – ")}, ${number(c.distance_A, 2)} Å; at least ${number(c.least_A, 2)} Å expected`); };
+for (const b of document.querySelectorAll("[data-view]")) b.onclick = () => { V.R = VIEWS[b.dataset.view].map(r => [...r]); V.pan = [0, 0]; paint(); };
+$("reset").onclick = resetView;
+for (const name of ["perspective", "bonds", "cell", "labels"]) $(name).onclick = () => { V[name] = !V[name]; press(name, V[name]); paint(); };
+$("size").oninput = e => { V.size = e.target.valueAsNumber; paint(); };
+for (const t of document.querySelectorAll(".tab")) t.onclick = () => tab(t.dataset.tab);
+const colorBy = on => { V.byRole = on; press("byRole", on); press("byElement", !on); paint(); };
+$("byRole").onclick = () => colorBy(true); $("byElement").onclick = () => colorBy(false);
+function opacities(some) { for (const r in V.styles) Object.assign(V.styles[r], {shown: true, opacity: some[r] ?? 1}); drawRoles(); paint(); }
+$("highlight").onclick = () => opacities({substrate: .25, inhibitor: .45, spectator: .35});
+$("opaque").onclick = () => opacities({});
+$("infer").onclick = attempt(async () => {
+  if (!S.data) return;
+  if (S.data.roles.some(r => r !== NONE) && !await ask("A guess from the bonds replaces the roles there are. It never finds an inhibitor.", "Replace them")) return;
+  await edit({action: "infer_roles"}); });
+$("selectAll").onclick = () => S.data && select(S.data.symbols.map((_, i) => i)); $("selectNone").onclick = () => select([]);
+$("remove").onclick = removeSelected;
+for (const sign of [1, -1]) ["X", "Y", "Z"].forEach((name, k) => $("nudge").append(el("button", {onclick: () =>
+  nudge([0, 1, 2].map(m => m === k ? sign * Number($("step").value) : 0))}, (sign > 0 ? "+" : "−") + name)));
+$("moveTo").onclick = attempt(() => { const to = place(["toX", "toY", "toZ"]); return needSelection() && edit({action: "move_atoms", indices: chosen(), position_A: to}); });
+$("assign").onclick = () => needSelection() && edit({action: "assign_role", indices: chosen(), role: $("newRole").value, group: $("newGroup").value.trim() || null});
+$("addHow").onchange = () => { const offset = $("addHow").value === "offset"; if (!offset && S.last !== null && S.data)
+  ["addX", "addY", "addZ"].forEach((id, k) => $(id).value = S.data.positions_A[S.last][k].toFixed(3)); else if (offset) ["addX", "addY", "addZ"].forEach((id, k) => $(id).value = k === 2 ? 1 : 0); };
+$("add").onclick = attempt(() => {
+  const x = place(["addX", "addY", "addZ"]), offset = $("addHow").value === "offset", from = S.sel.size === 1 ? chosen()[0] : null;
+  if (offset && from === null) throw new Error("Select the one atom to start from, or give x, y, z.");
+  const raw = $("element").value.trim(), symbol = raw.charAt(0).toUpperCase() + raw.slice(1).toLowerCase();
+  return edit({action: "add_atom", symbol, role: $("addRole").value, ...(offset ? {relative_to: from, offset_A: x} : {position_A: x})},
+    () => { S.sel = new Set([S.data.symbols.length - 1]); S.before = from; S.last = S.data.symbols.length - 1; }); });
+$("run").onclick = attempt(run); $("frame").oninput = attempt(e => { stop(); return goTo(e.target.valueAsNumber); });
+for (const id of ["newRole", "addRole"]) $(id).append(...Object.keys(ROLES).map(r => el("option", {}, r)));
+$("addRole").value = NONE; $("elements").append(...Object.keys(ELEMENTS).map(s => el("option", {value: s})));
+const THEMES = ["auto", "light", "dark"];
+function theme(name) {
+  if (name === "auto") delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = name;
+  $("theme").textContent = "Theme: " + name; $("theme").dataset.now = name;
+  try { localStorage.setItem("srxnkit-studio-theme", name); } catch { /* not kept */ }
+  paint(); if (S.data) drawFrames();
+}
+$("theme").onclick = () => theme(THEMES[(THEMES.indexOf($("theme").dataset.now) + 1) % 3]);
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { paint(); if (S.data) drawFrames(); });
+let kept = null; try { kept = localStorage.getItem("srxnkit-studio-theme"); } catch { /* none */ }
+theme(THEMES.includes(kept) ? kept : "auto"); refresh(); attempt(scan)();
+</script>
+</body>
+</html>

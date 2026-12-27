@@ -117,6 +117,27 @@ The [user guide](docs/USER_GUIDE.md) goes on from here. The
 [examples](examples/README.md) show one part of the library each, in seconds,
 with figures.
 
+## Interactive Viewer & Editor (`srxnkit.studio`)
+
+A page in the browser that shows the structures and results below a folder, colors atoms by
+role, and edits and saves structures. It needs nothing beyond srxnkit itself, and no network:
+
+```sh
+python -m srxnkit.studio examples/
+```
+
+On a server without a screen, start it there and forward its port from your computer, then
+open `http://localhost:8765`:
+
+```sh
+python -m srxnkit.studio runs/ --no-browser --port 8765
+ssh -L 8765:localhost:8765 user@host
+```
+
+Others on that server can reach the port too: add `--token` there. The
+[user guide](docs/USER_GUIDE.md#48-interactive-viewer--editor-srxnkitstudio) says what it
+can do.
+
 ## Layers
 
 Each subpackage imports only the ones before it, which a test enforces. The
