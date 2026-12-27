@@ -27,6 +27,11 @@
   precursor still reaches (after arXiv:2610.22911); `surfaces.steric_fit`: whether a rigid
   molecule has room on one site or two, on any surface. `surfaces.find_ligands`: ligands
   with all they hold, as sites.
+- `surfaces.sterics`: the shadow of a molecule (`adsorption_footprint`,
+  `mean_projected_area`), how near two adsorbates come and the radius of the hard disk that
+  excludes as much (`pairwise_exclusion_radius`), `buried_volume`, `approach_solid_angle`,
+  `exposed_atoms`. `surfaces.site_spacing`; `numerics.union_of_disks`, an exact area, and
+  `hemisphere_directions`. `docs/MSDEP_CROSS_AUDIT.md`: what of `msdep` belongs here.
 - `python -m srxnkit.studio`: a page in the browser that shows structures, bands and results,
   colors atoms by role, and edits and saves structures. Nothing else to install.
 - The scope in writing: thermochemistry, rates, Monte Carlo and deposition cycles belong to
