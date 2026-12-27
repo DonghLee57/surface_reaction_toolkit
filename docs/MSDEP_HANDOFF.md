@@ -1,6 +1,6 @@
 # What msdep builds on srxnkit
 
-For whoever writes the coverage sampling, the rates and the deposition cycles in `msdep`:
+For whoever works on the coverage sampling, the rates and the deposition cycles in `msdep`:
 what to import, the equations that were found to be right, and the tests that show it.
 
 ## Scope
@@ -18,22 +18,26 @@ and process simulation.
 
 ## Where the code is
 
-A working version was in srxnkit for a short time and never released.  It is in the history
-at commit `d027391`, tests and examples with it, and can be moved rather than written again:
+In `msdep`, as the subpackage `msdep.offlattice` (since 2026-12-27).  It was in srxnkit for
+a short time and never released; that version stays in the history at commit `d027391`, for
+whoever builds another package:
 
     git show d027391:srxnkit/surfaces/gcmc.py
 
-| File at `d027391` | Lines | Holds |
+| In `msdep` | At `d027391` | Holds |
 |---|---|---|
-| `srxnkit/surfaces/gcmc_moves.py` | 573 | places on one site or two, the molecules there, trial states, final roles |
-| `srxnkit/surfaces/gcmc.py` | 440 | grand canonical steps, several species, a potential, relaxation |
-| `srxnkit/surfaces/kmc.py` | 298 | the same places filled by rates |
-| `srxnkit/surfaces/deposition.py` | 416 | pulses in cycles, growth, roughness, selectivity |
-| `tests/surfaces/test_gcmc.py`, `test_gcmc_multi.py`, `test_kmc.py`, `test_deposition.py` | | the exact answers below |
-| `examples/07_asd_off_lattice_gcmc/`, `examples/08_deposition_cycles/` | | an inhibitor's coverage; growth on two surfaces |
+| `msdep/offlattice/moves.py` | `srxnkit/surfaces/gcmc_moves.py` | places on one site or two, the molecules there, trial states, final roles |
+| `msdep/offlattice/gcmc.py` | `srxnkit/surfaces/gcmc.py` | grand canonical steps, several species, a potential, relaxation |
+| `msdep/offlattice/kmc.py` | `srxnkit/surfaces/kmc.py` | the same places filled by rates |
+| `msdep/offlattice/deposition.py` | `srxnkit/surfaces/deposition.py` | pulses in cycles, growth, roughness, selectivity |
+| `tests/offlattice/` | `tests/surfaces/test_gcmc.py`, `test_gcmc_multi.py`, `test_kmc.py`, `test_deposition.py` | the exact answers below |
+| `examples/offlattice/` | `examples/07_asd_off_lattice_gcmc/`, `examples/08_deposition_cycles/` | an inhibitor's coverage; growth on two surfaces |
 
-Its relative imports become imports of `srxnkit`; every name it takes from there is still
-there: put back beside today's modules, its 42 tests pass (2026-12-26).  srxnkit is LGPL-2.1-or-later, and so is code moved out of it.
+Only imports and references changed on the way: the 42 tests pass there, and both examples
+give the same numbers.  The version at `d027391` is LGPL-2.1-or-later, as srxnkit is.
+
+`msdep` pins the commit of srxnkit that it was tested with.  What it takes from here is
+below; when one of these names changes, `msdep` has to follow.
 
 ## What to import
 
@@ -45,7 +49,9 @@ there: put back beside today's modules, its 42 tests pass (2026-12-26).  srxnkit
 | pairs of sites, across every boundary | `srxnkit.numerics.neighbors_within` |
 | who is who | `srxnkit.graphs.StructureRoles`, `srxnkit.graphs.AtomRole`, `srxnkit.graphs.attach_roles`, `srxnkit.graphs.read_roles` |
 | sites per area, the vacuum left | `srxnkit.surfaces.functional_groups.group_density_per_nm2`, `srxnkit.surfaces.vacuum_gap` |
-| evidence | `srxnkit.validation.verdicts.Verdict`, `srxnkit.validation.verdicts.GuardReport`, `srxnkit.validation.role_checks.inhibitor_intact` |
+| evidence | `srxnkit.validation.verdicts.Verdict`, `srxnkit.validation.verdicts.GuardReport`, `srxnkit.validation.verdicts.Severity`, `srxnkit.validation.role_checks.inhibitor_intact` |
+| bonds and contacts | `srxnkit.graphs.bonds.bond_pairs`, `srxnkit.graphs.bonds.molecule_bonds`, `srxnkit.graphs.bonds.covalent_distance`, `srxnkit.graphs.bonds.BOND_SCALE`, `srxnkit.graphs.contacts.contact_radius`, `srxnkit.graphs.contacts.CONTACT_SCALE` |
+| smaller parts | `srxnkit.graphs.roles.molecule_roles`, `srxnkit.surfaces.functional_groups.ReactiveGroup`, `srxnkit.surfaces.functional_groups.middle_height_A`, `srxnkit.surfaces.orientations.binding_indices`, `srxnkit.surfaces.sites.as_site`, `srxnkit.numerics.check_settings`, `srxnkit.numerics.minimum_image`, `srxnkit.numerics.unit_vector`, `srxnkit.numerics.units.kT` |
 
 One question to `Surroundings.fits`, step by step, is in the docstring of `steric_fit` and
 in section 4.7 of the [user guide](USER_GUIDE.md).
@@ -118,8 +124,8 @@ With a whole molecule that has to fit too, $\theta$ is the same: that is what ru
 ## What is left to msdep
 
 - $\Delta\mu(T, P)$ and $k(T, P)$: srxnkit gives energies, barriers and modes, not these.
-- Molecules that move from one site to two without leaving first.  The code at `d027391`
-  lets the two compete.
+- Molecules that move from one site to two without leaving first.  The code lets
+  the two compete.
 - Anything after a pulse: bonds that close, a film that gets denser.  There a function of
   the caller's is called after each pulse.
 - A run with a machine-learned potential.  None was made.
