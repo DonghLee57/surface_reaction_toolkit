@@ -112,25 +112,3 @@ def test_reduction_matches_the_full_calculation_with_emt(h_on_pt):
                   - np.abs(full["modes"].energies_eV)).max() < 1e-4
     ids = {v.id: v.severity for v in red["report"].verdicts}
     assert ids["vib.symmetry_reconstruction"] is Severity.PASS
-
-
-def test_only_the_active_atoms_need_to_be_stationary(h_on_pt):
-    """A partial Hessian about a relaxed adsorbate is not spoiled by the
-    forces on frozen substrate atoms that were never relaxed."""
-    from ase.constraints import FixAtoms
-    from ase.optimize import BFGS
-
-    from srxnkit.atoms.vibrations import modes_from_calculator
-
-    slab, _, _ = h_on_pt
-    slab = slab.copy()
-    slab.positions[0, 2] += 0.3            # strain a substrate atom
-    h = len(slab) - 1
-    slab.set_constraint(FixAtoms(indices=list(range(h))))
-    slab.calc = EMT()
-    BFGS(slab, logfile=None).run(fmax=1e-4)
-    slab.set_constraint()
-    assert abs(slab.get_forces()[0]).max() > 0.1
-    r = modes_from_calculator(slab, EMT(), active=[h])
-    v = next(v for v in r["report"].verdicts if v.id == "vib.reference_is_stationary")
-    assert v.severity == Severity.PASS

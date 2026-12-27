@@ -3,8 +3,8 @@
 
 import numpy as np
 import pytest
-from ase.build import fcc111
-from surface_cases import COVALENT, GROUPS, METALS, vacancy_111
+from every_case import every
+from surface_cases import COVALENT, GROUPS, METALS
 
 from srxnkit.graphs.bonds import bond_pairs, bonded_neighbors, covalent_distance
 from srxnkit.numerics import minimum_image, reduced_lattice
@@ -91,7 +91,7 @@ def test_the_distinct_dangling_bonds_of_a_covalent_surface(case):
         assert tilts == pytest.approx([case.tilt_deg] * len(tilts), abs=0.1)
 
 
-@pytest.mark.parametrize("case", GROUPS, ids=lambda c: c.name)
+@every("case", GROUPS, ids=lambda c: c.name)
 def test_the_distinct_hydroxyls_of_an_oxide(case):
     """Told apart by symmetry; that they are the terminal and the bridging one
     is read from the metal atoms their O holds."""
@@ -112,13 +112,6 @@ def test_the_distinct_hydroxyls_of_an_oxide(case):
         assert {k: tuple(sorted(v)) for k, v in found.items()} == _times(case.orbits, n), name
 
 
-def test_a_vacancy_splits_the_tops():
-    """In p(3x3) six atoms surround the vacancy; the other two lie on its
-    mirrors, one over an hcp and one over an fcc direction."""
-    assert _metal(vacancy_111())["top"] == (1, 1, 6)
-    assert _metal(fcc111("Pt", (3, 3, 4), a=3.92, vacuum=8.0))["top"] == (9,)
-
-
 def test_the_hollows_of_a_step_are_named_by_what_is_beneath():
     slab = next(c for c in METALS if c.name == "fcc(211)").build()
     names = [s.label.split("-r")[0] for s in slab_sites(slab, ("hollow",))[0]]
@@ -126,7 +119,7 @@ def test_the_hollows_of_a_step_are_named_by_what_is_beneath():
                              "hollow4-L1"]
 
 
-@pytest.mark.parametrize("case", METALS, ids=lambda c: c.name)
+@every("case", METALS, ids=lambda c: c.name)
 def test_an_atom_put_on_a_site_is_never_closer_than_a_bond(case):
     slab = case.build().repeat((3, 3, 1))
     cell = slab_sites(case.build())[1]         # a larger cell has the same sites

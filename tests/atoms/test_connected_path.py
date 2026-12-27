@@ -21,6 +21,7 @@ import json
 
 import numpy as np
 import pytest
+from every_case import every
 
 ase = pytest.importorskip("ase")
 
@@ -54,7 +55,6 @@ Y0 = np.array([0.0, 0.5, 1.5, 1.0])
 SCALE = 0.01
 
 
-SADDLE_AB = np.array([-0.82200, 0.62431])
 
 
 SADDLE_BC = np.array([0.21249, 0.29299])
@@ -103,23 +103,6 @@ def muller_brown(tmp_path_factory):
                          settings=NEBSettings(n_images=5, fmax=1e-3), verify=False,
                          max_candidates=1, tolerance_A=0.05, workdir=work, tag="mb")
     return out, work
-
-
-def test_a_second_band_joins_the_intermediate_found_by_descent(muller_brown):
-    out, _ = muller_brown
-    assert out["trusted"] and out["complete"] and out["stopped"] is None
-    assert len(out["cycles"]) == 2
-    first, second = out["cycles"]
-    assert first["pair"] == [0, 1] and len(first["candidates"]) == 1
-    assert second["pair"][1] == 1 and second["pair"][0] >= 2
-    path = out["chain"]
-    assert len(path["saddles"]) == 2 and path["rate_limiting_step"] == 0
-    chain = [frame.positions[0, :2] for frame in out["atoms"]]
-    assert np.allclose(chain[1], SADDLE_AB, atol=2e-3)
-    # the descent stops at fmax 0.01 eV/A, loose on this soft surface
-    assert np.allclose(chain[2], INTERMEDIATE, atol=5e-3)
-    assert np.allclose(chain[3], SADDLE_BC, atol=2e-3)
-    assert _guard(out, "connected_path.saddles_first_order")["severity"] == "INFO"
 
 
 def test_the_artifact_resumes_where_it_stopped(muller_brown, tmp_path):
@@ -374,7 +357,7 @@ class Washboard(Calculator):
                                self.ky * y, 6.0 * z]]))
 
 
-@pytest.mark.parametrize("steps", [3, 4])
+@every("steps", [3, 4])
 def test_a_path_over_two_or_three_intermediates_has_each_of_their_saddles(steps):
     """Stationary where ``sin(pi x) = -tilt / (h pi)``: the well at 2 k + d,
     the saddle at 2 k + 1 - d."""

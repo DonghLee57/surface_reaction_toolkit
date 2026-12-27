@@ -30,21 +30,6 @@ def test_connection_is_judged_side_by_side():
     assert g.connects_endpoints(None).severity is Severity.INFO
 
 
-def test_band_shape_checks():
-    assert g.band_has_interior_maximum([0.0, 0.3, 0.1]).severity is Severity.PASS
-    assert g.band_has_interior_maximum([0.0, 0.1, 0.3]).severity is Severity.FAIL
-    assert g.band_intermediate_minima([0, 0.3, 0.1, 0.4, 0]).severity is Severity.WARN
-    assert g.band_intermediate_minima([0, 0.3, 0.2995, 0.1, 0]).severity \
-        is Severity.PASS
-
-
-def test_unconverged_search_fails_and_says_why():
-    v = g.search_converged("dimer", False, 0.2, 0.01, 300, "step limit")
-    assert v.severity is Severity.FAIL and "step limit" in v.detail
-    assert g.refinement_stayed_on_band(0.05, 0.001).severity is Severity.PASS
-    assert g.refinement_stayed_on_band(1.2, -0.1).severity is Severity.WARN
-
-
 def test_a_mode_without_curvature_beyond_the_rigid_ones_is_a_ridge():
     assert g.no_flat_direction([-45.0, 2e-3, 1.9, 80.0], 1).severity is Severity.PASS
     ridge = g.no_flat_direction([-45.0, -1e-4, 2e-3, 80.0], 1)

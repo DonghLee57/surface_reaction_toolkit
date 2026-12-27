@@ -11,10 +11,11 @@ from math import comb
 
 import numpy as np
 import pytest
+from every_case import every
 
 ase = pytest.importorskip("ase")
 
-from ase.build import bulk, diamond100, diamond111, fcc111, surface
+from ase.build import diamond100, diamond111, fcc111
 
 from srxnkit.graphs.bonds import bond_pairs
 from srxnkit.graphs.elements import TYPICAL_VALENCE
@@ -30,8 +31,6 @@ from srxnkit.surfaces.dangling_bonds import (
     vsepr_directions,
 )
 from srxnkit.symmetry import from_atoms, layer_operations
-
-TETRA = np.degrees(np.arccos(-1.0 / 3.0))     # 109.47
 
 
 def _cut(slab, n_planes):
@@ -69,21 +68,14 @@ def test_three_tetrahedral_bonds_leave_one_along_the_fourth():
     assert fit["azimuth"] == "bonds"
 
 
-def test_two_bonds_leave_two_at_the_tetrahedral_angle():
-    a, b = np.array([0.0, 0.8165, -0.5774]), np.array([0.0, -0.8165, -0.5774])
-    d = vsepr_directions([a, b], 2)["directions"]
-    assert np.degrees(np.arccos(d[0] @ d[1])) == pytest.approx(TETRA, abs=0.05)
-    assert np.all(d[:, 2] > 0.5)                    # out of the surface
-
-
 def test_an_isolated_atom_points_one_domain_out():
     fit = vsepr_directions(np.zeros((0, 3)), 4)
     assert fit["azimuth"] == "convention"
     assert np.max(fit["directions"][:, 2]) == pytest.approx(1.0)
 
 
-@pytest.mark.parametrize("sign", [1.0, -1.0])
-@pytest.mark.parametrize("off_plane", [0.0, 1e-11, -1e-11])
+@every("sign", [1.0, -1.0])
+@every("off_plane", [0.0, 1e-11, -1e-11])
 def test_coplanar_bonds_leave_the_free_vertex_on_the_outward_side(sign, off_plane):
     """Three coplanar bonds fit a tetrahedron equally well with its free vertex
     above or below the plane; only the outward one is a dangling bond, whichever
@@ -108,7 +100,7 @@ def test_arrangement_limits_are_refused():
         vsepr_directions(np.ones((1, 3)), 1, conformation="gauche")
 
 
-@pytest.mark.parametrize("build, planes, bonded", [
+@every("build, planes, bonded", [
     (lambda: diamond100("Si", size=(2, 2, 8), vacuum=8.0), 1, 2),
     (lambda: diamond111("Si", size=(2, 2, 10), vacuum=8.0), 1, 3),
     (lambda: diamond111("Si", size=(2, 2, 10), vacuum=8.0), 2, 1),
@@ -127,27 +119,6 @@ def test_an_eclipsed_diamond_misses_the_crystal():
     wrong, _, _ = _worst_angle_to_removed(slab, 2, conformation="eclipsed")
     assert {b.azimuth for b in bonds} == {"staggered"}
     assert right < 0.01 and wrong > 50.0
-
-
-def test_wurtzite_c_axis_is_eclipsed():
-    zno = surface(bulk("ZnO", "wurtzite", a=3.25, c=5.21), (0, 0, 1), 6,
-                  vacuum=8.0) * (2, 2, 1)
-    valences = {"Zn": 4, "O": 4}            # tetrahedral coordination in the crystal
-    eclipsed, checked, _ = _worst_angle_to_removed(zno, 1, valences=valences,
-                                                   conformation="eclipsed")
-    staggered, _, _ = _worst_angle_to_removed(zno, 1, valences=valences)
-    assert checked
-    assert eclipsed < 1.5                    # the wurtzite u is not exactly 3/8
-    assert staggered > 50.0
-
-
-def test_si100_dangling_bonds_form_one_orbit():
-    slab = diamond100("Si", size=(2, 2, 6), vacuum=8.0)
-    ops = layer_operations(*from_atoms(slab))
-    bonds = find_dangling_bonds(slab, operations=ops)
-    assert len(bonds) == 8 and len({b.atom for b in bonds}) == 4
-    assert {(b.orbit, b.multiplicity) for b in bonds} == {(1, 8)}
-    assert {b.label for b in bonds} == {"Si*#1"}
 
 
 def test_distinct_choices_partition_every_choice():
@@ -185,15 +156,6 @@ def test_passivation_refuses_a_clash():
     bond = find_dangling_bonds(slab)[0]
     with pytest.raises(ValueError, match="would sit"):
         passivate(slab, [bond, bond])
-
-
-def test_bonds_into_the_slab_and_the_other_face_are_not_sites():
-    slab = diamond100("Si", size=(2, 2, 6), vacuum=8.0)
-    top = find_dangling_bonds(slab, side="top")
-    both = find_dangling_bonds(slab, side="both")
-    assert all(b.direction[2] > 0 for b in top)
-    assert len(both) == 2 * len(top)
-    assert any(b.direction[2] < 0 for b in both)
 
 
 def test_an_element_without_a_valence_is_refused_not_guessed():

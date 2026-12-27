@@ -6,13 +6,14 @@ import ast
 from pathlib import Path
 
 import pytest
+from every_case import every
 
 from srxnkit import atoms, networks, surfaces
 
 ON_DEMAND = [atoms, networks, surfaces]
 
 
-@pytest.mark.parametrize("package", ON_DEMAND)
+@every("package", ON_DEMAND)
 def test_names_and_modules_are_there(package):
     home = Path(package.__file__).parent
     modules = {p.stem for p in home.glob("*.py")} - {"__init__"}
@@ -23,7 +24,7 @@ def test_names_and_modules_are_there(package):
         _ = package.nothing_like_it
 
 
-@pytest.mark.parametrize("package", ON_DEMAND)
+@every("package", ON_DEMAND)
 def test_a_type_checker_sees_the_names_a_program_gets(package):
     """The imports under ``TYPE_CHECKING`` and the names loaded on demand are
     written down twice; they are the same."""

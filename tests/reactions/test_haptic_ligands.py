@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from itertools import pairwise
 
-import pytest
+from every_case import every
 from hydroxyl_ring import FRAMEWORK, ring_surface
 
 from srxnkit.graphs.bonds import haptic_donors
@@ -87,7 +87,7 @@ def test_a_cyclopentadienyl_moves_to_the_surface_whole():
     assert counts == {0, 5}                     # the ring moved, or a chlorine did
 
 
-@pytest.mark.parametrize("family", [BondMetathesis(), BondChange()])
+@every("family", [BondMetathesis(), BondChange()])
 def test_a_proton_takes_the_ring_off_in_the_gas(family):
     if family.name == "bond_change":            # joins no separate molecules
         symbols, bonds = cp_zr_cl3()            # so the H is on the metal
@@ -144,7 +144,7 @@ def test_a_ring_slips_by_electron_pairs_and_back():
     assert len(net.states) == 3 and edges == {(b, a) for a, b in edges}
 
 
-@pytest.mark.parametrize("carbons, held, hydrogens, reached", [
+@every("carbons, held, hydrogens, reached", [
     ((1, 2, 3), (1, 2, 3), (2, 1, 2), {1}),                    # allyl
     ((1, 2, 3, 4), (1, 2, 3, 4), (2, 1, 1, 2), {2}),           # butadiene
     ((1, 2), (1, 2), (2, 2), set()),                           # ethene

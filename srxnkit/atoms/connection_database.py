@@ -16,7 +16,12 @@ import numpy as np
 from ..graphs.bonds import molecule_bonds
 from ..numerics import kabsch_align, minimum_image
 from ..paths.connection import ConnectionGraph, Minimum
-from ..saddles import ARTnSettings, artn_search
+from ..saddles import (
+    FollowingSettings,
+    artn_search,
+    minimize,
+    relax_with_mode_following,
+)
 from ..saddles.artn import random_direction
 from ..saddles.push_design import PushDesign, soft_directions
 from ..validation.records import file_stem
@@ -30,8 +35,9 @@ if TYPE_CHECKING:
 
     from ase import Atoms
 
+    from ..saddles import ARTnSettings
     from ..saddles.objective import CountedObjective
-    from ..saddles.results import SaddleResult
+    from ..saddles.results import MinimumResult, SaddleResult
     from .objective import AtomsObjective
 
 __all__ = [
@@ -42,10 +48,16 @@ __all__ = [
     "restored_cycles",
     "restored_exploration",
     "same_by_bonds",
+    "sorted_maxima",
     "written_band",
 ]
 
 logger = logging.getLogger(__name__)
+
+#: an image on its way to a rest: the force it is first relaxed to, eV/A, and the
+#: most steps
+ROUGH_FMAX = 0.05
+REST_STEPS = 1000
 
 
 def metrics(objective: AtomsObjective, kind: str,
@@ -195,6 +207,45 @@ def admitted(graph: ConnectionGraph, objective: AtomsObjective, kind: str,
         record, method=saddle.method, curvature_eV_A2=saddle.curvature_eV_A2,
         fmax=saddle.fmax))
     return dict(saddle=k, minima=ends)
+
+
+def sorted_maxima(graph: ConnectionGraph, objective: AtomsObjective,
+                  counted: CountedObjective, kind: str, images: Sequence,
+                  maxima: Iterable[int]) -> tuple:
+    """``(to refine, at rest)``: the ``maxima`` of a band between two
+    minima, by what their images are.
+
+    An image that is highest and has bonds that neither end has is a saddle with half
+    made bonds, or stands in a shallow intermediate between two saddles that lie closer
+    together than the images.  It is relaxed: when it keeps its bonds it is that
+    intermediate and goes into ``graph``.  ``at rest`` maps its image to its index there;
+    no saddle search can start from it.
+    """
+    def bonds(x):
+        return frozenset(molecule_bonds(objective.structure(x)))
+
+    ends = (bonds(images[0]), bonds(images[-1]))
+    refine, rests = [], {}
+    for k in maxima:
+        rest, passed = None, bonds(images[k])
+        if passed not in ends:
+            rest = _at_rest(counted, kind, images[k], lambda x, b=passed: bonds(x) == b)
+        if rest is None:
+            refine.append(k)
+        else:
+            rests[k] = graph.add_minimum(rest.x, rest.energy_eV, f"image {k} relaxed")
+    return refine, rests
+
+
+def _at_rest(counted: CountedObjective, kind: str, x: np.ndarray,
+             kept: Callable) -> MinimumResult | None:
+    """The minimum below ``x`` if ``kept`` holds for it."""
+    x = minimize(counted, x, fmax=ROUGH_FMAX, max_steps=REST_STEPS).x
+    if not kept(x):
+        return None
+    rest = relax_with_mode_following(
+        counted, x, FollowingSettings(max_relax_steps=REST_STEPS), rigid=kind)
+    return rest if rest.converged and kept(rest.x) else None
 
 
 def _early_stops(history) -> dict:

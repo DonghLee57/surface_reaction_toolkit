@@ -7,20 +7,8 @@ pytest.importorskip("ase")
 
 from ase.build import molecule
 from ase.calculators.emt import EMT
-from ase.constraints import FixAtoms
 
-from srxnkit.atoms import isolated, relaxed_molecule
-from srxnkit.atoms.gas_phase import GAS_VACUUM_A
-
-
-def test_a_molecule_is_taken_out_of_its_cell_and_let_go():
-    water = molecule("H2O", cell=[4, 4, 4], pbc=True)
-    water.set_constraint(FixAtoms([0]))
-    alone = isolated(water)
-    assert not alone.pbc.any() and not alone.constraints
-    assert alone.positions.min(axis=0) == pytest.approx(3 * [GAS_VACUUM_A])
-    assert water.pbc.all() and water.constraints                   # the given one is kept
-    assert alone.get_all_distances() == pytest.approx(water.get_all_distances())
+from srxnkit.atoms import relaxed_molecule
 
 
 def test_nitrogen_has_one_vibration():

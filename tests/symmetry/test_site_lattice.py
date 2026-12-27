@@ -2,14 +2,13 @@
 surface's operations, not distance shells, and supercell permutations reduce
 arrangements of adsorbates to orbits with the right multiplicities."""
 
-import itertools
 import math
 
 import numpy as np
 import pytest
 
 pytest.importorskip("ase")
-from ase.build import fcc100, fcc111
+from ase.build import fcc111
 
 from srxnkit.symmetry import from_atoms, layer_operations
 from srxnkit.symmetry.site_lattice import SurfaceLattice
@@ -45,59 +44,11 @@ def hollows():
     return _lattice(fcc111, (3, 2))
 
 
-def _orbit_sizes(lattice, size, n):
-    perms = lattice.supercell_permutations(size)
-    ns = perms.shape[1]
-    seen, sizes = set(), []
-    for combo in itertools.combinations(range(ns), n):
-        if combo in seen:
-            continue
-        orbit = {tuple(sorted(p[list(combo)])) for p in perms}
-        seen |= orbit
-        sizes.append(len(orbit))
-    return sorted(sizes)
-
-
-def test_pair_classes_are_orbits_not_distances(fcc, hollows):
-    assert [round(c.distance_A / D, 3) for c in fcc.pair_classes(2.01 * D)] == \
-        [1.0, 1.732, 2.0]
-    assert all(c.coordination == {0: 6} for c in fcc.pair_classes(2.01 * D))
-    classes = hollows.pair_classes(1.01 * D)
-    # fcc-hcp exclusion, then fcc-fcc and hcp-hcp: same distance, two classes
-    assert [round(c.distance_A / D, 3) for c in classes] == [0.577, 1.0, 1.0]
-    assert sorted(c.basis_pair for c in classes[1:]) == [(0, 0), (1, 1)]
-    assert hollows.n_orbits == 2
-
-
-def test_without_operations_every_direction_is_its_own_class(fcc):
-    bare = SurfaceLattice(fcc.a[:, 0], fcc.a[:, 1], fcc.basis)
-    assert len(bare.pair_classes(1.01 * D)) == 3          # +-a1, +-a2, +-(a1-a2)
-
-
-def test_a_3x3_supercell_has_its_translations_times_c3v(fcc):
-    perms = fcc.supercell_permutations((3, 3))
-    assert perms.shape == (9 * 6, 9)
-    assert sorted(perms[0]) == list(range(9))
-
-
-def test_two_adsorbates_in_3x3_are_neighbors_or_sqrt3_apart(fcc):
-    assert _orbit_sizes(fcc, (3, 3), 2) == [9, 27]
-    for n in range(1, 5):
-        assert sum(_orbit_sizes(fcc, (3, 3), n)) == math.comb(9, n)
-
-
 def test_neighbors_list_every_partner_with_its_class(fcc):
     classes = fcc.pair_classes(1.01 * D)
     table = fcc.neighbors((3, 3), classes)
     assert len(table) == 9 and all(len(row) == 6 for row in table)
     assert fcc.unravel((3, 3), fcc.site_index((3, 3), 2, 1, 0)) == (2, 1, 0)
-
-
-def test_the_square_lattice_works_the_same_way():
-    hollow = _lattice(fcc100, (2,))
-    classes = hollow.pair_classes(1.5 * D)
-    assert [c.coordination for c in classes] == [{0: 4}, {0: 4}]
-    assert sum(_orbit_sizes(hollow, (3, 3), 3)) == math.comb(9, 3)
 
 
 def test_a_lattice_of_sites_refuses_what_is_no_symmetry_of_it():

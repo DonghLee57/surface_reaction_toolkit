@@ -21,8 +21,10 @@ then, with a potential you have installed, their barriers.
 5. **First images.** Between the two ends, ligands go around the metal (`ligand_images`)
    or follow interpolated distances (IDPP). `start_report` measures the closest contact
    and the most a kept bond is stretched. At least one of the two must be sound.
-6. **Barriers** (`--stage compute`). A band and a saddle search with the fast potential;
-   then `refine_barrier_with_calculator` relaxes both minima with the accurate one,
+6. **Barriers** (`--stage compute`). `connected_path` with the fast potential: bands,
+   and where the highest image has bonds that neither end has and keeps them when
+   relaxed, an intermediate and a band on each side of it. Then, for each part,
+   `refine_barrier_with_calculator` relaxes both minima with the accurate one,
    follows the saddle from where it was, starting with the Hessian of the fast one, counts
    its imaginary modes and goes down both sides.
 
@@ -39,7 +41,7 @@ meaningful energy, and the verdict `mlip.spin_coverage` says so.
 | 3 | `srxnkit.networks.compare_with_bond_changes`, `srxnkit.validation.role_checks.role_integrity` |
 | 4 | `srxnkit.networks.step_ends` |
 | 5 | `srxnkit.paths.ligand_images`, `srxnkit.atoms.band_start.start_report` |
-| 6 | `srxnkit.atoms.load_umlip`, `srxnkit.atoms.minimum_energy_path`, `srxnkit.atoms.refine_barrier_with_calculator` |
+| 6 | `srxnkit.atoms.load_umlip`, `srxnkit.atoms.connected_path`, `srxnkit.atoms.refine_barrier_with_calculator` |
 
 ## Run
 
@@ -62,10 +64,14 @@ about ten minutes on a processor; the larger precursors want a graphics card.
 Both saddles have one imaginary mode and lead down to the two minima. The barriers agree and
 the energies of the product do not, by 2.5 eV: a fast potential alone would not do.
 
-The exit code is 0 when every check passed. A band from guessed structures does not always
-lead to a saddle: the loss of propene from Ti(OiPr)3 (`S5`) with 7net-nano-6.0 does not, and
-the run then says so, exits with 1, and its number is no barrier. For such a step look for a
-better start (`srxnkit.geometry.reaction_pairs`, `srxnkit.atoms.connected_path`).
+A step can have more than one part. The loss of methane from Al(CH3)2 (`S2`), with
+7net-nano-6.0 alone: first the hydrogen goes to the metal, 3.21 eV, and 0.08 eV below that
+saddle lies H-Al(=CH2)CH3; from there methane leaves over 0.29 eV. The highest point is
+3.41 eV over the start. One band shows a single top, and no saddle search converges on it.
+
+The exit code is 0 when every check passed. Not every step gives a barrier: the loss of
+propene from Ti(OiPr)3 (`S5`) with 7net-nano-6.0 leads over a point with two imaginary
+modes, whose number is no barrier. The run then says so and exits with 1.
 
 ## Reading the output
 

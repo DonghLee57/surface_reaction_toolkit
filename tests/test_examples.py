@@ -17,6 +17,7 @@ from typing import ClassVar
 
 import numpy as np
 import pytest
+from every_case import every
 
 ase = pytest.importorskip("ase")
 
@@ -53,7 +54,7 @@ def example(path, monkeypatch, tmp_path):
     return module
 
 
-@pytest.mark.parametrize("path", EXAMPLES, ids=lambda p: f"{p.parent.name}/{p.name}")
+@every("path", EXAMPLES, ids=lambda p: f"{p.parent.name}/{p.name}")
 def test_no_function_replaces_another_of_its_name(path):
     """The later of two functions with one name is the one every caller gets."""
     body = ast.parse(path.read_text(encoding="utf-8")).body
@@ -176,7 +177,7 @@ def test_a_numbered_example_runs_and_writes_its_files(name, tmp_path):
             assert all(read_roles(atoms).of("inhibitor") for atoms in images)
 
 
-@pytest.mark.parametrize("name", NUMBERED)
+@every("name", NUMBERED)
 def test_every_name_in_a_readme_exists(name):
     text = (FOLDER / name / "README.md").read_text(encoding="utf-8")
     names = set(re.findall(r"`(srxnkit(?:\.\w+)+)", text))

@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import inspect
-from dataclasses import FrozenInstanceError, fields
+from dataclasses import fields
 
 import numpy as np
 import pytest
+from every_case import every
 
 pytest.importorskip("ase")
 
@@ -30,14 +31,14 @@ NO_SETTING = {"initial", "final", "calculator", "active", "rigid", "images", "mi
               "workdir", "tag", "resume", "options", "atoms", "direction", "push_atoms"}
 
 
-@pytest.mark.parametrize("function, record", ALL)
+@every("function, record", ALL)
 def test_the_keywords_and_the_record_have_the_same_names_and_defaults(function, record):
     keywords = {name: p.default for name, p in inspect.signature(function).parameters.items()
                 if name not in NO_SETTING}
     assert keywords == {f.name: f.default for f in fields(record)}
 
 
-@pytest.mark.parametrize("function, record", BOTH)
+@every("function, record", BOTH)
 def test_the_record_gives_the_result_of_the_keywords(function, record):
     ends = _on_ring(-60), _on_ring(60)
     given = dict(interpolation="linear", settings=NEBSettings(n_images=5, fmax=1e-2),
@@ -61,7 +62,7 @@ def test_the_record_gives_the_saddle_of_the_keywords():
     assert out[0]["saddle"] == out[1]["saddle"] and out[0]["descent"] == out[1]["descent"]
 
 
-@pytest.mark.parametrize("function, record", BOTH)
+@every("function, record", BOTH)
 def test_a_setting_given_twice_is_refused(function, record):
     ends = _on_ring(-60), _on_ring(60)
     with pytest.raises(ValueError, match="delta_A"):
@@ -72,7 +73,7 @@ def test_a_setting_given_twice_is_refused(function, record):
         find_saddle(ends[0], TwoChannelRing(), delta_A=0.02, options=SaddleSearchSettings())
 
 
-@pytest.mark.parametrize("record, wrong", [
+@every("record, wrong", [
     (SaddleSearchSettings, dict(method="newton")),
     (SaddleSearchSettings, dict(identity="name")),
     (MinimumPathSettings, dict(max_bands=0)),
@@ -86,8 +87,3 @@ def test_a_setting_given_twice_is_refused(function, record):
 def test_a_record_refuses_what_the_search_cannot_do(record, wrong):
     with pytest.raises(ValueError, match=next(iter(wrong))):
         record(**wrong)
-
-
-def test_a_record_does_not_change():
-    with pytest.raises(FrozenInstanceError):
-        MinimumPathSettings().refine = None

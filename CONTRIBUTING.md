@@ -12,7 +12,9 @@ repository.
   microkinetics, grand canonical or kinetic Monte Carlo (GCMC, kMC) or
   multi-cycle deposition loops is out of scope for `srxnkit` and should
   target `msdep` instead. The boundary is below.
-- One change per pull request, with its tests.
+- One change per pull request, with its tests. A test holds something no other test
+  does; cases that take milliseconds go into one with `every` (`tests/every_case.py`),
+  those of a second or more into `pytest.mark.parametrize`.
 - `python -m pytest -q -n auto` and `python -m ruff check srxnkit tests`
   pass (CI runs both). ruff is pinned to 0.16.4.
 

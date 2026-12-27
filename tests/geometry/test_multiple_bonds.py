@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+from every_case import every
 
 pytest.importorskip("scipy")
 
@@ -33,7 +34,7 @@ def built(symbols, bonds, known):
     return embed_graph(x, list(symbols), bonds, range(len(symbols)), known_bonds=known)
 
 
-@pytest.mark.parametrize("name", MOLECULES)
+@every("name", MOLECULES)
 def test_a_new_multiple_bond_has_its_length(name):
     symbols, bonds, measured = MOLECULES[name]
     got = built(symbols, bonds, [])

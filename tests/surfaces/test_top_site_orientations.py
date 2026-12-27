@@ -5,13 +5,14 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+from every_case import every
 
 ase = pytest.importorskip("ase")
 
 from ase.build import fcc111
 
 
-@pytest.mark.parametrize("molecule, expected", [
+@every("molecule, expected", [
     ([[0.0, 0.0, 1.8]], 1),                                   # an atom
     ([[0.0, 0.0, 1.8], [0.0, 0.0, 2.54]], 1),                 # upright
     ([[-0.37, 0.0, 1.8], [0.37, 0.0, 1.8]], 3),               # flat, across a mirror

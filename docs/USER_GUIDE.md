@@ -213,7 +213,9 @@ assert saddle["trusted"] and abs(saddle["initial_barrier_eV"] - 0.420) < 0.003
 ARTn instead starts at a minimum and pushes its way out of it.
 
 When the minima may not be neighbors, `connected_path` looks for the
-intermediates and returns the chain of steps.
+intermediates and returns the chain of steps. It also relaxes each highest image whose
+bonds are those of neither end: an intermediate can lie between two saddles closer than
+the images, and the band then shows one top on which no saddle search converges.
 
 ### 4.2 Sites and adsorption candidates
 

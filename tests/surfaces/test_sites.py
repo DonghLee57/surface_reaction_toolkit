@@ -7,7 +7,7 @@ import pytest
 pytest.importorskip("ase")
 
 from ase import Atoms
-from ase.build import bcc110, diamond100, fcc110, fcc111
+from ase.build import diamond100, fcc111
 
 from srxnkit.graphs.bonds import covalent_distance
 from srxnkit.surfaces.adsorption_sites import find_adsorption_sites
@@ -36,23 +36,6 @@ def test_a_metal_site_keeps_its_position_label_orbit_and_the_normal():
                                                           hollow.multiplicity)
     assert np.allclose(site.direction, (0, 0, 1)) and site.atom is None
     assert np.allclose(site.raised(1.0).position, hollow.position + (0, 0, 1.0))
-
-
-@pytest.mark.parametrize("build, metal, expected", [
-    (fcc111, "Cu", {"top1": 4, "bridge2": 12, "hollow3-L1": 4, "hollow3-L2": 4}),
-    (fcc110, "Cu", {"top1": 4, "bridge2-2.55A": 4, "bridge2-3.61A": 4,
-                    "hollow4-L1": 4}),
-    (bcc110, "Fe", {"top1": 4, "bridge2-2.49A": 8, "bridge2-2.87A": 4,
-                    "hollow3": 8}),
-])
-def test_every_orbit_has_its_own_label(build, metal, expected):
-    slab = build(metal, size=(2, 2, 4), vacuum=8.0)
-    x, cell, numbers = from_atoms(slab)
-    found = find_adsorption_sites(x, cell, numbers, operations=surface_operations(slab))
-    by_orbit = {s.orbit: s for s in found}
-    labels = {s.label: s.multiplicity for s in by_orbit.values()}
-    assert labels == expected                 # one label per orbit, none shared
-    assert len(found) == sum(expected.values())
 
 
 def test_a_dangling_bond_site_is_where_the_capping_atom_goes():

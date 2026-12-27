@@ -4,6 +4,7 @@ that shows it, none on one that cannot, and none beyond what valence allows."""
 from __future__ import annotations
 
 import pytest
+from every_case import every
 
 pytest.importorskip("ase")
 
@@ -102,7 +103,7 @@ def test_valence_allows_every_step_and_no_atom_is_lost(networks, center):
         assert placement.ok and len(final) == len(slab), e.label
 
 
-@pytest.mark.parametrize("tree", [TEMAZ, TITANIUM_ISOPROPOXIDE])
+@every("tree", [TEMAZ, TITANIUM_ISOPROPOXIDE])
 def test_what_is_not_the_precursor_keeps_its_bonds(tree):
     slab = bound(tree, inhibitor=True)
     roles = read_roles(slab)

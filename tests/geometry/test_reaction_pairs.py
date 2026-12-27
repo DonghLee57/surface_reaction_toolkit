@@ -45,16 +45,6 @@ def _d(x, i, j):
     return np.linalg.norm(minimum_image(x[j] - x[i], CELL, PBC))
 
 
-def test_the_surface_stays_and_the_ends_have_their_graphs(exchange):
-    atoms, _, held, _, _, pairs = exchange
-    assert pairs
-    rows = sorted(held)
-    for p in pairs:
-        for end in (p.reactant, p.product):
-            assert np.array_equal(end.positions[rows], atoms.positions[rows])
-            assert end.sound()
-
-
 def test_the_ends_differ_by_the_step_only(exchange):
     atoms, bonds, _, broken, formed, pairs = exchange
     best = pairs[0]

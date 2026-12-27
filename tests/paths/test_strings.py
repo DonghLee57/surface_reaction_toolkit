@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+from every_case import every
 
 from srxnkit.paths import (
     NEBSettings,
@@ -60,7 +61,7 @@ def converged_band(ends):
     return nudged_elastic_band(muller_brown, *ends, NEBSettings(n_images=9, fmax=1e-3))
 
 
-@pytest.mark.parametrize("method", ["freezing", "growing"])
+@every("method", ["freezing", "growing"])
 def test_the_string_lies_in_the_valley(method, ends, converged_band):
     s = string_path(muller_brown, *ends,
                     StringSettings(method=method, n_images=9, fmax=0.01, node_fmax=0.01))
@@ -75,7 +76,7 @@ def test_the_string_lies_in_the_valley(method, ends, converged_band):
     assert s.climbing_index is None and s.spring_eV_A2 == 0.0
 
 
-@pytest.mark.parametrize("method", ["freezing", "growing"])
+@every("method", ["freezing", "growing"])
 def test_the_band_grown_from_a_string_lands_on_the_saddle(method, ends):
     s = string_path(muller_brown, *ends,
                     StringSettings(method=method, n_images=9, fmax=0.01, node_fmax=0.01))

@@ -16,6 +16,7 @@ from ase.build import fcc111
 from ase.calculators.singlepoint import SinglePointCalculator
 from ase.constraints import FixAtoms
 from ase.io import read, write
+from every_case import every
 
 from srxnkit import studio
 from srxnkit.graphs.roles import AtomRole, StructureRoles, attach_roles, read_roles
@@ -108,8 +109,8 @@ def test_atoms_move_by_a_step_to_a_place_and_as_a_role():
         assert np.allclose(new.positions[:12], atoms.positions[:12]) and same == roles
 
 
-@pytest.mark.parametrize("gone", [[0], [16], [9], [8, 9], [2, 9, 13], [3, 8, 9, 10, 12, 16],
-                                  list(range(1, 17))])
+@every("gone", [[0], [16], [9], [8, 9], [2, 9, 13], [3, 8, 9, 10, 12, 16],
+                list(range(1, 17))])
 def test_deleting_atoms_leaves_every_other_with_its_role_and_group(gone):
     atoms, roles = surface(), read_roles(surface())
     atoms.set_tags(range(17))                            # who each atom was
@@ -158,7 +159,7 @@ def test_roles_are_guessed_for_a_structure_without():
     assert guessed["roles"][:8] == ["substrate"] * 8 and guessed["roles"][12:] == ["ligand"] * 5
 
 
-@pytest.mark.parametrize("edit", [
+@every("edit", [
     dict(action="explode"), dict(), dict(action="delete_atoms"),
     dict(action="delete_atoms", indices=[17]), dict(action="delete_atoms", indices=[-1]),
     dict(action="delete_atoms", indices=[True]), dict(action="delete_atoms", indices=[]),

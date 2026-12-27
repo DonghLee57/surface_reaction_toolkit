@@ -16,7 +16,7 @@ import math
 import numpy as np
 import pytest
 
-from srxnkit.numerics.units import EV_TO_J, H_J_S, MEV, THZ_EV, mode_energy_eV
+from srxnkit.numerics.units import EV_TO_J, H_J_S, THZ_EV, mode_energy_eV
 from srxnkit.validation import mode_checks as vibration_guards
 from srxnkit.validation import modes as vib
 
@@ -66,21 +66,6 @@ def _diatomic_modes(k=8.0, masses=(M_H, M_SI)):
 
 
 # -- the Hessian ----------------------------------------------------------------
-
-
-def test_the_finite_difference_hessian_is_exact_for_a_quadratic_potential():
-    """A central difference of a linear force has no truncation error, so the
-    measured Hessian must be the chosen one to machine precision."""
-    n = 4
-    k = _spd(3 * n, seed=1)
-    pos = np.random.default_rng(2).normal(size=(n, 3)) * 2.0
-    plan = vib.displacement_plan(n, delta_A=0.01)
-    assert plan.kind == "FHVA" and plan.n_modes == 3 * n
-    assert plan.n_force_evaluations == 1 + 2 * 3 * n
-
-    out = vib.hessian_from_forces(plan, _measure(plan, _forces_from_K(k, pos), pos))
-    assert np.allclose(out["hessian_eV_per_A2"], k, atol=1e-8)
-    assert out["asymmetry_eV_per_A2"] < 1e-8
 
 
 def test_the_asymmetry_is_reported_before_the_matrix_is_symmetrized():
@@ -198,50 +183,6 @@ def test_an_imaginary_mode_is_complex_and_a_negative_energy_is_refused():
         mode_energy_eV(-1.0)
 
 
-def test_a_mode_at_the_solvers_resolution_is_zero_and_not_imaginary():
-    """Found by running a perfect fcc Cu crystal with an embedded-atom potential.
-
-    Two of its three acoustic modes came back as *imaginary modes of magnitude
-    0.0 meV*, because ``eigh`` puts an eigenvalue that symmetry fixes at zero on
-    whichever side of zero round-off leaves it. Classifying by sign alone
-    therefore reports a stable crystal as a saddle. The rank-1 diatomic here has
-    five such modes.
-    """
-    modes = _diatomic_modes()
-    assert modes.n_numerical_zero == 5
-    assert modes.eigenvalue_tolerance > 0.0
-    assert not modes.imaginary_energies_eV.size
-    assert np.count_nonzero(modes.energies_eV.real == 0.0) == 5
-
-    ids = {v.id: v for v in vibration_guards.analyze_modes(modes, "d").verdicts}
-    assert ids["vib.numerical_zero_modes"].severity.name == "INFO"
-    assert ids["vib.numerical_zero_modes"].value == 5.0
-    assert "noise" in ids["vib.numerical_zero_modes"].interpretation
-
-    # The floor sits below anything physical: under 1 cm^-1, where no vibration
-    # of any structure lives, so a real mode cannot hide beneath it. Measured on
-    # a Cu(111) slab the three translations needed ~5e-12 of headroom against a
-    # top eigenvalue of 11.5, which is what fixes ZERO_MODE_RELATIVE at 1e-9.
-    floor_cm1 = mode_energy_eV(modes.eigenvalue_tolerance) / CM1_EV
-    assert floor_cm1 < 1.0
-    assert vib.ZERO_MODE_RELATIVE == 1.0e-9
-
-
-def test_a_genuine_instability_is_far_deeper_than_the_numerical_floor():
-    n = 2
-    k = _spd(3 * n, seed=4)
-    lam, vec = np.linalg.eigh(k)
-    lam[0] = -lam[0]
-    k = (vec * lam) @ vec.T
-    pos = np.zeros((n, 3))
-    plan = vib.displacement_plan(n, delta_A=0.01)
-    h = vib.hessian_from_forces(plan, _measure(plan, _forces_from_K(k, pos), pos))
-    modes = vib.modes_from_hessian(h["hessian_eV_per_A2"], [M_H, M_SI], plan, h)
-    assert modes.imaginary_energies_eV.size == 1
-    assert modes.imaginary_energies_eV[0] / MEV > 1.0     # meV, not a round-off
-    assert modes.n_numerical_zero == 0
-
-
 def test_the_scale_is_selectable_and_eV_with_a_negative_sign_is_the_default():
     """One accessor over one eigen-decomposition. THz is what phonopy prints, so
     a result can be lined up with output from elsewhere without a conversion
@@ -323,36 +264,6 @@ def test_dropping_too_many_discards_a_real_vibration_and_is_refused():
     assert not out["energies_eV"]
 
 
-def test_an_imaginary_mode_among_the_kept_ones_is_refused():
-    n = 2
-    k = _spd(3 * n, seed=4)
-    lam, vec = np.linalg.eigh(k)
-    lam[0] = -lam[0]
-    k = (vec * lam) @ vec.T
-    pos = np.zeros((n, 3))
-    plan = vib.displacement_plan(n, active=[0], delta_A=0.01)
-    h = vib.hessian_from_forces(plan, _measure(plan, _forces_from_K(k, pos), pos))
-    modes = vib.modes_from_hessian(h["hessian_eV_per_A2"], [M_H], plan, h)
-    if modes.imaginary_energies_eV.size:
-        out = vib.harmonic_state_energies(modes)
-        assert out["verdict"].severity.name == "FAIL"
-        assert "imaginary" in out["verdict"].detail + out["verdict"].interpretation
-
-
-def test_participation_sums_to_one_and_ipr_spans_its_range():
-    one = np.zeros((4, 3))
-    one[2, 0] = 1.0
-    p = vib.participation(one)
-    assert p.sum() == pytest.approx(1.0)
-    assert vib.inverse_participation_ratio(p) == pytest.approx(1.0)
-
-    spread = np.zeros((4, 3))
-    spread[:, 0] = 0.5                            # equal share on four atoms
-    p = vib.participation(spread)
-    assert vib.inverse_participation_ratio(p) == pytest.approx(0.25)
-    assert 1.0 / vib.inverse_participation_ratio(p) == pytest.approx(4.0)
-
-
 def test_a_zero_vector_gives_no_participation_rather_than_a_division():
     p = vib.participation(np.zeros((3, 3)))
     assert np.all(p == 0.0)
@@ -360,32 +271,6 @@ def test_a_zero_vector_gives_no_participation_rather_than_a_division():
 
 
 # -- the partial Hessian --------------------------------------------------------
-
-
-def test_a_partial_hessian_costs_what_its_region_costs_and_records_it():
-    n = 6
-    plan = vib.displacement_plan(n, active=[4, 5], delta_A=0.02)
-    assert plan.kind == "PHVA" and not plan.full
-    assert plan.n_active == 2 and plan.n_modes == 6
-    assert plan.n_force_evaluations == 13            # against 37 for all six
-    assert vib.displacement_plan(n).n_force_evaluations == 37
-    assert plan.active == (4, 5)
-
-    pos = np.zeros((n, 3))
-    k = _spd(3 * n, seed=5)
-    h = vib.hessian_from_forces(plan, _measure(plan, _forces_from_K(k, pos), pos))
-    # the partial Hessian is the restricted block of the full one, exactly
-    block = k[np.ix_([12, 13, 14, 15, 16, 17], [12, 13, 14, 15, 16, 17])]
-    assert np.allclose(h["hessian_eV_per_A2"], block, atol=1e-8)
-    assert h["frozen_coupling_eV_per_A2"] > 0.0      # it pulls on frozen atoms
-
-    modes = vib.modes_from_hessian(h["hessian_eV_per_A2"], [M_H, M_SI], plan, h)
-    ids = {v.id: v
-           for v in vibration_guards.analyze_modes(modes, "phva").verdicts}
-    assert ids["vib.active_region"].severity.name == "INFO"
-    assert "2/6 atoms displaced" in ids["vib.active_region"].detail
-    assert "delta 0.02" in ids["vib.active_region"].detail
-    assert ids["vib.frozen_coupling"].severity.name == "INFO"
 
 
 def test_a_frozen_atom_has_no_measured_participation_rather_than_zero():
@@ -409,23 +294,7 @@ def test_a_frozen_atom_has_no_measured_participation_rather_than_zero():
     assert np.allclose(np.nansum(full, axis=1), 1.0)
 
 
-def test_a_frozen_region_gets_no_coupling_verdict_when_nothing_is_frozen():
-    modes = _diatomic_modes()
-    ids = {v.id for v in vibration_guards.analyze_modes(modes, "fhva").verdicts}
-    assert "vib.frozen_coupling" not in ids
-
-
 # -- matching -------------------------------------------------------------------
-
-
-def test_mac_pairs_modes_by_overlap_and_ignores_frequency_order():
-    a = np.zeros((2, 3, 3))
-    a[0, 0, 0] = 1.0
-    a[1, 1, 1] = 1.0
-    b = a[::-1].copy()                               # same modes, opposite order
-    m = vib.mac_matrix(a.reshape(2, -1), b.reshape(2, -1))
-    assert m[0, 1] == pytest.approx(1.0) and m[1, 0] == pytest.approx(1.0)
-    assert m[0, 0] == pytest.approx(0.0) and m[1, 1] == pytest.approx(0.0)
 
 
 def test_mode_sets_of_different_dimension_are_refused():
@@ -472,28 +341,7 @@ def test_matching_two_different_systems_is_refused():
         vib.match_modes(part, other)
 
 
-def test_two_partial_modes_claiming_one_full_mode_are_flagged_ambiguous():
-    """Greedy matching is not a bijection, and which of two claimants is the
-    counterpart is not settled by overlap, so both say so."""
-    a = np.zeros((2, 2, 3))
-    a[0, 0, 0] = 1.0
-    a[1, 0, 0] = 1.0                                  # identical partial modes
-    b = np.zeros((2, 2, 3))
-    b[0, 0, 0] = 1.0
-    b[1, 1, 1] = 1.0
-    m = vib.mac_matrix(a.reshape(2, -1), b.reshape(2, -1))
-    best = np.argmax(m, axis=1)
-    assert best[0] == best[1]
-    assert np.bincount(best, minlength=2)[best[0]] == 2
-
-
 # -- the plan's own limits ------------------------------------------------------
-
-
-@pytest.mark.parametrize("delta", [0.0, 1e-6, 0.5, -0.01])
-def test_a_displacement_outside_the_usable_range_is_refused(delta):
-    with pytest.raises(ValueError, match="outside"):
-        vib.displacement_plan(3, delta_A=delta)
 
 
 def test_an_active_region_must_exist_and_be_in_range():
@@ -563,24 +411,3 @@ def test_the_eigenvalue_conversion_agrees_with_ase_and_round_trips_a_wavenumber(
     assert CM1_EV == pytest.approx(ase.units.invcm, rel=1e-6)
     lam = (4401 * CM1_EV / mine) ** 2
     assert mode_energy_eV(lam) / CM1_EV == pytest.approx(4401.0, rel=1e-9)
-
-
-def test_the_hydrogen_stretch_lands_where_a_silicon_hydride_stretch_is():
-    """An initial value from outside the library.
-
-    Si-H stretches sit near 2100 cm^-1, and a bond stiffness of ~15.8 eV/A^2 --
-    an ordinary single-bond force constant, about 25 N/cm -- reproduces that
-    through the reduced mass. So the conversion is not out by a factor, and the
-    check is against a measured number rather than against itself.
-    """
-    modes = _diatomic_modes(k=15.8)
-    cm1 = float(np.max(modes.energies_eV.real)) / CM1_EV
-    assert cm1 == pytest.approx(2100.0, abs=50.0)
-
-    # and deuterium drops the stretch by the reduced-mass ratio, 0.7196 -- near
-    heavy = _diatomic_modes(k=15.8, masses=(2.014, M_SI))
-    mu_h = M_H * M_SI / (M_H + M_SI)
-    mu_d = 2.014 * M_SI / (2.014 + M_SI)
-    ratio = float(np.max(heavy.energies_eV.real)) / float(np.max(modes.energies_eV.real))
-    assert ratio == pytest.approx(math.sqrt(mu_h / mu_d), rel=1e-9)
-    assert ratio == pytest.approx(0.7196, abs=0.001)

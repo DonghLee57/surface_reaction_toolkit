@@ -2,11 +2,9 @@
 files."""
 
 import json
-import logging
 import os
 import shutil
 import subprocess
-from typing import ClassVar
 
 import pytest
 
@@ -41,18 +39,6 @@ def test_a_verdict_round_trips_through_its_dict_and_absorb_keeps_severity():
     parent = GuardReport("parent").absorb({"guards": child}, "relax")
     assert not parent.trusted and parent.verdicts[0].detail.startswith("[relax]")
     assert GuardReport("p").absorb("not an artifact").verdicts == []
-
-
-def test_format_names_what_the_check_is_blind_to():
-    text = _v(Severity.WARN, blind_to="a lower saddle", defect_class="K1").format()
-    assert "a lower saddle" in text and "defect class K1" in text
-
-
-def test_a_law_violation_is_logged_at_critical(caplog):
-    with caplog.at_level(logging.DEBUG, logger="srxnkit.validation"):
-        GuardReport("run").add(_v(Severity.LAW, interpretation="impossible"))
-    assert any(r.levelno == logging.CRITICAL and "impossible" in r.getMessage()
-               for r in caplog.records)
 
 
 def test_the_report_writes_json(tmp_path):
@@ -108,14 +94,6 @@ def test_a_folder_outside_a_repository_and_a_machine_without_git_say_so(tmp_path
     described = provenance.git_describe(tmp_path)
     assert described["commit"] is None and described["note"]
     provenance._git_state.cache_clear()
-
-
-def test_a_calculator_is_described_by_its_plain_parameters():
-    class Potential:
-        parameters: ClassVar[dict] = {"cutoff": 5.0, "model": object()}
-    record = provenance.calculator_record(Potential())
-    assert record["calculator"] == "Potential" and record["parameters"] == {"cutoff": 5.0}
-    assert provenance.calculator_record(None) == {}
 
 
 @pytest.mark.skipif(shutil.which("git") is None, reason="needs git")

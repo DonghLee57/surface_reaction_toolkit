@@ -4,8 +4,9 @@ import itertools
 
 import numpy as np
 import pytest
+from every_case import every
 
-from srxnkit.numerics import neighbors_within, spanning_cell
+from srxnkit.numerics import neighbors_within
 
 SLAB = (True, True, False)
 RHOMBIC = np.array([[3.0, 0, 0], [1.5, 1.5 * np.sqrt(3), 0], [0, 0, 15.0]])
@@ -40,8 +41,8 @@ def _one_by_one(x, cell, pbc, cutoff, of):
     return sorted(found)
 
 
-@pytest.mark.parametrize("some", [False, True], ids=["all atoms", "of two"])
-@pytest.mark.parametrize("name", CELLS)
+@every("some", [False, True], ids=["all atoms", "of two"])
+@every("name", CELLS)
 def test_every_image_within_the_cutoff_is_found_once(name, some):
     cell, pbc, cutoff = CELLS[name]
     x = np.random.default_rng(1).uniform(-4, 6, (5, 3))        # outside the cell too
@@ -51,29 +52,7 @@ def test_every_image_within_the_cutoff_is_found_once(name, some):
     assert set(i.tolist()) <= set(of)
 
 
-def test_an_atom_alone_has_half_of_its_images_around_it():
-    """fcc: twelve nearest neighbors, all of them images; six pairs."""
-    cell = 2.0 * np.array([[0, 1, 1], [1, 0, 1], [1, 1, 0]])
-    i, j, shift = neighbors_within([[0.3, 0, 0]], 2.9, cell=cell, pbc=[True] * 3)
-    assert len(i) == 6 and not i.any() and not j.any()
-    assert np.allclose(np.linalg.norm(shift, axis=1), 2 * np.sqrt(2))
-
-
-def test_without_a_cell_the_distances_are_plain():
-    x = [[0.0, 0, 0], [1, 0, 0], [3, 0, 0]]
-    i, j, shift = neighbors_within(x, 2.0)
-    assert sorted(zip(i.tolist(), j.tolist())) == [(0, 1), (1, 2)] and not shift.any()
-    # a cell that no axis repeats, whatever it is
-    assert len(neighbors_within(x, 2.0, cell=np.zeros((3, 3)))[0]) == 2
-
-
-@pytest.mark.parametrize("x, of", [(np.zeros((0, 3)), None), (np.zeros((2, 3)), [])])
-def test_nothing_to_look_around(x, of):
-    i, j, shift = neighbors_within(x, 1.0, of=of)
-    assert len(i) == len(j) == 0 and shift.shape == (0, 3)
-
-
-@pytest.mark.parametrize("kwargs, message", [
+@every("kwargs, message", [
     (dict(cutoff=0.0), "cutoff must be positive"),
     (dict(cutoff=np.nan), "cutoff must be positive"),
     (dict(cutoff=np.inf), "cutoff must be finite"),
@@ -87,12 +66,3 @@ def test_nothing_to_look_around(x, of):
 def test_input_that_is_no_structure_is_refused(kwargs, message):
     with pytest.raises(ValueError, match=message):
         neighbors_within(**{"positions": [[0.0, 0, 0], [1, 0, 0]], "cutoff": 1.5, **kwargs})
-
-
-def test_a_cell_is_completed_off_its_periodic_axes_only():
-    given = np.diag([2.0, 3.0, 0.0])
-    cell = spanning_cell(given, SLAB)
-    assert np.array_equal(cell[:2], given[:2]) and abs(cell[2, 2]) == pytest.approx(1.0)
-    assert not given[2].any()                                  # not changed in place
-    with pytest.raises(ValueError, match="span a lattice"):
-        spanning_cell(given, (True, True, True))

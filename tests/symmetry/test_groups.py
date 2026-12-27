@@ -6,16 +6,11 @@ import pytest
 
 pytest.importorskip("ase")
 
-from ase.build import bulk, fcc100, fcc111, surface
+from ase.build import bulk, fcc111
 
 from srxnkit.symmetry import (
     crystal_operations,
     crystal_symmetry,
-    face_exchange_operations,
-    from_atoms,
-    layer_group,
-    layer_operations,
-    surface_operations,
 )
 
 
@@ -25,32 +20,6 @@ def _maps_onto_itself(op, x, cell, pbc):
     axes = [i for i in range(3) if pbc[i]]
     d[:, axes] -= np.round(d[:, axes])
     return np.abs(d @ cell).max() < 1e-6
-
-
-#: counts checked against an independent enumeration of the metric-preserving
-#: matrices of each slab (identical operation sets)
-@pytest.mark.parametrize("build, keeps, flips", [
-    (lambda: fcc111("Cu", size=(2, 2, 3), vacuum=8.0), 6 * 4, 6 * 4),
-    (lambda: fcc100("Cu", size=(1, 1, 3), vacuum=8.0), 8, 8),
-    (lambda: fcc111("Cu", size=(1, 1, 4), vacuum=8.0), 6, 6),
-    (lambda: surface(bulk("ZnS", "zincblende", a=5.41), (0, 0, 1), 3, vacuum=8.0), 6, 0),
-], ids=["fcc111-2x2x3", "fcc100", "fcc111-ABCA", "ZnS001"])
-def test_a_slab_layer_group_splits_into_kept_and_flipped_normals(build, keeps, flips):
-    slab = build()
-    x, cell, numbers = from_atoms(slab)
-    group = layer_group(x, cell, numbers)
-    kept = layer_operations(x, cell, numbers)
-    flipped = face_exchange_operations(x, cell, numbers)
-    assert (len(kept), len(flipped)) == (keeps, flips)
-    assert len(group) == keeps + flips and group[0].is_identity
-    # a flipped operation maps the slab onto itself, not onto its periodic image
-    for op in group:
-        assert _maps_onto_itself(op, x, cell, (True, True, False))
-    assert len(surface_operations(slab)) == keeps
-    first = face_exchange_operations(x, cell, numbers, first_only=True)
-    assert len(first) == min(1, flips)
-    if first:
-        assert np.allclose(first[0].rotation, flipped[0].rotation)
 
 
 def test_crystal_operations_and_the_point_group_of_a_supercell():

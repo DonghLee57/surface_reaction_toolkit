@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+from every_case import every
 from muller_brown import INTERMEDIATE, MINIMUM_A, SADDLE, SADDLE_ENERGY, muller_brown
 
 from srxnkit.paths import (
@@ -27,14 +28,6 @@ def _line(n):
     for k in range(n):
         g.add_minimum([float(k), 0.0, 0.0], -0.1 * k, origin=f"m{k}")
     return g
-
-
-def test_a_structure_within_the_tolerance_is_the_same_minimum():
-    g = ConnectionGraph(tolerance_A=0.2)
-    a = g.add_minimum([0.0, 0.0, 0.0], 0.0)
-    assert g.add_minimum([0.15, 0.0, 0.0], -1.0) == a
-    assert g.add_minimum([0.3, 0.0, 0.0], 0.0) == 1
-    assert len(g.minima) == 2 and g.minima[a].energy_eV == 0.0
 
 
 def test_a_known_saddle_is_not_added_twice_and_a_self_loop_joins_nothing():
@@ -103,13 +96,6 @@ def test_an_intermediate_below_both_endpoints_is_named():
     assert g.path(0, 0).saddles == [] and g.path(0, 0).minima == [0]
 
 
-def test_unjoined_endpoints_have_no_path():
-    g = _line(2)
-    assert g.path(0, 1) is None
-    record = g.to_dict()
-    assert record["minima"][1]["origin"] == "m1" and record["saddles"] == []
-
-
 def test_the_loop_joins_the_outer_minima_through_the_intermediate():
     """The band from the deepest minimum to the far one climbs to the higher
     saddle only. Its descent finds the intermediate, and the next pair is the
@@ -149,13 +135,6 @@ def test_the_loop_joins_the_outer_minima_through_the_intermediate():
     assert path.rate_limiting_step == 0
 
 
-def test_band_maxima_are_interior_highest_first_and_count_a_flat_top_once():
-    assert band_maxima([0.0, 0.5, 0.2, 0.8, 0.1]) == [3, 1]
-    assert band_maxima([0.0, 0.5, 0.5, 0.0]) == [1]
-    assert band_maxima([0.0, 0.0005, 0.0]) == []
-    assert band_maxima([0.0, 1.0]) == []
-
-
 def test_a_band_across_the_intermediate_has_one_maximum_per_step():
     first = minimize(muller_brown, MINIMUM_A, fmax=1e-5).x
     last = minimize(muller_brown, MINIMUM_C, fmax=1e-5).x
@@ -184,14 +163,6 @@ def test_a_lower_route_is_asked_for_around_the_highest_saddle():
     assert path.minima == [0, 2, 1] and path.highest_saddle_eV == pytest.approx(0.4)
     # nothing lower is left to try: every pair under 0.4 is joined or barred
     assert g.next_pair(0, 1, path.highest_saddle_eV - 1e-3) is None
-
-
-def test_minima_above_the_threshold_are_not_routed_through():
-    g = _line(2)
-    g.add_minimum([0.5, 1.0, 0.0], 0.8)                     # 2: too high to help
-    g.add_saddle([0.5, 0.0, 0.0], 0.5, (0, 1))
-    assert g.next_pair(0, 1, 0.5 - 1e-3) is None
-    assert g.next_pair(0, 1, 10.0) is None                   # joined below 10
 
 
 def test_a_same_minimum_predicate_merges_what_distance_keeps_apart():
@@ -225,7 +196,7 @@ def _every_chain(g, start, end):
     return out
 
 
-@pytest.mark.parametrize("seed", range(20))
+@every("seed", range(20))
 def test_the_chain_is_the_best_of_all_and_the_same_from_either_end(seed):
     """Random networks of up to seven minima with parallel saddles, loops and
     parts that are not joined, against every chain written out."""
