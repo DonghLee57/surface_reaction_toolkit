@@ -12,6 +12,7 @@ each part of the library, are in [`examples/`](../examples/README.md).
   - [4.6 What each atom is for: roles](#46-what-each-atom-is-for-roles)
   - [4.8 Interactive Viewer & Editor (`srxnkit.studio`)](#48-interactive-viewer--editor-srxnkitstudio)
   - [4.9 How much room a molecule takes (`srxnkit.surfaces.sterics`)](#49-how-much-room-a-molecule-takes-srxnkitsurfacessterics)
+  - [4.10 How a precursor falls apart, and its barriers by two potentials](#410-how-a-precursor-falls-apart-and-its-barriers-by-two-potentials)
 - [5. The layers](#5-the-layers)
 - [6. Reading a result that is not trusted](#6-reading-a-result-that-is-not-trusted)
 - [7. Troubleshooting](#7-troubleshooting)
@@ -433,6 +434,9 @@ band = nudged_elastic_band(double_well, np.array([-1.0, 0, 0]), np.array([1.0, 0
 assert band.converged and abs(max(band.energies_eV) - 1.0) < 1e-3
 ```
 
+An ASE calculator is passed as it is; one of a machine-learned potential is loaded by name
+([4.10](#410-how-a-precursor-falls-apart-and-its-barriers-by-two-potentials)).
+
 ### 4.6 What each atom is for: roles
 
 A bond graph does not say which pieces are meant to react.  On a surface where an
@@ -676,6 +680,105 @@ for slab in (metal, crowded):
 - `mean_projected_area`, `exposed_atoms` and `site_spacing` are the shadow over all
   directions, the atoms seen from above, and the density and spacing of sites.
 
+### 4.10 How a precursor falls apart, and its barriers by two potentials
+
+`decomposition_network` lists what heat does to a precursor that is already on the
+surface, with no second molecule: the ways its ligands break, each edge named for its
+mechanism.  Structures and bonds are enough, no energy is computed.
+
+```python
+from ase import Atoms
+from ase.build import fcc111
+
+from srxnkit.networks import compare_with_bond_changes, decomposition_network, step_ends
+
+# Al(CH3)2 on an oxygen of Pt(111)
+surface = fcc111("Pt", (3, 3, 2), vacuum=10.0)
+oxygen = surface.positions[-1] + [0, 0, 2.0]
+surface += Atoms("OAl", [oxygen, oxygen + [0, 0, 1.75]])
+for side in (1, -1):
+    carbon = oxygen + [1.7 * side, 0, 2.73]
+    surface += Atoms("CH3", carbon + [[0, 0, 0], [0.9 * side, 0, -0.62], [0.1 * side, 0.89, 0.62],
+                                      [0.1 * side, -0.89, 0.62]])
+
+network = decomposition_network(surface, center="Al", include_radicals=True)
+for edge in network.edges:
+    print(edge.family, "|", network.describe(edge.target), "| like ways:", edge.paths)
+assert {e.family for e in network.edges} == {
+    "alpha_abstraction", "reductive_elimination", "homolysis"}      # no beta hydrogen
+
+methane = next(e for e in network.edges
+               if network.states[e.target].gas_dict == {"CH4": 1})
+initial, final, placement = step_ends(network, surface, methane)    # not relaxed
+assert placement.ok
+print(len(compare_with_bond_changes(network).only_bond_changes), "steps have no name")
+```
+
+| Edge | Step |
+|---|---|
+| `beta_h_elimination`, `beta_alkyl_elimination` | M-X-A-Z to M-Z and X=A: an imine from an amide, an alkene from an alkyl, a ketone from an alkoxide |
+| `alpha_abstraction` | M-A-H to H-M=A, or with another ligand to M=A and L-H |
+| `metallaziridine` | an amide's C-H gives its hydrogen to another ligand, the carbon binds: M, N and C in a ring |
+| `six_center_elimination` | the hydrogen of the third atom goes to N or O, an alkene leaves; or to a ligand that leaves, closing a ring of four |
+| `intraligand_cleavage` | C-N, C-O or Si-N breaks, an amide becomes an imido, an alkoxide an oxo |
+| `reductive_elimination` | two ligands leave as one molecule |
+| `homolysis` | a bond breaks into two radicals; only with `include_radicals=True` |
+
+- **Which atoms react.**  With roles ([4.6](#46-what-each-atom-is-for-roles)) the precursor
+  and its ligands, nothing else; the bonds of the substrate and of an inhibitor stay.
+  Without, the `center` and the pieces bonded to it that hold no metal and no fixed atom
+  and do not run through the cell.
+- **A graph is not a mechanism.**  The hydrogen of `M-O-C-C-H` may reach the oxygen over a
+  ring of four or of six: one step here.  The band says which.
+- **What has no name** is `compare_with_bond_changes(network)`: the steps of up to two bonds
+  that valence allows and no rule makes, most of them of high energy.
+
+A potential is loaded by name, and only then is its package needed:
+
+```python
+from ase.build import add_adsorbate, fcc100
+from ase.constraints import FixAtoms
+
+from srxnkit.atoms import (load_umlip, minimum_energy_path, refine_barrier_with_calculator,
+                           relax_to_minimum)
+
+fast, accurate = load_umlip("emt"), load_umlip("ase.calculators.emt:EMT")
+
+slab = fcc100("Al", size=(2, 2, 2))
+add_adsorbate(slab, "Au", 1.7, "hollow")
+slab.center(axis=2, vacuum=5.0)
+slab.set_constraint(FixAtoms(range(4)))
+start = relax_to_minimum(slab, fast.calculator)["atoms"]
+end = start.copy()
+end.positions[-1, 0] += slab.cell[0, 0] / 2
+
+screened = minimum_energy_path(start, end, fast.calculator)
+refined = refine_barrier_with_calculator(screened, accurate, fast_calculator=fast)
+print(refined["comparison"]["change_eV"], refined["comparison"]["force_calls"])
+assert refined["trusted"] and refined["verification"]["order"] == 1
+```
+
+With real potentials the two lines are `load_umlip("sevennet:7net-nano")` and
+`load_umlip("sevennet:7net-mf-ompa", modal="mpa")`; also `"mace:medium"`, `"chgnet"`,
+`"mattersim"`, or `"<module>:<callable>"`.
+
+- **What refinement does.**  Both minima are relaxed with the accurate potential and the
+  saddle is followed from where the fast one had it, starting with the Hessian of the fast
+  one, which costs the accurate one nothing.  Then its imaginary modes are counted and both
+  descents compared with the minima.  Where the two potentials prefer different
+  conformers, pass `identity="bond_graph"`.
+- **Another saddle.**  The accurate potential may have a lower one that the fast one never
+  led to; nothing here looks for it.
+- **Radicals and O2.**  None of these potentials knows unpaired electrons.  A network that
+  makes radicals or changes the O2 in the gas gets the verdict `mlip.spin_coverage`, a
+  warning, wherever its energies are computed.  A calculator with spin is loaded with
+  `spin_polarized=True`.
+- **What it ran with** (package, version, model, device, training set) is under
+  `provenance` in every artifact.
+- **Dispersion** (`dispersion="pbe"`) is D3(BJ) for that functional, added to a potential
+  trained without it.
+- **A model that is not on the machine** is downloaded by its package at the first use.
+
 ## 5. The layers
 
 | To get | Start in |
@@ -727,7 +830,9 @@ holds a metal, isomorphisms.  `elements`: valences, electronegativities, radii.
 `NetworkState`, a state as a bond graph, and the rules by which it reacts.
 Families include adsorption, ligand exchange, hydrogen transfer, oxidative
 addition, reductive elimination, metathesis, homolysis and the change of
-hapticity.  `BondChange` needs no template.  `valence`: closed shells and bond orders.
+hapticity.  `decomposition_families`: how the ligands of a bound precursor break
+([4.10](#410-how-a-precursor-falls-apart-and-its-barriers-by-two-potentials)).
+`BondChange` needs no template.  `valence`: closed shells and bond orders.
 
 ### geometry
 `embed_graph`, `build_structure`, `network_structures`: structures from graphs;
@@ -752,6 +857,7 @@ again: `minimum_energy_path(a, b, calc, options=MinimumPathSettings(refine="eige
 `ConnectedPathSettings` for `connected_path`, and `SaddleSearchSettings` for
 `find_saddle`.  The functions of `networks` take theirs the same way
 (`networks.network_settings`).
+`load_umlip`, `refine_barrier_with_calculator`, `spin_coverage`: machine-learned potentials.
 `match_structures`: are two structures one.  `artifact_types`: the keys of each
 artifact as types (`MinimumArtifact`, `SaddleArtifact`, `PathArtifact`,
 `ConnectedPathArtifact`), which an editor completes and a type checker reads.
@@ -768,7 +874,8 @@ artifact as types (`MinimumArtifact`, `SaddleArtifact`, `PathArtifact`,
 A reaction network from beginning to end.
 
 1. Generated: `half_reaction_network`, `coreactant_network`, `coadsorbed_network`
-   and `gas_phase_network` from structures; `enumerate_network` and
+   and `gas_phase_network` from structures, `decomposition_network` for a precursor that
+   is on the surface; `enumerate_network` and
    `enumerate_gas_network` from bond graphs.
 2. Computed: `explore_network` and `explore_gas_network`, or stage by stage with
    `realize_network`, `prune` and `network_bands`.

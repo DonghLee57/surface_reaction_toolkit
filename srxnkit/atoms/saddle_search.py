@@ -57,15 +57,17 @@ SOFT_FMAX = 0.002
 
 def run_saddle_search(method: str, counted: CountedObjective, x0: np.ndarray,
                       direction: np.ndarray | None, settings: Any, kind: str,
-                      seed: int) -> SaddleResult:
+                      seed: int, initial_hessian: np.ndarray | None = None) -> SaddleResult:
     """The search ``method`` (:data:`SADDLE_METHODS`) from ``x0`` along
-    ``direction``, as a :class:`~srxnkit.saddles.results.SaddleResult`."""
+    ``direction``, as a :class:`~srxnkit.saddles.results.SaddleResult`.
+    ``initial_hessian`` is for ``"eigenvector"`` only, the others keep none."""
     if method == "dimer":
         return dimer_search(counted, x0, direction, settings, rigid=kind, seed=seed)
     if method == "artn":
         return artn_search(counted, x0, direction, settings, rigid=kind, seed=seed)
     return eigenvector_following(counted, x0, order=1, mode_hint=direction,
-                                 rigid=kind, **asdict(settings))
+                                 initial_hessian=initial_hessian, rigid=kind,
+                                 **asdict(settings))
 
 
 def _classified(objective, x, *, kind, delta_A, floor_meV, label):

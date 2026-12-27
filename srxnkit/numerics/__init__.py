@@ -26,6 +26,7 @@ from .checks import check_cell, check_positions, check_settings, settings_from
 from .disks import DiskUnion, hemisphere_directions, union_of_disks
 from .neighbors import neighbors_within, spanning_cell
 from .parallel import (
+    MODEL_RECORD,
     calculator_parallel_safe,
     calculator_workers,
     effective_workers,
@@ -45,6 +46,7 @@ from .primitives import (
 )
 
 __all__ = [
+    "MODEL_RECORD",
     "DiskUnion",
     "accel",
     "accel_available",

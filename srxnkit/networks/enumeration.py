@@ -52,6 +52,8 @@ class NetworkEdge:
     label: str
     paths: int            # equivalent moves from the source's representative
     depth: int            # depth of the source
+    #: its family makes radicals: an energy needs a calculator with spin
+    open_shell: bool = False
 
 
 @dataclass
@@ -375,6 +377,7 @@ def enumerate_network(root: NetworkState, templates: Iterable | None, *,
     k0 = key_of(root)
     states, depth, edges, parents = {k0: root}, {k0: 0}, [], {}
     verdicts, truncated, collisions = [], False, 0
+    radical = {t.name for t in templates if getattr(t, "open_shell", False)}
     frontier = [k0]
     for d in range(opt.max_depth):
         step = _one_step(frontier, states, templates, ctx, key_of=key_of,
@@ -389,7 +392,7 @@ def enumerate_network(root: NetworkState, templates: Iterable | None, *,
         for (src, ck, fam), n in step.counts.items():
             if ck in states:
                 edges.append(NetworkEdge(src, ck, fam, step.labels[(src, ck, fam)], n,
-                                         depth[src]))
+                                         depth[src], fam in radical))
         if not frontier:
             break
     if opt.verify_keys:

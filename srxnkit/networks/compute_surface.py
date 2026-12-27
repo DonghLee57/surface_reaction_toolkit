@@ -70,6 +70,7 @@ from .compute_shared import (
     explored,
     own_calculator,
     relaxed_copy,
+    spin_verdicts,
 )
 from .network_settings import (
     DEFAULT_ACTIVATED_FAMILIES,
@@ -206,6 +207,7 @@ def realize_network(network: ReactionNetwork, slab: Atoms, molecules: dict,
         float(len(away)), "the relaxed graph is the state's graph",
         f"relaxed away: {away}" if away else "",
         blind_to="whether a surviving graph is the lowest minimum with that graph"))
+    report.extend(spin_verdicts(network, calculator))
     return dict(states=out, levels_eV=levels, gas_energies_eV=gas_e, guards=report)
 
 

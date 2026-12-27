@@ -781,3 +781,21 @@ of scope; code, tests and example are at commit `d027391`, the rules in
 - **A saturated layer of the inhibitor stopped growth altogether** on this surface, so the
   example gives a short dose: the numbers show how the comparison works, not what
   DMATMS does.
+
+## C26: ligands of a bound precursor falling apart
+
+Zr(NEtMe)3, Al(CH3)2 and Ti(OiPr)3 on the oxygen of (HO)3Si-O-, the cluster held
+(`examples/07_intraligand_decomposition`).  Potential for the bands: 7net-nano-6.0.
+
+| No. | Where | What went wrong | Cause | What was done | Held by | State |
+|---|---|---|---|---|---|---|
+| F109 | `decomposition_network` without roles | amides of 12 atoms taken for the surface, one ligand of three reacted | found: the largest piece on the center was called the surface, and the cluster was smaller | the surface is the piece with a metal or a held atom, or one that runs through the cell; none: refused | `test_without_roles_the_surface_is_what_is_held` | fixed |
+| F110 | a precursor built from random positions | one C-H of 0.81 A, and the result called sound | found: `embed_graph` keeps the length of a bond the start already shows, and two atoms started near each other by chance | `known_bonds=()` where the start is no structure | none | worked around |
+| F111 | band of the methane loss from Al(CH3)2 | highest image at 7.6 eV, *not a result* | found: the methane of the last image stood lifted off, so the methyl left before its hydrogen came | `step_ends` leaves the molecule beside the center, `lift_A` 2.5 -> 0; the highest image is then at 3.2 eV | none | fixed |
+| F112 | the saddle of F111 after the change | force stays at 0.08 eV/A; the dimer loses its negative curvature | suspected: the band is flat near its top with this potential (3.16, 3.22, 3.18 eV) | none | the verdict `transition.search_converged` | open |
+| F113 | band of the propene loss from Ti(OiPr)3 | the search climbs 5 eV above its start | suspected: first images from guessed structures lead to another valley; a second band or a chain would show it | none | as above | open |
+
+- **Two stages, checked once with real potentials**: Al-CH3 to H-Al=CH2, 7net-nano-6.0 and
+  then 7net-mf-ompa (`mpa`), closed shells.  Barrier 3.21 and 3.26 eV, back 0.09 and 2.60 eV.
+  The accurate saddle: 0.022 eV/A, one imaginary mode of 46 meV, both descents reach the
+  minima.  It cost 691 force calls and one restart, for it lay 3.3 A away (the largest atom).

@@ -203,10 +203,12 @@ def test_a_network_and_candidates_on_a_graphics_card_stay_here(no_process, tmp_p
     assert len(records) == 2 and all(r.converged for r in records)
 
     monkeypatch.setattr(compute_shared, "_edge_band", lambda *given: ({}, []))
-    edges = [SimpleNamespace(source=0, target=k, family="hop") for k in (1, 2)]
+    from srxnkit.networks import NetworkEdge
+    edges = [NetworkEdge(0, k, "hop", "", 1, 0) for k in (1, 2)]
     states = dict.fromkeys(range(3), SimpleNamespace(survived=True))
     with pytest.warns(UserWarning, match="cuda:0"):
-        done = compute_shared.edge_bands(SimpleNamespace(edges=edges), states, None, on_card,
+        done = compute_shared.edge_bands(SimpleNamespace(edges=edges, states=dict.fromkeys(
+            range(3), SimpleNamespace(gas_dict={}))), states, None, on_card,
                                          n_workers=4)
     assert len(done["bands"]) == 2
 

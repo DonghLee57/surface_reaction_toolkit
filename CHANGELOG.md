@@ -38,12 +38,21 @@
   `msdep`, a package built on this one (`docs/MSDEP_HANDOFF.md`, `tests/test_scope.py`).
   Monte Carlo and deposition cycles were in the repository between releases and are now in
   `msdep`; the version from here is at commit `d027391`.
+- `networks.decomposition_network`: how the ligands of a precursor on a surface break by
+  heat, each edge named for its mechanism (`reactions.decomposition_families`: beta-H and
+  beta-alkyl elimination, alpha-H abstraction, metallaziridines, elimination from the third
+  atom, cleavage within a ligand, reductive elimination, homolysis when asked for).
+  `compare_with_bond_changes`, `step_ends`. `NetworkEdge.open_shell` marks radical steps.
+- `atoms.load_umlip`: SevenNet, MACE, CHGNet, MatterSim, EMT or any callable by name, none
+  of them a dependency; the model is in the provenance of every artifact.
+  `atoms.refine_barrier_with_calculator`: a step of a fast potential converged again and
+  verified with another. The verdict `mlip.spin_coverage` for radicals and O2 without spin.
 - The keys of every artifact as types: `atoms.artifact_types`,
   `networks.artifact_types`.
 - User guide: roles, all settings on one page, speed.
-- Six examples that check their own results and write the same set of files (tables,
+- Seven examples that check their own results and write the same set of files (tables,
   JSON, structures, figures): slabs and sites, adsorption and coverage, bands and
-  saddles, roles in a network, connected paths and matching, speed.
+  saddles, roles in a network, connected paths and matching, speed, decomposition.
   `tests/test_examples.py` runs them.
 
 ### Changed

@@ -1,23 +1,23 @@
 # Module map
 
-What each module answers and which function to call: 116 modules, 19.2 k lines
-of code (29.3 k with docstrings and comments), and 415 lines of C++.  Look here before writing a helper; change the entry with the code.
+What each module answers and which function to call: 119 modules, 19.9 k lines
+of code (30.4 k with docstrings and comments), and 415 lines of C++.  Look here before writing a helper; change the entry with the code.
 
 ## Where things are
 
 | Layer | Code lines | Answers |
 |---|---|---|
-| `numerics` | 730 | shortest periodic image, neighbors within a cutoff, rotations, areas of disks, units; the compiled kernels and the processes |
-| `validation` | 1351 | can a result be trusted: verdicts, checks of saddles, modes, provenance, JSON records |
+| `numerics` | 734 | shortest periodic image, neighbors within a cutoff, rotations, areas of disks, units; the compiled kernels and the processes |
+| `validation` | 1354 | can a result be trusted: verdicts, checks of saddles, modes, provenance, JSON records |
 | `symmetry` | 610 | operations as data, orbits, molecules, site lattices, distinct arrangements |
 | `graphs` | 955 | bonds, walks over them, element tables, contacts, relabeling, roles of atoms |
-| `reactions` | 1836 | states as graphs, reaction families, template-free steps |
+| `reactions` | 2106 | states as graphs, reaction families, how ligands fall apart, template-free steps |
 | `geometry` | 928 | structures from graphs |
 | `saddles` | 1355 | dimer, ARTn, eigenvector following, push directions |
 | `paths` | 1592 | bands, strings, ligand images, numbering by path |
-| `atoms` | 2516 | all of the above on ASE structures, with artifacts; are two structures one |
+| `atoms` | 2775 | all of the above on ASE structures, with artifacts; machine-learned potentials by name; are two structures one |
 | `surfaces` | 4186 | slabs, sites, coordination, dangling bonds, placement, candidates, coverage; whether a molecule fits, how much room it takes, what an inhibitor blocks |
-| `networks` | 2358 | a network generated, relaxed, pruned, banded, drawn |
+| `networks` | 2527 | a network generated, relaxed, pruned, banded, drawn |
 | `studio`, `studio_ops` | 758 | beside the layers, imported by none: a page in the browser (`studio_ui.html`) that shows and edits structures; its edits on plain structures |
 
 ## Scope
@@ -76,6 +76,8 @@ What `msdep` imports is in section 8.2 of `docs/USER_GUIDE.md` and in
 | the record a search leaves | `atoms.artifacts.artifact_record`, `write_artifact` | |
 | first images of a band | `atoms.search.band_start_images`; on plain data `paths.ligand_images` | |
 | a network from a slab and molecules | `networks.half_reaction_network`, `coreactant_network`, `coadsorbed_network`, `gas_phase_network` | |
+| how a precursor on a surface falls apart, by mechanism | `networks.decomposition_network`; `networks.step_ends` for a band's two ends | `half_reaction_network`, which needs a surface group |
+| what the named mechanisms leave out | `networks.compare_with_bond_changes` | |
 | all of a network computed | `networks.explore_network`, `explore_gas_network` | |
 | the state a structure is in; a state's structure | `geometry.state_of`, `build_structure` | |
 | positions for a graph | `geometry.embed_graph` | |
@@ -88,6 +90,9 @@ What `msdep` imports is in section 8.2 of `docs/USER_GUIDE.md` and in
 | a band whose bonds jump between two images | `atoms.minimum_energy_path` and `barrier_between` run the finer ones themselves; on plain data `paths.saddle_from_band.resolve_band` | more images over the whole path |
 | a band on each edge of a network | `networks.compute_shared.edge_bands`, given how an edge's two ends are built | |
 | a path through intermediates | `atoms.connected_path`, `barrier_between` | |
+| a machine-learned potential as a calculator | `atoms.load_umlip` | an import of its package in a script |
+| a barrier of a fast potential by an accurate one | `atoms.refine_barrier_with_calculator` | a second band |
+| may a calculator be trusted with radicals | `atoms.spin_coverage` | |
 | modes of a structure | `atoms.modes_from_calculator` | |
 | steps with templates | `networks.enumerate_network`, `enumerate_gas_network` | |
 | steps without templates | `reactions.BondChange`; in the builders of `networks.from_structures`, `families=BOND_CHANGE` | |
@@ -172,12 +177,14 @@ What they share, positions from a graph, is `geometry.embed_graph`.
 
 ## Templates and template-free steps
 
-`reactions.families` and `reactions.gas_families` hold 18 families.  `BondChange` with two breaks and two
+`reactions.families` and `reactions.gas_families` hold 18 families, and
+`reactions.decomposition` six for the ligands of a center on a surface.  `BondChange` with two breaks and two
 forms finds every product of all of them that changes a bond, from every state
 the templates reach in one step or two: six gas systems with the ten gas
 templates and `Homolysis` (this one with `extra_unpaired=2`), and five on a
 hydroxylated ring, with the co-adsorption families
-(`tests/networks/test_template_coverage.py`).  Two things to know:
+(`tests/networks/test_template_coverage.py`); so it does for the closed-shell steps of
+the six on three precursors (`tests/reactions/test_decomposition.py`, with `min_ring=3`).  Two things to know:
 
 * The reach of a bond change is counted between the two atoms that bond, that
   of a template from the metal to the atom it binds: two less.  The builders
