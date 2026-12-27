@@ -7,6 +7,7 @@
     families       reaction families on a surface: rules that break and form
                    bonds between atoms of stated elements
     gas_families   the same in the gas
+    decomposition  how the ligands of a center on a surface fall apart by heat
     bond_changes   :class:`BondChange`: steps from valence alone, no rule
     metal_surfaces steps over a metal, where the surface is one partner
 
@@ -23,6 +24,15 @@ The families on a surface:
     HydrogenBondAdsorption  X(g) + D-H*  ->  X...H-D*          (physisorption)
     OxygenTransfer          A-B + O3(g)  ->  A-O-B + O2(g)     (ligand oxidation)
     ContactExchange         R-A...H-D*  ->  A-H(g) + R-D*
+
+and, for the ligands of a center that is already there (:mod:`.decomposition`):
+
+    BetaElimination              M-X-A-Z  ->  M-Z + X=A        (imine, alkene, ketone)
+    AlphaAbstraction             M-A-H    ->  H-M=A; M=A + L-H; M(eta2-N-C) + L-H
+    SixCenterSurfaceElimination  M-X-A-B-H  ->  M-X-H + A=B    (and a ring of four)
+    IntraligandCleavage          M-X-R    ->  R-M=X; M=X + L-R (amide to imido, to oxo)
+    SurfaceReductiveElimination  L-M-L'   ->  M + L-L'(g)
+    SurfaceHomolysis             M-L      ->  M. + L.          (opt-in radicals)
 
 A piece of the graph that no longer reaches the surface framework is released
 to the gas, its formula added to the ledger -- that is how a by-product leaves.
@@ -71,6 +81,15 @@ Pure: graphs are data; no structure, no calculator, no ASE.
 from __future__ import annotations
 
 from .bond_changes import BondChange, BondEdit, enumerate_bond_edits, unpaired_electrons
+from .decomposition import (
+    AlphaAbstraction,
+    BetaElimination,
+    IntraligandCleavage,
+    SixCenterSurfaceElimination,
+    SurfaceHomolysis,
+    SurfaceReductiveElimination,
+    decomposition_families,
+)
 from .families import (
     ContactExchange,
     DissociativeAdsorption,
@@ -120,8 +139,10 @@ from .valence import (
 __all__ = [
     "DEFAULT_MAX_DEGREE",
     "Addition12",
+    "AlphaAbstraction",
     "AlphaTransfer",
     "Association",
+    "BetaElimination",
     "BondChange",
     "BondEdit",
     "BondMetathesis",
@@ -134,6 +155,7 @@ __all__ = [
     "Homolysis",
     "HydrogenBondAdsorption",
     "HydrogenTransfer",
+    "IntraligandCleavage",
     "LigandExchange",
     "MolecularAdsorption",
     "Molecule",
@@ -142,10 +164,14 @@ __all__ = [
     "OxygenTransfer",
     "ReductiveElimination",
     "SixCenterElimination",
+    "SixCenterSurfaceElimination",
+    "SurfaceHomolysis",
+    "SurfaceReductiveElimination",
     "bond_orders",
     "closed_shell",
     "contract_surface",
     "dative_donor",
+    "decomposition_families",
     "enumerate_bond_edits",
     "gas_species",
     "gas_valid",

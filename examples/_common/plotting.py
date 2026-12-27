@@ -12,8 +12,9 @@ matplotlib.use("Agg")
 
 import matplotlib.pyplot as plt
 import numpy as np
-from ase.data import covalent_radii
+from ase.data import atomic_numbers, covalent_radii
 from matplotlib.colors import LinearSegmentedColormap
+from matplotlib.lines import Line2D
 from matplotlib.patches import Circle
 
 #: categorical, in this order; told apart with any common color vision
@@ -25,7 +26,8 @@ INK, MUTED, GRID, PALE = "#191919", "#666666", "#dddddd", "#c9c9c9"
 SEQUENTIAL = LinearSegmentedColormap.from_list(
     "magnitude", ["#cce3fd", "#84b9f3", "#338ced", "#1b64be", "#0e3d7e"])
 ELEMENTS = {"H": "#f4f4f4", "C": "#6f6f6f", "N": "#8fb2ea", "O": "#ec6a6a", "Al": "#c9b8d8",
-            "Cl": "#7cc46f", "Cu": "#e0b48c", "Mg": "#a9cf9a", "Pt": "#d2d2da", "Ti": "#9fb3c0"}
+            "Cl": "#7cc46f", "Cu": "#e0b48c", "Mg": "#a9cf9a", "Pt": "#d2d2da", "Si": "#e3cf9f", "Ti": "#9fb3c0",
+            "Zr": "#86c5c5"}
 
 plt.rcParams.update({
     "font.size": 8.5, "axes.titlesize": 9.5, "axes.labelsize": 8.5, "axes.titleweight": "bold",
@@ -144,6 +146,41 @@ def draw_atoms(ax, atoms, *, view: str = "top", colors=None, window=None, size: 
         ax.plot(*corners[:, :2].T, color=INK, lw=1.0, zorder=3)
     ax.set(xlim=(x0, x1), ylim=(y0, y1), aspect="equal")
     ax.set_axis_off()
+
+
+def flat_view(x: np.ndarray, up: np.ndarray) -> np.ndarray:
+    """``x`` turned about ``up``, which stays vertical, to its widest side: across, up and
+    toward the reader."""
+    up = up / np.linalg.norm(up)
+    x = x - x.mean(axis=0)
+    level = x - np.outer(x @ up, up)
+    across = np.linalg.svd(level, full_matrices=False)[2][0]
+    return x @ np.array([across, up, np.cross(across, up)]).T
+
+
+def draw_bonds(ax, symbols, x, bonds, *, marked=(), pad_A: float = 0.7) -> None:
+    """Balls and sticks of the points ``x`` (across, up, toward), the nearest last;
+    the bonds in ``marked`` in the first color."""
+    marked = {tuple(sorted(b)) for b in marked}
+    for i, j in bonds:
+        chosen = tuple(sorted((i, j))) in marked
+        ax.plot(*x[[i, j], :2].T, color=SERIES[0] if chosen else "#9a9a9a",
+                lw=4.0 if chosen else 2.0, zorder=2 + x[[i, j], 2].mean() * 1e-3,
+                solid_capstyle="round")
+    for i, s in enumerate(symbols):
+        radius = 0.2 if s == "H" else 0.42 * covalent_radii[atomic_numbers[s]] ** 0.5 + 0.02
+        ax.add_patch(Circle(x[i, :2], radius, facecolor=ELEMENTS.get(s, PALE), lw=0.6,
+                            edgecolor="#6a6a6a", zorder=3 + x[i, 2] * 1e-3))
+    low, high = x[:, :2].min(axis=0) - pad_A, x[:, :2].max(axis=0) + pad_A
+    ax.set(xlim=(low[0], high[0]), ylim=(low[1], high[1]), aspect="equal")
+    ax.set_axis_off()
+
+
+def element_marks(symbols) -> list:
+    """Handles of a legend that names the colors of ``symbols``."""
+    return [Line2D([], [], ls="none", marker="o", markersize=6, markeredgecolor="#6a6a6a",
+                   markeredgewidth=0.6, color=ELEMENTS.get(s, PALE), label=s)
+            for s in sorted(set(symbols))]
 
 
 def scale_bar(ax, length_A: float = 2.0) -> None:

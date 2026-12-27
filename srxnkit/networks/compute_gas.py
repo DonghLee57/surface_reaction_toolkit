@@ -68,6 +68,7 @@ from .compute_shared import (
     explored,
     own_calculator,
     relaxed_copy,
+    spin_verdicts,
 )
 from .keys import canonical_key
 from .network_settings import GasBandSettings, GasExplorationSettings
@@ -257,6 +258,7 @@ def realize_gas_network(network: ReactionNetwork, molecules: Sequence[Atoms],
         float(len(cache)), "each distinct molecule relaxed once"))
     for m in cache.values():
         m.pop("fresh", None)
+    report.extend(spin_verdicts(network, calculator))
     return dict(states=out, levels_eV=levels, molecules=cache, guards=report)
 
 

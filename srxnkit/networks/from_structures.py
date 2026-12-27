@@ -213,7 +213,7 @@ def organic_families(molecule: Molecule, *, parent: str, terminal: str = "H",
     ]
 
 
-def _roles_and_symmetry(slab, roles, symmetry: bool) -> tuple:
+def roles_and_symmetry(slab: Atoms, roles: StructureRoles | None, symmetry: bool) -> tuple:
     """``(roles, permutations)``: those given or kept with the slab, and the
     layer operations that keep them."""
     roles = read_roles(slab) if roles is None else roles
@@ -288,7 +288,7 @@ def half_reaction_network(slab: Atoms | None, precursor: Atoms | None, *,
         reactive_roles=reactive_roles))
     families = opt.families
     parent_el, terminal_el = (p.strip() for p in opt.group.split("-"))
-    roles, perms = _roles_and_symmetry(slab, roles, opt.symmetry)
+    roles, perms = roles_and_symmetry(slab, roles, opt.symmetry)
     root, framework, parent_atoms, terminals, cations, loose = _group_surface(
         slab, opt.group, opt.side, opt.scale, roles, opt.reactive_roles)
     reactive = parent_atoms | terminals | cations | loose
@@ -410,7 +410,7 @@ def coreactant_network(slab: Atoms | None, coreactant: Atoms | None, *,
         max_states=max_states, scale=scale, reach_A=reach_A, bimolecular=bimolecular,
         reactive_roles=reactive_roles))
     families = opt.families
-    roles, perms = _roles_and_symmetry(slab, roles, opt.symmetry)
+    roles, perms = roles_and_symmetry(slab, roles, opt.symmetry)
     ligands = (surface_ligands(slab, opt.center, side=opt.side, scale=opt.scale)
                if roles is None else
                _ligands_by_role(slab, opt.center, roles, opt.reactive_roles, opt.scale))
@@ -540,7 +540,7 @@ def coadsorbed_network(slab: Atoms | None, molecules: Sequence[Atoms] | None, *,
     if not mols_in:
         raise ValueError("give at least one molecule")
     parent_el, terminal_el = (p.strip() for p in opt.group.split("-"))
-    roles, perms = _roles_and_symmetry(slab, roles, opt.symmetry)
+    roles, perms = roles_and_symmetry(slab, roles, opt.symmetry)
     root, framework, parent_atoms, terminals, cations, loose = _group_surface(
         slab, opt.group, opt.side, opt.scale, roles, opt.reactive_roles)
     reactive = parent_atoms | terminals | cations | loose

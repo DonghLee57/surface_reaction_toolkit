@@ -27,6 +27,8 @@ from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from ..numerics import MODEL_RECORD
+
 if TYPE_CHECKING:
     from collections.abc import Iterable
     from typing import Any
@@ -135,7 +137,8 @@ def runtime_metadata() -> dict:
 
 def calculator_record(calc: Calculator | None) -> dict:
     """What can be said about an arbitrary ASE calculator, without guessing:
-    its class, its module, and those of its parameters that are plain values."""
+    its class, its module, those of its parameters that are plain values, and the
+    ``model`` that :func:`srxnkit.atoms.load_umlip` loaded, when it did."""
     if calc is None:
         return {}
     parameters = getattr(calc, "parameters", None) or {}
@@ -143,5 +146,7 @@ def calculator_record(calc: Calculator | None) -> dict:
     for key, value in dict(parameters).items():
         if isinstance(value, (str, int, float, bool)) or value is None:
             safe[key] = value
-    return dict(calculator=type(calc).__name__,
-                calculator_module=type(calc).__module__, parameters=safe)
+    out = dict(calculator=type(calc).__name__,
+               calculator_module=type(calc).__module__, parameters=safe)
+    model = getattr(calc, MODEL_RECORD, None)
+    return {**out, "model": dict(model)} if model else out
