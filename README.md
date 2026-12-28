@@ -165,12 +165,12 @@ reaction).
 flowchart TB
     subgraph plain["plain data"]
         numerics --> validation --> symmetry --> graphs --> reactions
-        reactions --> geometry --> saddles --> paths
+        reactions --> geometry --> saddles --> paths --> surrogate
     end
     subgraph structures["ASE structures and calculators"]
         atoms --> surfaces --> networks
     end
-    paths --> atoms
+    surrogate --> atoms
 ```
 
 | Layer | Holds |
@@ -183,6 +183,7 @@ flowchart TB
 | `geometry` | structures from bond graphs |
 | `saddles` | dimer, ARTn, eigenvector following, minimization |
 | `paths` | first images, elastic bands, strings, numbering of ligands |
+| `surrogate` | saddles with few evaluations of a costly potential, on a Gaussian process of its energies and forces |
 | `atoms` | minima, saddles and paths of ASE structures, with their checks; comparison |
 | `surfaces` | slabs, sites, coordination, dangling bonds, reactive groups, placements, coverages, steric access |
 | `networks` | reaction networks: generated, relaxed, pruned, given barriers, drawn |

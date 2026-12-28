@@ -850,6 +850,17 @@ hapticity.  `decomposition_families`: how the ligands of a bound precursor break
 `ligand_images`, `match_ligands`, `image_report`, and `ConnectionGraph`, the minima
 and saddles found so far with the next pair to join.
 
+### surrogate
+
+Saddles with few evaluations.  `surrogate_saddle_search` learns a surface from the energies
+and forces computed so far, alone or as the difference to a cheap `prior`, and computes one
+structure a round where that says most.  The saddle is accepted by the costly potential
+alone: its force, and its Hessian (two calls for each free coordinate).  For ASE structures
+`atoms.surrogate_transition_state(initial, final, calculator, prior_calculator=...)`; with
+`coordinates="inverse_distances"` structures are compared by their distances.  Worth it
+where one energy takes longer than about a tenth of a second; what was measured, and where
+it gains little, is in `docs/surrogate_ts_report.md`.
+
 ### atoms
 `relax_to_minimum`, `minimum_energy_path`, `find_saddle`, `connected_path`,
 `barrier_between`, `modes_from_calculator`, `relaxed_molecule`: the layers above on
@@ -1047,6 +1058,7 @@ The records of the methods go inside these:
 | dimer | `saddles.DimerSettings` | `refine_settings`; `settings` of `SaddleSearchSettings` |
 | eigenvector following | `saddles.EigenvectorFollowingSettings` | the same, with `refine` or `method="eigenvector"` |
 | ARTn | `saddles.ARTnSettings` | the same, with `"artn"`; `explore_settings` |
+| search on a surrogate, and what it assumes | `surrogate.SurrogateSearchSettings`, `surrogate.RegressionSettings` | `settings`, `regression` of `atoms.surrogate_transition_state` |
 
 ```python
 from dataclasses import replace

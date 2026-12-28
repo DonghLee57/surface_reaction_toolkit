@@ -4,6 +4,11 @@
 
 ### Added
 
+- `surrogate`, a layer between `paths` and `atoms`: a Gaussian process with derivatives, on
+  Cartesian coordinates or inverse distances, alone or on top of a cheap potential, and a
+  search for a saddle on it, a band and then a saddle walk, that computes one structure a
+  round. `atoms.surrogate_transition_state` for ASE structures.
+  `benchmarks/bench_surrogate_ts.py`, `docs/surrogate_ts_report.md`.
 - `examples/lit_01` to `lit_05`: published counts, buried volumes, mechanisms and barriers
   beside those of srxnkit, with the source of every expected value
   (`docs/BENCHMARKS.md`, tier 3).
