@@ -246,8 +246,8 @@ def rotation_onto(vector: ArrayLike, target: ArrayLike) -> np.ndarray:
     turn a chiral or unsymmetric molecule into its mirror image."""
     a, b = unit_vector(vector), unit_vector(target)
     v = np.cross(a, b)
-    c = float(a @ b)
-    if np.linalg.norm(v) < 1e-12:
+    c, s = float(a @ b), float(np.linalg.norm(v))
+    if s < (1e-12 if c > 0 else 1e-8):
         if c > 0:
             return np.eye(3)
         axis = np.cross(a, [1.0, 0.0, 0.0])
@@ -256,7 +256,8 @@ def rotation_onto(vector: ArrayLike, target: ArrayLike) -> np.ndarray:
         axis /= np.linalg.norm(axis)
         return 2.0 * np.outer(axis, axis) - np.eye(3)
     k = _cross_matrix(v)
-    return np.eye(3) + k + k @ k * (1.0 / (1.0 + c))
+    # the same number twice: near a half turn 1 + c is all round-off, or zero
+    return np.eye(3) + k + k @ k * (1.0 / (1.0 + c) if c > 0 else (1.0 - c) / s**2)
 
 
 def kabsch_rotation(source: np.ndarray,

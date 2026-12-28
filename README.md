@@ -150,7 +150,19 @@ python -m srxnkit.studio runs/ --no-browser --port 8765
 ssh -L 8765:localhost:8765 user@host
 ```
 
-Others on that server can reach the port too: add `--token` there. The
+Others on that server can reach the port too: add `--token` there, and `--read-only` where
+nothing is to be saved or run.
+
+Its **Run** tab puts steps together (slabs, sites, adsorbates, networks, relaxation, minimum
+energy paths, a file for `msdep`), runs them in the background, shows the log and opens the
+result. What ran is in the folder of the result as `workflow.json`, and runs again without a
+browser, on Windows and Linux:
+
+```sh
+python -m srxnkit.studio_runner runs/my_job/workflow.json
+```
+
+The
 [user guide](docs/USER_GUIDE.md#48-interactive-viewer--editor-srxnkitstudio) says what it
 can do.
 

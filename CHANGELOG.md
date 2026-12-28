@@ -4,6 +4,9 @@
 
 ### Added
 
+- Workflows: steps from slabs to minimum energy paths written as one JSON file
+  (`srxnkit.workflow.v1`), put together and run under *Run* in `srxnkit.studio`, or with
+  `python -m srxnkit.studio_runner`. `srxnkit.studio --read-only` saves and runs nothing.
 - `surrogate`, a layer between `paths` and `atoms`: a Gaussian process with derivatives, on
   Cartesian coordinates or inverse distances, alone or on top of a cheap potential, and a
   search for a saddle on it, a band and then a saddle walk, that computes one structure a
@@ -86,6 +89,8 @@
 
 ### Fixed
 
+- `numerics.rotation_onto` between directions opposite but for round-off divided by zero, and
+  with it `surfaces.buried_volume` right above an atom.
 - `saddles.eigenvector_following` with a Hessian it was given, another potential's in
   `atoms.refine_barrier_with_calculator`: when that leads away from the saddle, the search
   goes back to where the force was least before it computes its own. It went on from where

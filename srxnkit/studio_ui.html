@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>srxnkit studio</title>
+<title>SR Studio — Surface Reaction Studio</title>
 <link rel="icon" href="data:,">
 <style>
 :root { color-scheme: light;
@@ -19,9 +19,18 @@
 html, body { height: 100%; margin: 0; }
 body { display: grid; grid-template: auto minmax(0, 1fr) / 260px minmax(0, 1fr) 330px;
   background: var(--bg); color: var(--text); font: 13px/1.45 system-ui, sans-serif; }
-header { grid-column: 1 / -1; display: flex; gap: 10px; align-items: center; flex-wrap: wrap;
-  padding: 6px 12px; background: var(--panel); border-bottom: 1px solid var(--line); }
-header h1 { font-size: 14px; margin: 0; }
+header { grid-column: 1 / -1; display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+  padding: 7px 14px; background: var(--panel); border-bottom: 1px solid var(--line); }
+header h1 { margin: 0; }
+.brand { display: inline-flex; align-items: center; gap: 10px; user-select: none; }
+.brand-mark { width: 34px; height: 34px; flex: none; display: block; border-radius: 8px;
+  box-shadow: 0 1px 3px rgb(0 0 0 / .18); }
+.brand-text { display: flex; flex-direction: column; justify-content: center; line-height: 1.05; }
+.brand-top { display: flex; align-items: baseline; gap: 4px; }
+.brand-sr { font-size: 16px; font-weight: 800; letter-spacing: 0.04em; color: var(--accent); }
+.brand-studio { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; color: var(--text); }
+.brand-sub { font-size: 9.5px; font-weight: 600; letter-spacing: 0.11em; text-transform: uppercase;
+  color: var(--soft); margin-top: 2px; }
 #where { color: var(--soft); overflow-wrap: anywhere; flex: 1; min-width: 100px; }
 aside { background: var(--panel); overflow: auto; padding: 10px 12px; min-width: 0; }
 #left { border-right: 1px solid var(--line); }
@@ -76,6 +85,15 @@ th { position: sticky; top: 0; background: var(--panel); }
 pre { margin: 0; padding: 6px; font-size: 11px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .verdict { border-top: 1px solid var(--line); padding: 6px 0; overflow-wrap: anywhere; }
 .verdict p { margin: 2px 0; } .verdict .note { color: var(--soft); }
+.SUCCEEDED { color: var(--good); } .RUNNING { color: var(--accent); } .FAILED { color: var(--bad); }
+.QUEUED, .CANCELLED { color: var(--soft); }
+fieldset { border: 1px solid var(--line); border-radius: 6px; margin: 0 0 8px; padding: 4px 8px 8px; min-width: 0; }
+legend { font-weight: 600; padding: 0 4px; } summary { cursor: pointer; color: var(--soft); margin: 4px 0; }
+.field { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 3px 6px; align-items: center; margin: 4px 0; }
+.field > label { color: var(--soft); overflow-wrap: anywhere; } .summary { margin: 0; color: var(--soft); }
+.field.file { grid-template-columns: minmax(0, 1fr) auto; } .file > label { grid-column: 1 / -1; }
+.field > [type=checkbox] { justify-self: start; } [aria-invalid=true] { border-color: var(--bad); }
+progress { width: 100%; height: 8px; accent-color: var(--accent); }
 .figures { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .figures button { padding: 3px; background: #fff; }
 .figures img, dialog img { display: block; max-width: 100%; background: #fff; }
@@ -96,7 +114,38 @@ dialog::backdrop { background: rgb(0 0 0 / .45); }
 </head>
 <body>
 <header>
-  <h1>srxnkit studio</h1>
+  <h1 class="brand" aria-label="SR Studio — Surface Reaction Studio">
+    <svg class="brand-mark" viewBox="0 0 36 36" aria-hidden="true">
+      <rect width="36" height="36" rx="8" fill="#133163"/>
+      <path d="M 0 8 A 8 8 0 0 1 8 0 L 28 0 A 8 8 0 0 1 36 8 L 36 17 Q 18 22 0 15 Z" fill="#2b67c4" fill-opacity="0.42"/>
+      <rect x="0.5" y="0.5" width="35" height="35" rx="7.5" fill="none" stroke="#ffffff" stroke-opacity="0.18"/>
+      <!-- Substrate slab lattice (2 atomic layers) -->
+      <line x1="5.5" y1="26.5" x2="30.5" y2="26.5" stroke="#8fb8ff" stroke-opacity="0.45" stroke-width="1.4" stroke-linecap="round"/>
+      <line x1="7.5" y1="30.8" x2="28.5" y2="30.8" stroke="#8fb8ff" stroke-opacity="0.25" stroke-width="1.2" stroke-linecap="round"/>
+      <circle cx="8.5" cy="26.5" r="2.0" fill="#8ea4c8"/>
+      <circle cx="14.8" cy="26.5" r="2.0" fill="#8ea4c8"/>
+      <circle cx="21.2" cy="26.5" r="2.3" fill="#5ce0a0"/>
+      <circle cx="27.5" cy="26.5" r="2.0" fill="#8ea4c8"/>
+      <circle cx="11.6" cy="30.8" r="1.6" fill="#60789e"/>
+      <circle cx="18.0" cy="30.8" r="1.6" fill="#60789e"/>
+      <circle cx="24.4" cy="30.8" r="1.6" fill="#60789e"/>
+      <!-- Reaction pathway arc + chemisorption bond onto active surface site -->
+      <path d="M 10.5 16.5 Q 16.5 7.5 23.5 13.0" fill="none" stroke="#5ce0a0" stroke-opacity="0.7" stroke-width="1.2" stroke-dasharray="2 1.8"/>
+      <line x1="20.2" y1="15.2" x2="21.2" y2="24.0" stroke="#5ce0a0" stroke-width="1.9" stroke-linecap="round"/>
+      <!-- Adsorbing precursor molecule (metal center + ligands) -->
+      <line x1="20.2" y1="15.2" x2="13.2" y2="10.2" stroke="#e6eefc" stroke-width="1.7" stroke-linecap="round"/>
+      <line x1="20.2" y1="15.2" x2="27.2" y2="10.6" stroke="#e6eefc" stroke-width="1.7" stroke-linecap="round"/>
+      <line x1="20.2" y1="15.2" x2="13.5" y2="18.6" stroke="#e6eefc" stroke-width="1.5" stroke-linecap="round"/>
+      <circle cx="13.2" cy="10.2" r="2.3" fill="#f5be58"/>
+      <circle cx="27.2" cy="10.6" r="2.3" fill="#f5be58"/>
+      <circle cx="13.5" cy="18.6" r="1.9" fill="#f5be58" fill-opacity="0.88"/>
+      <circle cx="20.2" cy="15.2" r="3.7" fill="#7db0ff" stroke="#ffffff" stroke-width="0.9"/>
+    </svg>
+    <span class="brand-text">
+      <span class="brand-top"><span class="brand-sr">SR</span><span class="brand-studio">Studio</span></span>
+      <span class="brand-sub">Surface Reaction Studio</span>
+    </span>
+  </h1>
   <span id="where"></span>
   <button id="clash" class="FAIL" hidden></button>
   <button id="undo" title="Ctrl+Z" disabled>Undo</button>
@@ -142,6 +191,7 @@ dialog::backdrop { background: rgb(0 0 0 / .45); }
     <button class="tab" role="tab" data-tab="style" aria-selected="true">Roles</button>
     <button class="tab" role="tab" data-tab="edit" aria-selected="false">Edit</button>
     <button class="tab" role="tab" data-tab="results" aria-selected="false">Results</button>
+    <button class="tab" role="tab" data-tab="workflow" aria-selected="false">Run</button>
   </div>
   <section id="style">
     <h2>Color</h2>
@@ -186,6 +236,25 @@ dialog::backdrop { background: rgb(0 0 0 / .45); }
         <button id="saveGo" class="main">Save</button></div></div>
   </section>
   <section id="results" hidden><p>Choose a result folder on the left.</p></section>
+  <section id="workflow" hidden>
+    <p id="readOnly" class="WARN" hidden>The server was started with --read-only: nothing runs here.</p>
+    <h2>Steps</h2>
+    <div id="steps"></div>
+    <div class="row"><select id="taskKind" class="grow" aria-label="Kind of step"></select>
+      <button id="addStep">Add Step</button></div>
+    <h2>Run</h2>
+    <div class="row"><label for="jobName">Folder runs/</label>
+      <input id="jobName" class="grow" value="my_job" spellcheck="false"></div>
+    <div class="row"><button id="start" class="main">Run Workflow</button>
+      <button id="exportJob">Export workflow.json</button>
+      <button id="importJob">Import…</button>
+      <input id="importFile" type="file" accept=".json,application/json" hidden></div>
+    <small id="missing"></small><datalist id="calculators"></datalist>
+    <h2>Jobs</h2>
+    <p id="noJobs">None since the server started.</p>
+    <div id="jobs"></div>
+    <div id="logBox" hidden><h2>Log</h2><pre id="log" class="scroll" tabindex="0" aria-label="Log of the run"></pre></div>
+  </section>
 </aside>
 <dialog id="dialog"></dialog>
 <div id="toast" role="status" hidden></div>
@@ -517,7 +586,177 @@ function stop() { S.playing = false; $("run").textContent = "Play"; }
 function tab(name) {
   for (const t of document.querySelectorAll(".tab")) {
     t.setAttribute("aria-selected", t.dataset.tab === name); $(t.dataset.tab).hidden = t.dataset.tab !== name; }
+  if (name === "workflow") showRunner();
 }
+
+// ---- workflows -----------------------------------------------------------------------
+// a step is {task, parameters}, as the server has it; what is left empty takes its default
+const W = {catalog: null, steps: [], shown: new Map(), log: "", offset: 0, watched: "", timer: 0, asking: false, opened: new Set()};
+const ACTIVE = ["QUEUED", "RUNNING"], KEPT_LOG = 300000;
+const taskOf = name => W.catalog.tasks.find(t => t.name === name);
+async function loadCatalog() {
+  if (W.catalog) return;
+  W.catalog = await api("/api/tasks/catalog");
+  $("taskKind").replaceChildren(...W.catalog.tasks.map(t => el("option", {value: t.name, title: t.summary}, t.title)));
+  $("calculators").replaceChildren(...W.catalog.calculators.filter(c => c.available).map(c => el("option", {value: c.spec})));
+  const off = W.catalog.calculators.filter(c => !c.available).map(c => c.name);
+  $("missing").textContent = off.length ? "Calculators not installed: " + off.join(", ") : "";
+  $("readOnly").hidden = !W.catalog.read_only; $("start").disabled = W.catalog.read_only;
+}
+function textOf(value, rule) {
+  if (value === undefined || value === null) return "";
+  if (rule.type === "object") return Object.entries(value).map(([k, v]) => `${k}=${v}`).join(", ");
+  return Array.isArray(value) ? value.join(" ") : String(value);
+}
+function valueOf(text, rule) {                        // undefined: left empty
+  const t = text.trim(), one = (x, r) => {
+    if (r.type !== "number" && r.type !== "integer") return x;
+    if (!Number.isFinite(Number(x))) throw new Error(`"${x}" is no number.`);
+    return Number(x); };
+  if (!t) return undefined;
+  if (rule.type === "array") return t.split(/[\s,]+/).filter(Boolean).map(x => one(x, rule.items));
+  if (rule.type === "object") return Object.fromEntries(t.split(/[\s,;]+/).filter(Boolean).map(x => {
+    const [k, v] = x.split("="); if (!v) throw new Error("Write it as Mg=2, O=-2."); return [k, one(v, {type: "number"})]; }));
+  return one(t, rule);
+}
+function sources(k, rule) {                           // what a structure of step k can be
+  const list = el("datalist", {id: `sources${k}${rule.molecule ? "m" : ""}`});
+  W.steps.slice(0, k).forEach((s, n) => { for (const [out, text] of Object.entries(taskOf(s.task).outputs))
+    list.append(el("option", {value: `$step.${n}.${out}`}, `step ${n}: ${text}`)); });
+  if (rule.molecule) list.append(...W.catalog.molecules.map(m => el("option", {value: "$molecule." + m})));
+  list.append(...S.files.structures.slice(0, 500).map(f => el("option", {value: f.path})));
+  return list;
+}
+function field(k, step, name, rule, needed) {
+  const id = `step${k}_${name}`, given = step.parameters, now = given[name] ?? rule.default;
+  const keep = v => { if (v === undefined) delete given[name]; else given[name] = v; };
+  let input;
+  if (rule.type === "boolean") input = el("input", {id, type: "checkbox", checked: now === true, onchange: e => keep(e.target.checked)});
+  else if (rule.enum) input = el("select", {id, onchange: e => keep(e.target.value || undefined)},
+    ...(rule.default === undefined ? [el("option", {value: ""}, "–")] : []),
+    ...rule.enum.map(c => el("option", {value: c, selected: c === now}, c)));
+  else input = el("input", {id, value: textOf(now, rule), spellcheck: "false", autocomplete: "off",
+    list: rule.format === "calculator" ? "calculators" : rule.format === "structure" ? `sources${k}${rule.molecule ? "m" : ""}` : undefined,
+    onchange: e => { try { keep(valueOf(e.target.value, rule)); e.target.removeAttribute("aria-invalid"); }
+      catch (error) { e.target.setAttribute("aria-invalid", "true"); toast(error.message, true); } }});
+  const row = el("div", {class: rule.format === "structure" ? "field file" : "field"}, el("label", {for: id}, rule.title + (needed ? " *" : "")), input);
+  if (rule.format === "structure") row.append(el("button", {title: "The structure and frame in the viewer", onclick: () => {
+    if (!S.data) return toast("Open a structure first.", true);
+    if (dirty()) return toast("Save the changes first: a run reads the file.", true);
+    input.value = S.path + (S.data.n_frames > 1 ? `[${S.data.frame}]` : ""); input.onchange({target: input}); }}, "Use current structure"));
+  return row;
+}
+function drawSteps() {
+  $("steps").replaceChildren(...W.steps.map((step, k) => {
+    const task = taskOf(step.task), rules = Object.entries(task.schema.properties), needed = task.schema.required;
+    const first = ([name]) => task.main.includes(name) || needed.includes(name);
+    const fields = some => some.map(([name, rule]) => field(k, step, name, rule, needed.includes(name)));
+    const more = rules.filter(r => !first(r)), kinds = new Set(rules.filter(([, r]) => r.format === "structure").map(([, r]) => !!r.molecule));
+    return el("fieldset", {}, el("legend", {}, `Step ${k}: ${task.title}`), el("p", {class: "summary"}, task.summary), el("div", {class: "row"},
+      el("button", {title: "Earlier", "aria-label": `Move step ${k} up`, disabled: k === 0, onclick: () => reorder(k, k - 1)}, "Up"),
+      el("button", {title: "Later", "aria-label": `Move step ${k} down`, disabled: k === W.steps.length - 1, onclick: () => reorder(k, k + 1)}, "Down"),
+      el("button", {"aria-label": `Remove step ${k}`, onclick: () => reorder(k, null)}, "Remove")),
+      ...[...kinds].map(molecule => sources(k, {molecule})), ...fields(rules.filter(first)),
+      more.length ? el("details", {open: W.opened.has(step), ontoggle: e => W.opened[e.target.open ? "add" : "delete"](step)},
+        el("summary", {}, "More options"), ...fields(more)) : null);
+  }));
+}
+function reorder(from, to) {                          // $step.<number> follows the step it meant
+  const before = [...W.steps], [step] = W.steps.splice(from, 1);
+  if (to !== null) W.steps.splice(to, 0, step);
+  for (const s of W.steps) for (const [name, v] of Object.entries(s.parameters)) {
+    const made = typeof v === "string" && /^\$step\.(\d+)(\..*)$/.exec(v); if (!made) continue;
+    const at = W.steps.indexOf(before[Number(made[1])]);
+    if (at < 0) delete s.parameters[name]; else s.parameters[name] = `$step.${at}${made[2]}`; }
+  const only = W.steps.map(s => s.parameters.step);   // the step a hand-off file is made of
+  only.forEach((n, k) => { if (n === undefined) return; const at = W.steps.indexOf(before[n]);
+    if (at < 0) delete W.steps[k].parameters.step; else W.steps[k].parameters.step = at; });
+  drawSteps();
+}
+function addStep() {
+  const task = taskOf($("taskKind").value), parameters = {};
+  const inputs = Object.entries(task.schema.properties).filter(([, r]) => r.format === "structure" && !r.molecule);
+  for (let k = W.steps.length - 1; k >= 0 && inputs.length && !Object.keys(parameters).length; k--) {
+    const out = Object.keys(taskOf(W.steps[k].task).outputs)[0];           // most often what is wanted
+    if (out && task.name !== "generate_slabs" && task.name !== "minimum_energy_path") parameters[inputs[0][0]] = `$step.${k}.${out}`; }
+  W.steps.push({task: task.name, parameters}); drawSteps();
+  $("steps").lastElementChild.scrollIntoView({block: "nearest"});
+}
+function workflow() {
+  const name = $("jobName").value.trim();
+  if (!name) throw new Error("Give the run a name.");
+  if (!W.steps.length) throw new Error("Add a step first.");
+  if ($("steps").querySelector("[aria-invalid=true]")) throw new Error("A value cannot be read: correct it first.");
+  return {schema_version: W.catalog.schema_version, name, out_dir: "runs/" + name, steps: W.steps};
+}
+function exportWorkflow() {
+  const link = el("a", {download: "workflow.json", href: URL.createObjectURL(
+    new Blob([JSON.stringify(workflow(), null, 1) + "\n"], {type: "application/json"}))});
+  link.click(); setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+async function importWorkflow(file) {
+  let w; try { w = JSON.parse(await file.text()); } catch { throw new Error(file.name + " is no JSON."); }
+  if (w?.schema_version !== W.catalog.schema_version || !Array.isArray(w.steps)) throw new Error(file.name + " is no workflow.");
+  const other = w.steps.find(s => !taskOf(s?.task)); if (other) throw new Error(`There is no task ${other?.task}.`);
+  W.steps = w.steps.map(s => ({task: s.task, parameters: {...s.parameters}}));
+  $("jobName").value = String(w.out_dir || "").replace(/^runs\//, ""); drawSteps();
+}
+async function startJob() {
+  const job = await api("/api/jobs", {workflow: workflow()});
+  toast(job.status === "QUEUED" ? "Waiting for the run before it." : "Started."); if (job.status !== "QUEUED" || !W.watched) watchLog(job.job_id);
+  await poll(); $("jobs").scrollIntoView({block: "nearest"});
+}
+function watchLog(id) { W.watched = id; W.log = ""; W.offset = 0; $("log").textContent = ""; }
+async function openResult(path) {
+  if (!await leave()) return;
+  await scan(); await openBundle(path);
+  const made = S.files.structures.filter(f => f.path.startsWith(path + "/structures/"));
+  if (made.length) await open(made[made.length - 1].path, 0, true);
+}
+function drawJob(job) {                               // one element for each, so that the focus stays
+  let row = W.shown.get(job.job_id);
+  if (!row) {
+    const [state, text, bar, error] = [el("span", {class: "badge"}), el("small", {}), el("progress", {}), el("p", {class: "FAIL"})];
+    const cancel = el("button", {onclick: attempt(async () => { cancel.disabled = true;
+      try { await api(`/api/jobs/${job.job_id}/cancel`, {}); } finally { await poll(); } })}, "Cancel");
+    const log = el("button", {onclick: attempt(async () => { watchLog(job.job_id); await poll(); })}, "Log");
+    const result = el("button", {class: "main", onclick: attempt(() => openResult(job.out_dir))}, "Open Result");
+    row = {box: el("div", {class: "verdict"}, el("div", {class: "row"}, state, el("strong", {class: "grow"}, job.name)),
+      bar, text, error, el("div", {class: "row"}, cancel, log, result)), state, text, bar, error, cancel, log, result};
+    W.shown.set(job.job_id, row); $("jobs").prepend(row.box);
+  }
+  const active = ACTIVE.includes(job.status), done = job.status === "SUCCEEDED" ? job.total_steps : Math.max(0, job.current_step - 1);
+  row.state.textContent = job.status; row.state.className = "badge " + job.status;
+  row.bar.max = job.total_steps; row.bar.value = done; row.bar.setAttribute("aria-label", `${done} of ${job.total_steps} steps`);
+  row.text.textContent = `step ${job.current_step} of ${job.total_steps}${job.current_task ? " · " + job.current_task : ""} · ${number(job.elapsed_s, 0)} s · ${job.out_dir}`;
+  row.error.textContent = job.error || ""; row.error.hidden = !job.error;
+  row.cancel.hidden = !active; row.cancel.disabled = W.catalog.read_only; row.result.hidden = !job.has_result;
+  row.log.setAttribute("aria-pressed", job.job_id === W.watched);
+}
+async function tail() {                               // what is new in the log that is watched
+  for (let more = true, id = W.watched; more && id && id === W.watched;) {
+    const job = await api(`/api/jobs/${id}?offset=${W.offset}`); if (id !== W.watched) return;
+    const pane = $("log"), atEnd = pane.scrollHeight - pane.scrollTop - pane.clientHeight < 30;
+    W.offset = job.offset; more = job.more;
+    if (job.log) { W.log = (W.log + job.log).slice(-KEPT_LOG); pane.textContent = W.log; if (atEnd) pane.scrollTop = pane.scrollHeight; }
+    $("logBox").hidden = false;
+  }
+}
+async function poll() {
+  clearTimeout(W.timer);
+  if (W.asking) { W.timer = setTimeout(attempt(poll), 200); return; }
+  W.asking = true; let wait = 0;
+  try {
+    const {jobs} = await api("/api/jobs"), ended = jobs.filter(j => !ACTIVE.includes(j.status)
+      && ACTIVE.includes(W.shown.get(j.job_id)?.state.textContent));
+    [...jobs].reverse().forEach(drawJob); $("noJobs").hidden = jobs.length > 0;
+    await tail();
+    if (ended.length) await scan();
+    if (jobs.some(j => ACTIVE.includes(j.status))) wait = document.hidden ? 5000 : 1000;
+  } finally { W.asking = false; }
+  if (wait) W.timer = setTimeout(attempt(poll), wait);
+}
+const showRunner = attempt(async () => { await loadCatalog(); drawSteps(); await poll(); });
 
 // ---- drawing -------------------------------------------------------------------------
 const VIEWS = {z: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], x: [[0, 1, 0], [0, 0, 1], [1, 0, 0]], y: [[-1, 0, 0], [0, 0, 1], [0, 1, 0]]};
@@ -704,6 +943,10 @@ $("add").onclick = attempt(() => {
   const raw = $("element").value.trim(), symbol = raw.charAt(0).toUpperCase() + raw.slice(1).toLowerCase();
   return edit({action: "add_atom", symbol, role: $("addRole").value, ...(offset ? {relative_to: from, offset_A: x} : {position_A: x})},
     () => { S.sel = new Set([S.data.symbols.length - 1]); S.before = from; S.last = S.data.symbols.length - 1; }); });
+$("addStep").onclick = attempt(addStep); $("start").onclick = attempt(async () => {
+  $("start").disabled = true; try { await startJob(); } finally { $("start").disabled = false; } });
+$("exportJob").onclick = attempt(exportWorkflow); $("importJob").onclick = () => $("importFile").click();
+$("importFile").onchange = attempt(async e => { const [file] = e.target.files; e.target.value = ""; if (file) await importWorkflow(file); });
 $("run").onclick = attempt(run); $("frame").oninput = attempt(e => { stop(); return goTo(e.target.valueAsNumber); });
 for (const id of ["newRole", "addRole"]) $(id).append(...Object.keys(ROLES).map(r => el("option", {}, r)));
 $("addRole").value = NONE; $("elements").append(...Object.keys(ELEMENTS).map(s => el("option", {value: s})));
