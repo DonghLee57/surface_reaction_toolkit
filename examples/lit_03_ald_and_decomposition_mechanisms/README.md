@@ -37,7 +37,7 @@ and it says so.
 | steps in the gas | `srxnkit.networks.enumerate_gas_network`, `srxnkit.reactions.BondChange` |
 | steps on a surface | `srxnkit.networks.enumerate_network` |
 | decomposition | `srxnkit.networks.decomposition_network` |
-| hand-off | `srxnkit.networks.msdep_handoff.write_handoff` |
+| hand-off | `srxnkit.export.msdep_handoff.write_handoff` |
 
 ## Run
 

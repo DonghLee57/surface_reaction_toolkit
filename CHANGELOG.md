@@ -20,8 +20,14 @@
 - `examples/lit_01` to `lit_05`: published counts, buried volumes, mechanisms and barriers
   beside those of srxnkit, with the source of every expected value
   (`docs/BENCHMARKS.md`, tier 3).
-- `networks.msdep_handoff`: computed surface steps and the room of surface species as one
-  checked JSON file for `msdep` (`srxnkit-msdep-handoff/1.0`).
+- `export.msdep_handoff`: computed surface steps and the room of surface species as one
+  checked JSON file for `msdep` (`srxnkit-msdep-handoff/1.0`), in `export`, a new last layer.
+  `mechanism_tag` is one of `MECHANISMS`; `path_fields` takes a computed band.
+- `atoms.force_bias_walk` (tfMC, two distributions) and `atoms.collect_rearrangements`: a
+  search for steps nobody named, each change of bonds kept as a pair of minima.
+  `examples/tfmc_tma_al2o3_poc.py` compares it with molecular dynamics.
+- `examples/08` to `10`: saddles on a surrogate and force-biased walks, sterics with the
+  hand-off file, and workflows without a browser.
 - `srxnkit.graphs.roles`: what each atom is there for (`StructureRoles`, `AtomRole`),
   with groups and frozen atoms, kept in `Atoms.info` and through a file. Networks,
   embedding, ligand matching and first images take `roles` and read them from the

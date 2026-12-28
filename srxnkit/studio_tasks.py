@@ -418,49 +418,11 @@ def relax_structures(files: StepFiles, given: Mapping) -> dict:
                 lowest=lowest["index"])
 
 
-def _wavenumbers(verification: Mapping | None) -> list | None:
-    """The modes in cm^-1, imaginary ones negative; rigid motions left out."""
-    from .atoms.verify import CM1_PER_MEV
-    if verification is None:
-        return None
-    modes = sorted((float(v) for v in verification["mode_energies_meV"]), key=abs)
-    return sorted(v * CM1_PER_MEV for v in modes[verification["expected_zero_modes"]:])
-
-
-def _zero_point_eV(wavenumbers: list) -> float:
-    from .atoms.verify import CM1_PER_MEV
-    return sum(v for v in wavenumbers if v > 0) / CM1_PER_MEV / 2000.0
-
-
-def _path_record(run: Mapping, ends: Mapping, paths: Mapping, spec: str) -> dict:
-    """What a hand-off file takes from a path, every number there or ``None``."""
-    from .graphs.bonds import molecule_bonds
-    start, end = (ends[n]["atoms"] for n in ("initial", "final"))
-    waves = {n: _wavenumbers(v) for n, v in (
-        ("is", ends["initial"]["verification"]), ("ts", run["verification"]),
-        ("fs", ends["final"]["verification"]))}
-    zero = {n: None if v is None else _zero_point_eV(v) for n, v in waves.items()}
-    known = zero["is"] is not None and zero["ts"] is not None
-    sides = [side["reached"] for side in (run["descent"] or {}).values()]
-    changed = sorted(molecule_bonds(start) ^ molecule_bonds(end))
-    e = run["endpoint_energies_eV"]
-    return dict(
-        level_of_theory=spec, reactant_species=[start.get_chemical_formula()],
-        product_species=[end.get_chemical_formula()], gas_byproducts=[],
-        E_elec_is_eV=e["initial"], E_elec_ts_eV=run["saddle"]["energy_eV"],
-        E_elec_fs_eV=e["final"], dZPE_eV=zero["ts"] - zero["is"] if known else None,
-        vib_is_cm_inv=waves["is"], vib_ts_cm_inv=waves["ts"], vib_fs_cm_inv=waves["fs"],
-        saddle_fmax_eV_A=run["saddle"]["fmax"],
-        connectivity_ok=sorted(map(str, sides)) == ["final", "initial"],
-        endpoint_relaxed=all(r["converged"] for r in ends.values()),
-        changed_bonds=[list(map(int, b)) for b in changed] or None,
-        reactant_xyz=paths["initial"], ts_xyz=paths["saddle"])
-
-
 def minimum_energy_path(files: StepFiles, given: Mapping) -> dict:
     """:func:`srxnkit.atoms.minimum_energy_path` between two ends, relaxed first when asked,
     and its saddle converged again with ``refine_calculator`` when one is given."""
     from . import atoms as search
+    from .export.msdep_handoff import path_fields
     from .paths import NEBSettings
     from .saddles import FollowingSettings
     handle = _loaded(files, given["calculator"], given["device"])
@@ -500,7 +462,8 @@ def minimum_energy_path(files: StepFiles, given: Mapping) -> dict:
     paths = dict(band=files.output("band", band), saddle=files.output("saddle", run["atoms"]))
     for name, end in ends.items():
         paths[name] = files.output(name, end["atoms"])
-    record = _path_record(run, ends, paths, spec)
+    record = dict(path_fields(run, ends["initial"], ends["final"]), level_of_theory=spec,
+                  reactant_xyz=paths["initial"], ts_xyz_path=paths["saddle"])
     files.kept[files.step] = ("minimum_energy_path", record)
     forward, backward = run["initial_barrier_eV"], run["final_barrier_eV"]
     checked = run["verification"]
@@ -517,6 +480,7 @@ def minimum_energy_path(files: StepFiles, given: Mapping) -> dict:
 
 def _network_steps(kept: Mapping, common: Mapping, prefix: str) -> list:
     """The steps of a network for a hand-off file: named, and not computed."""
+    from .export.msdep_handoff import mechanism_fields
     motif = {s["state"]: s for s in kept["states"]}
     out = []
     for n, step in enumerate(kept["steps"]):
@@ -524,7 +488,7 @@ def _network_steps(kept: Mapping, common: Mapping, prefix: str) -> list:
         gained = {f: after["gas"].get(f, 0) - before["gas"].get(f, 0)
                   for f in {**before["gas"], **after["gas"]}}
         out.append(dict(
-            common, step_id=f"{prefix}_{n}", mechanism_tag=step["family"],
+            common, step_id=f"{prefix}_{n}", **mechanism_fields(step["family"]),
             reactant_species=[before["motif"]], product_species=[after["motif"]],
             gas_byproducts=sorted(f for f, m in gained.items() if m > 0),
             not_computed_reason="a network of bonds: no energies"))
@@ -533,8 +497,8 @@ def _network_steps(kept: Mapping, common: Mapping, prefix: str) -> list:
 
 def export_handoff(files: StepFiles, given: Mapping) -> dict:
     """The paths and networks of the steps before in ``data/handoff.json``, the format of
-    :mod:`srxnkit.networks.msdep_handoff`."""
-    from .networks.msdep_handoff import build_handoff, validate_handoff
+    :mod:`srxnkit.export.msdep_handoff`."""
+    from .export.msdep_handoff import build_handoff, validate_handoff
     from .studio_ops import replace_text
     chosen = [(k, *kept) for k, kept in files.kept.items() if given.get("step", k) == k]
     level = given.get("level_of_theory") or ", ".join(dict.fromkeys(
@@ -550,18 +514,19 @@ def export_handoff(files: StepFiles, given: Mapping) -> dict:
                               mechanism_tag=given["mechanism_tag"], changed_bonds=(
                                   record["changed_bonds"] if given["count_ways"] else None)))
     made = build_handoff(dict(system=given["system"], level_of_theory=level,
+                              **{n: given.get(n) for n in ("precursor", "reactant", "surface_model")},
                               provenance="srxnkit workflow", steps=steps), files.out)
     problems = validate_handoff(made)
     replace_text(files.data("handoff.json"),
                  json.dumps(made, indent=1, allow_nan=False, default=float) + "\n")
-    done = sum(s["verdict"]["converged"] for s in made["steps"])
+    done = sum(s["converged"] for s in made["reactions"])
     files.report.add(Verdict("handoff.valid", Severity.FAIL if problems else Severity.PASS,
                              "the file is sound", float(len(problems)), "0 problems",
                              "; ".join(problems[:5])))
     files.say(f"{len(steps)} steps, {done} converged")
     files.rows([dict(step_id=s["step_id"], mechanism=s["mechanism_tag"],
-                     barrier_eV=s["Ea_fwd_eV"], converged=s["verdict"]["converged"])
-                for s in made["steps"]])
+                     barrier_eV=s["Ea_fwd_eV"], converged=s["converged"])
+                for s in made["reactions"]])
     return dict(schema_version=made["schema_version"], steps=len(steps), converged=done)
 
 

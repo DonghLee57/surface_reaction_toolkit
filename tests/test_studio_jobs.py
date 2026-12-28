@@ -21,7 +21,7 @@ from every_case import every
 
 from srxnkit import studio, studio_jobs, studio_runner
 from srxnkit.atoms.mlip import BACKENDS
-from srxnkit.networks.msdep_handoff import CHANNELS, validate_handoff
+from srxnkit.export.msdep_handoff import CHANNELS, MECHANISMS, validate_handoff
 from srxnkit.studio_ops import RequestError
 from srxnkit.studio_workflow import (
     CALCULATORS,
@@ -141,6 +141,7 @@ def test_a_step_that_is_refused(step, message):
 
 def test_the_catalog_says_what_the_library_takes():
     assert tuple(TASKS["export_handoff"]["parameters"]["channel"]["enum"]) == CHANNELS
+    assert tuple(TASKS["export_handoff"]["parameters"]["mechanism_tag"]["enum"]) == MECHANISMS
     assert set(CALCULATORS) == set(BACKENDS)
     catalog = json.loads(json.dumps(task_catalog(), allow_nan=False))
     for task in catalog["tasks"]:

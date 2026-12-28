@@ -9,11 +9,13 @@ from ase import Atoms
 from ase.build import molecule
 from ase.io import write
 
-from srxnkit.networks.msdep_handoff import (
+from srxnkit.export.msdep_handoff import (
+    MECHANISMS,
     SCHEMA_VERSION,
     STEP_FIELDS,
     build_handoff,
     main,
+    mechanism_fields,
     path_degeneracy,
     species_room,
     step_record,
@@ -89,12 +91,31 @@ def test_a_request_becomes_a_file(tmp_path):
 
 
 def test_what_is_wrong_is_said():
-    good = dict(schema_version=SCHEMA_VERSION, system="s", level_of_theory="l",
-                provenance="p", steps=[step_record(STEP)], species_sterics=[])
+    good = build_handoff(dict(system="s", level_of_theory="l", provenance="p", steps=[STEP]))
     assert not validate_handoff(good)
     bad = json.loads(json.dumps(good))
-    bad["steps"][0]["n_imag_ts"] = 0
+    bad["reactions"][0]["n_imag_ts"] = 0
     del bad["system"]
-    assert len(validate_handoff(bad)) == 2
+    assert len(validate_handoff(bad)) == 3               # and steps is another list now
     with pytest.raises(ValueError, match="channel"):
         step_record({**STEP, "channel": "other"})
+    with pytest.raises(ValueError, match="mechanism_tag"):
+        step_record({**STEP, "mechanism_tag": "six_center_elimination"})
+
+
+def test_the_file_has_the_keys_agreed_on_and_no_flag_is_lost():
+    failed = dict(STEP, step_id="s2", vib_ts_cm_inv=[-900.0, -300.0, 200.0])
+    bare = dict(step_id="s3", channel="adsorption", provenance="test", **mechanism_fields("fall"))
+    made = build_handoff(dict(system="s", level_of_theory="l", provenance="p", precursor="TMA",
+                              reactant="O3", surface_model="cluster", steps=[STEP, failed, bare]))
+    made = json.loads(json.dumps(made, allow_nan=False))
+    assert not validate_handoff(made)
+    assert {"schema_version", "system", "precursor", "reactant", "surface_model",
+            "level_of_theory", "steric_primitives", "reactions", "provenance"} <= set(made)
+    assert [r["converged"] for r in made["reactions"]] == [True, False, False]
+    assert [r["n_imag_ts"] for r in made["reactions"]] == [1, 2, None]
+    third = made["reactions"][2]
+    assert (third["mechanism_tag"], third["mechanism_detail"]) == ("other", "fall")
+    assert third["mechanism_tag"] in MECHANISMS and third["Ea_fwd_eV"] is None
+    made["reactions"][1]["converged"] = made["reactions"][1]["verdict"]["converged"] = True
+    assert any("check that failed" in p for p in validate_handoff(made))

@@ -22,6 +22,11 @@ from _common.clusters import ETHYL, METHYL, on_silica
 from _common.literature import KCAL, cited
 from _common.plotting import INK, MUTED, SERIES, bar_values, formula, panels
 
+from srxnkit.export.msdep_handoff import (
+    mechanism_fields,
+    validate_handoff,
+    write_handoff,
+)
 from srxnkit.graphs.bonds import molecule_bonds, reached_atoms
 from srxnkit.networks import (
     decomposition_network,
@@ -29,7 +34,6 @@ from srxnkit.networks import (
     enumerate_network,
 )
 from srxnkit.networks.from_structures import coreactant_families
-from srxnkit.networks.msdep_handoff import validate_handoff, write_handoff
 from srxnkit.reactions import BondChange, Molecule, NetworkState, gas_species
 
 NAME = Path(__file__).resolve().parent.name
@@ -209,14 +213,14 @@ def handoff(bundle: Bundle, slabs: dict, networks: dict, quick: bool) -> dict:
     reason = "this example computes no energies"
     shared = dict(provenance=NAME, not_computed_reason=reason)
     steps = [dict(shared, step_id=f"TMA_ozone_{k + 1}", channel="b_clean",
-                  mechanism_tag="ozone_" + name.replace("none", "release"),
+                  **mechanism_fields("ozone_" + name.replace("none", "release")),
                   reactant_species=before.split(" + ")[0].split(),
                   product_species=after.split(" + ")[0].split(),
                   gas_byproducts=after.partition(" + ")[2].split())
              for k, (before, after, *_, name) in enumerate(STEPS)]
     for name, amine in (("TDMAT", "HN(CH3)2"), ("TEMAZ", "HN(CH3)C2H5")):
         steps.append(dict(shared, step_id=f"{name}_hydroxyl", channel="a_exchange",
-                          mechanism_tag="ligand_exchange", reactant_species=["OH", name],
+                          mechanism_tag="protonolysis", reactant_species=["OH", name],
                           product_species=[WHAT[name]], gas_byproducts=[amine]))
         network, file = networks[name], f"structures/{name}_start.extxyz"
         bonds = set(molecule_bonds(slabs[name]))
@@ -225,7 +229,7 @@ def handoff(bundle: Bundle, slabs: dict, networks: dict, quick: bool) -> dict:
             after = {tuple(sorted(b)) for b in network.moves(edge.source, edge.target)[0][2].bonds}
             steps.append(dict(
                 shared, step_id=f"{name}_{network.names[edge.target]}", channel="decomp",
-                mechanism_tag=edge.family, reactant_species=[WHAT[name]],
+                **mechanism_fields(edge.family), reactant_species=[WHAT[name]],
                 product_species=[f"{name}_{network.names[edge.target]}"],
                 gas_byproducts=list(target.gas_dict), reactant_xyz=file,
                 changed_bonds=None if quick else [

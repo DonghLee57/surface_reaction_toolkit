@@ -33,6 +33,8 @@
                 its modes measured
     surrogate_path  :func:`surrogate_transition_state`, the saddle between two minima
                 with few calls of a costly calculator
+    tfmc        :func:`force_bias_walk`, a walk that changes bonds in few evaluations, and
+                :func:`collect_rearrangements`, the pairs of minima any walk went through
     structure_match  :func:`match_structures`: whether two structures are one,
                 moved, turned and renumbered, and if not, why
 
@@ -60,6 +62,7 @@ if TYPE_CHECKING:
         search,
         structure_match,
         surrogate_path,
+        tfmc,
         verify,
         vibrations,
     )
@@ -93,6 +96,7 @@ if TYPE_CHECKING:
     )
     from .structure_match import StructureMatch, match_structures
     from .surrogate_path import surrogate_transition_state
+    from .tfmc import ForceBiasSettings, collect_rearrangements, force_bias_walk
     from .verify import classify_stationary_point, descend_and_match
     from .vibrations import modes_from_calculator
 
@@ -113,6 +117,7 @@ __getattr__, __dir__ = on_demand(__name__, {
                "relax_to_minimum"),
     "structure_match": ("StructureMatch", "match_structures"),
     "surrogate_path": ("surrogate_transition_state",),
+    "tfmc": ("ForceBiasSettings", "collect_rearrangements", "force_bias_walk"),
     "verify": ("classify_stationary_point", "descend_and_match"),
     "vibrations": ("modes_from_calculator",),
 })
@@ -123,6 +128,7 @@ __all__ = [
     "AtomsObjective",
     "ConnectedPathArtifact",
     "ConnectedPathSettings",
+    "ForceBiasSettings",
     "MLIPHandle",
     "MinimumArtifact",
     "MinimumPathSettings",
@@ -137,11 +143,13 @@ __all__ = [
     "band_start",
     "barrier_between",
     "classify_stationary_point",
+    "collect_rearrangements",
     "connect",
     "connected_path",
     "descend_and_match",
     "endpoints",
     "find_saddle",
+    "force_bias_walk",
     "gas_phase",
     "isolated",
     "load_umlip",
@@ -160,6 +168,7 @@ __all__ = [
     "structure_match",
     "surrogate_path",
     "surrogate_transition_state",
+    "tfmc",
     "unwrap_to",
     "verify",
     "vibrations",
