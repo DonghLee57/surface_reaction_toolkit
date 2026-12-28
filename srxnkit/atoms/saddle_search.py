@@ -275,6 +275,9 @@ def find_saddle(atoms: Atoms, calculator: Calculator | None = None, *,
     endpoint_energies = {}
     for name, structure in endpoints.items():
         endpoint_energies[name] = objective(objective.x_of(structure))[0]
+    if endpoint_energies:
+        report.add(transition_guards.saddle_above_ends(
+            {k: saddle.energy_eV - e for k, e in endpoint_energies.items()}, tag))
     artifact = artifact_record(
         "transition_state", tag, objective, kind,
         dict(method=method, settings=asdict(settings), verify=opt.verify,

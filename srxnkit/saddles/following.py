@@ -222,7 +222,9 @@ def eigenvector_following(objective: Callable, x0: ArrayLike, *, order: int = 1,
     negative as the updates have it -- is computed again where the
     search is, with the full trust radius, ``max_refreshes`` times at most;
     so is one that has the force converged and the wrong number of negative
-    curvatures.  A search still on the matrix it was given measures the
+    curvatures.  A matrix that was given and stops describing the surface, or leads to
+    three times the least force met, is computed anew back where that force was.  A search
+    still on the matrix it was given measures the
     curvature along its mode before it calls itself converged (two force
     calls), and starts anew when the sign is wrong.  ``mode_hint`` picks the mode to climb (a band tangent, a
     reaction vector); without it the lowest is taken.  Converged means the
@@ -250,11 +252,14 @@ def eigenvector_following(objective: Callable, x0: ArrayLike, *, order: int = 1,
             obj.project(np.ravel(mode_hint), x), "a mode hint"), stale=stale)
 
     def refresh():
+        nonlocal x, energy, forces
+        x, energy, forces = known.back(x, energy, forces)
         known.measure(x)
         known.refreshes += 1
         return trust_radius_A, hinted(stale=True)
 
     following, trust = hinted(), trust_radius_A
+    known.strayed(x, energy, forces)
     history, converged, reason = [], False, ""
     curvature, mode = np.nan, np.zeros_like(x)
 
@@ -313,8 +318,9 @@ def eigenvector_following(objective: Callable, x0: ArrayLike, *, order: int = 1,
                          step_index + 1)
             known.measure(x)
             following.stale = True
-        elif (known.age.after(known.h, step, forces - old_forces, max_atom_norm(forces),
-                              trust / trust_radius_A) and known.refreshes < max_refreshes):
+        elif ((known.age.after(known.h, step, forces - old_forces, max_atom_norm(forces),
+                               trust / trust_radius_A) or known.strayed(x, energy, forces))
+              and known.refreshes < max_refreshes):
             logger.debug("eigenvector following: Hessian computed anew at step %d, "
                          "trust radius %.4f A", step_index + 1, trust)
             trust, following = refresh()

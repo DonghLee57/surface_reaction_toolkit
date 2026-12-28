@@ -818,6 +818,16 @@ Zr(NEtMe)3, Al(CH3)2 and Ti(OiPr)3 on the oxygen of (HO)3Si-O-, the cluster held
 - **L-BFGS of ASE from that ridge** went up and down by 0.08 eV for 335 steps; FIRE came down in
   122.  The descents of the package use FIRE.
 
+## C27: barriers of the literature, by two potentials
+
+H2 + Cu(111) of SBH17 (`examples/lit_04_sbh17_metal_barriers`), 18 atoms, the slab held:
+band and saddle with 7net-nano, then `refine_barrier_with_calculator` with 7net-omni (`mpa`).
+
+| No. | Where | What went wrong | Cause | What was done | Held by | State |
+|---|---|---|---|---|---|---|
+| F116 | the saddle refined with the accurate potential | from H-H 0.91 A and 0.1 eV/A the search went to 11 eV/A within 17 force calls, and ended on a saddle of two atoms apart (H-H 1.90 A) | found: the Hessian of the fast potential led it past the saddle, downhill along the mode; when the search noticed, it computed its own Hessian where it had been led, not where it came from | a search on a Hessian it was given that meets three times the least force so far goes back to that point and computes its own there, as does one whose Hessian stops predicting (`TrackedHessian.back`). On 240 starts with wrong Hessians, two analytic surfaces: 206 reached the saddle before, 237 after, none lost, a third fewer force calls. The case itself: H-H 0.89 A, 0.002 eV/A after 50 force calls | `test_a_search_led_astray_goes_back_to_where_the_force_was_least` | fixed |
+| F117 | the verdict on it | a saddle 0.06 eV *below* the reactant, and only a warning that the descents miss an end | found: nothing compared the saddle with the ends | `transition.saddle_above_ends` fails when a saddle lies more than 2 meV below an end | `test_a_saddle_below_an_end_does_not_join_it` | fixed |
+
 ## C28: saddles on a Gaussian process
 
 Model surfaces and metal adatoms (EMT), `benchmarks/bench_surrogate_ts.py`; the numbers are
