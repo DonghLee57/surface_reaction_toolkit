@@ -5,6 +5,7 @@ import math
 
 import numpy as np
 import pytest
+from every_case import every
 
 from srxnkit.symmetry.molecules import analyze_molecule
 
@@ -24,7 +25,7 @@ def _sf6():
     return Atoms("SF6", positions=pos)
 
 
-@pytest.mark.parametrize("name,geometry,sigma", [
+@every("name,geometry,sigma", [
     ("H2", "linear", 2), ("CO", "linear", 1), ("CO2", "linear", 2),
     ("H2O", "nonlinear", 2), ("NH3", "nonlinear", 3), ("CH4", "nonlinear", 12),
     ("C6H6", "nonlinear", 12), ("C2H4", "nonlinear", 4), ("BF3", "nonlinear", 6),
@@ -69,7 +70,7 @@ def test_a_relaxed_molecule_off_the_ideal_coordinates_keeps_its_symmetry_number(
     assert _sigma(_dimethyl_carbonate())["symmetry_number"] == 2
 
 
-@pytest.mark.parametrize("name,sigma", [
+@every("name,sigma", [
     ("H2O", 2), ("NH3", 3), ("CH4", 12), ("C2H4", 4), ("C6H6", 12), ("CH3OH", 1),
     ("dimethyl carbonate", 2),
 ])
@@ -99,7 +100,7 @@ def test_a_methyl_turned_off_the_mirror_lowers_the_symmetry_number():
     assert _sigma(m)["symmetry_number"] == 1
 
 
-@pytest.mark.parametrize("name,sigma", [
+@every("name,sigma", [
     ("H2O", 2), ("SO2", 2), ("H2CO", 2), ("CH3COCH3", 2), ("C2Cl4", 4), ("C2F4", 4),
 ])
 def test_an_asymmetric_top_near_the_tolerance_keeps_its_c2_axes(name, sigma):

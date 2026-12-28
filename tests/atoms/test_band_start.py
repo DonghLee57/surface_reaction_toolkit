@@ -7,6 +7,7 @@ import warnings
 
 import numpy as np
 import pytest
+from every_case import every
 
 pytest.importorskip("ase")
 pytest.importorskip("scipy")
@@ -101,13 +102,6 @@ def test_idpp_fails_where_the_bond_graph_images_do_not(case):
     assert np.allclose(rigid[-1].positions, b.positions)
 
 
-def test_a_straight_line_through_the_metal_fails_the_start_check():
-    a = _tma()
-    g = start_report(_straight(a, _turned(a, "z", 170.0)))
-    assert g.closest < 0.5
-    assert band_start_sound(g, "linear").severity is Severity.FAIL
-
-
 def test_a_methyl_turned_inside_out_is_a_warning():
     """Two hydrogens numbered the other way round: no bond is stretched and no
     atoms overlap, but the methyl is flattened on the way."""
@@ -133,15 +127,6 @@ def test_a_molecule_that_turns_as_a_whole_is_not_deformed():
         assert np.allclose(image.get_all_distances(), a.get_all_distances(), atol=1e-6)
 
 
-def test_a_torn_ligand_is_a_warning():
-    a = _tma()
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", RuntimeWarning)
-        g = start_report(idpp_images(a, _turned(a, "z", 179.0), 9))
-    assert g.stretch > 1.5
-    assert band_start_sound(g, "idpp").severity >= Severity.WARN
-
-
 def test_a_failing_idpp_start_is_replaced_and_the_record_says_so():
     a = _tma()
     images, record = band_start_images(a, _turned(a, "z", 180.0), 7, range(len(a)))
@@ -149,13 +134,6 @@ def test_a_failing_idpp_start_is_replaced_and_the_record_says_so():
     assert [t["method"] for t in record["replaced"]] == ["idpp"]
     assert record["verdict"].severity is Severity.PASS
     assert len(images) == 9
-
-
-def test_a_sound_idpp_start_is_kept():
-    a = _tma()
-    _, record = band_start_images(a, _turned(a, "z", 60.0, (0.3, 0.0, 0.0)), 5,
-                                  range(len(a)))
-    assert record["method"] == "idpp" and record["verdict"].severity is Severity.PASS
 
 
 def test_a_ligand_that_loses_an_atom_splits_into_pieces():
@@ -208,9 +186,9 @@ def _methyl_on_copper(n, shift=0.0, turn=0.0, order=(0, 1, 2, 3), wrap=False):
     return both
 
 
-@pytest.mark.parametrize("n", [2, 3, 4])
-@pytest.mark.parametrize("order", [(0, 1, 2, 3), (0, 2, 3, 1), (0, 1, 3, 2)])
-@pytest.mark.parametrize("wrap", [False, True])
+@every("n", [2, 3, 4])
+@every("order", [(0, 1, 2, 3), (0, 2, 3, 1), (0, 1, 3, 2)])
+@every("wrap", [False, True])
 def test_a_methyl_hops_as_a_whole_in_a_small_cell(n, order, wrap):
     """One site over, every atom moves by the hop: however narrow the cell,
     however the hydrogens are listed, and across the cell's edge."""

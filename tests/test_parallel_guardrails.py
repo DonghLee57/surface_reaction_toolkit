@@ -10,6 +10,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
+from every_case import every
 
 from srxnkit.numerics import (
     accel,
@@ -133,7 +134,7 @@ class _Weights:
         yield SimpleNamespace(device=self.on)
 
 
-@pytest.mark.parametrize("calculator, why", [
+@every("calculator, why", [
     (SimpleNamespace(device="cuda:0"), "cuda:0"),
     (SimpleNamespace(device="mps"), "mps"),
     (SimpleNamespace(device="privateuseone:0"), "privateuseone"),
@@ -203,10 +204,12 @@ def test_a_network_and_candidates_on_a_graphics_card_stay_here(no_process, tmp_p
     assert len(records) == 2 and all(r.converged for r in records)
 
     monkeypatch.setattr(compute_shared, "_edge_band", lambda *given: ({}, []))
-    edges = [SimpleNamespace(source=0, target=k, family="hop") for k in (1, 2)]
+    from srxnkit.networks import NetworkEdge
+    edges = [NetworkEdge(0, k, "hop", "", 1, 0) for k in (1, 2)]
     states = dict.fromkeys(range(3), SimpleNamespace(survived=True))
     with pytest.warns(UserWarning, match="cuda:0"):
-        done = compute_shared.edge_bands(SimpleNamespace(edges=edges), states, None, on_card,
+        done = compute_shared.edge_bands(SimpleNamespace(edges=edges, states=dict.fromkeys(
+            range(3), SimpleNamespace(gas_dict={}))), states, None, on_card,
                                          n_workers=4)
     assert len(done["bands"]) == 2
 

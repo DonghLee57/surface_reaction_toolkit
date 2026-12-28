@@ -30,7 +30,7 @@ from pathlib import Path
 
 from . import accel
 
-__all__ = ["calculator_parallel_safe", "calculator_workers", "effective_workers",
+__all__ = ["MODEL_RECORD", "calculator_parallel_safe", "calculator_workers", "effective_workers",
            "parallel_map", "parallel_tree", "single_threaded"]
 
 #: what the numerical libraries read, once, when they are loaded
@@ -44,6 +44,9 @@ ACCELERATORS = ("cuda", "gpu", "mps", "dml", "directml", "privateuseone", "xpu",
 #: where a calculator keeps the model, or the other calculators, it is made of
 INNER = ("model", "models", "calc", "calcs", "calculator", "calculators", "mixer",
          "potential", "predictor")
+
+#: where a calculator says what model it is: a dict, with the ``device`` it runs on
+MODEL_RECORD = "srxnkit_model"
 
 #: of a worker process: the function and what it is given beside the item
 _job: dict = {}
@@ -117,6 +120,7 @@ def _devices(thing, depth: int = 3) -> Iterator[str]:
         except (TypeError, StopIteration):
             pass
     yield str(getattr(thing, "device", None))
+    yield str((getattr(thing, MODEL_RECORD, None) or {}).get("device"))
     for name in INNER if depth else ():
         inner = getattr(thing, name, None)
         if inner is not None and not isinstance(inner, (str, bytes)):

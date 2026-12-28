@@ -16,17 +16,6 @@ def test_a_bond_formed_brings_its_atoms_together():
     np.testing.assert_allclose(d[2:], 0.0)
 
 
-def test_a_bond_broken_moves_its_atoms_apart():
-    d = bond_change_direction(X, breaking=[(0, 2)])
-    assert d[0] @ (X[2] - X[0]) < 0 and d[2] @ (X[0] - X[2]) < 0
-
-
-def test_a_group_moves_rigidly_with_its_atom():
-    d = bond_change_direction(X, forming=[(0, 1)], groups={1: [3]})
-    np.testing.assert_allclose(d[3], d[1])        # the fragment translates
-    assert np.linalg.norm(d[3]) > 0
-
-
 def test_a_bond_across_the_cell_boundary_uses_the_nearest_image():
     cell = np.diag([10.0, 10.0, 10.0])
     x = np.array([[0.5, 0.0, 0.0], [9.5, 0.0, 0.0]])

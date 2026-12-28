@@ -57,6 +57,12 @@ DEFAULT_ACTIVATED_FAMILIES = (
     "reductive_elimination",
     "oxidative_addition",
     "alpha_transfer",
+    "beta_h_elimination",
+    "beta_alkyl_elimination",
+    "alpha_abstraction",
+    "metallaziridine",
+    "six_center_elimination",
+    "intraligand_cleavage",
     "hapticity_change",
     "bond_change",
 )

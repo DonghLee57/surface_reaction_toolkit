@@ -39,6 +39,17 @@ give the same numbers.  The version at `d027391` is LGPL-2.1-or-later, as srxnki
 `msdep` pins the commit of srxnkit that it was tested with.  What it takes from here is
 below; when one of these names changes, `msdep` has to follow.
 
+## The hand-off file
+
+`msdep` can also take computed steps as a file instead of importing anything:
+
+    python -m srxnkit.networks.msdep_handoff request.json -o handoff.json
+
+`networks.msdep_handoff.build_handoff` adds to a request what the structures and bond graphs
+say (imaginary modes, the checks a barrier passes, equivalent ways, the room of each
+species); it computes nothing with a potential and fills nothing in.  A step that was not
+computed stays empty and does not converge.  The format is `srxnkit-msdep-handoff/1.0`.
+
 ## What to import
 
 | For | Import |
@@ -50,6 +61,7 @@ below; when one of these names changes, `msdep` has to follow.
 | who is who | `srxnkit.graphs.StructureRoles`, `srxnkit.graphs.AtomRole`, `srxnkit.graphs.attach_roles`, `srxnkit.graphs.read_roles` |
 | sites per area, the vacuum left | `srxnkit.surfaces.functional_groups.group_density_per_nm2`, `srxnkit.surfaces.vacuum_gap` |
 | evidence | `srxnkit.validation.verdicts.Verdict`, `srxnkit.validation.verdicts.GuardReport`, `srxnkit.validation.verdicts.Severity`, `srxnkit.validation.role_checks.inhibitor_intact` |
+| how much room a species takes, how open a site is | `srxnkit.surfaces.sterics`; what it replaces in `msdep` is in [MSDEP_CROSS_AUDIT.md](MSDEP_CROSS_AUDIT.md) |
 | bonds and contacts | `srxnkit.graphs.bonds.bond_pairs`, `srxnkit.graphs.bonds.molecule_bonds`, `srxnkit.graphs.bonds.covalent_distance`, `srxnkit.graphs.bonds.BOND_SCALE`, `srxnkit.graphs.contacts.contact_radius`, `srxnkit.graphs.contacts.CONTACT_SCALE` |
 | smaller parts | `srxnkit.graphs.roles.molecule_roles`, `srxnkit.surfaces.functional_groups.ReactiveGroup`, `srxnkit.surfaces.functional_groups.middle_height_A`, `srxnkit.surfaces.orientations.binding_indices`, `srxnkit.surfaces.sites.as_site`, `srxnkit.numerics.check_settings`, `srxnkit.numerics.minimum_image`, `srxnkit.numerics.unit_vector`, `srxnkit.numerics.units.kT` |
 

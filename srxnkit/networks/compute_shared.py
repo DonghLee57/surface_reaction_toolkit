@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from ..atoms import relax_to_minimum
+from ..atoms import relax_to_minimum, spin_coverage
 from ..numerics import calculator_parallel_safe, calculator_workers, parallel_map
 from ..validation.verdicts import GuardReport, Severity, Verdict
 from .artifact_types import BandsArtifact, NetworkArtifact
@@ -41,6 +41,7 @@ __all__ = [
     "edge_bands",
     "explored",
     "relaxed_copy",
+    "spin_verdicts",
 ]
 
 
@@ -93,6 +94,19 @@ def own_calculator(calculator: Calculator, n_workers: int) -> object:
     return deepcopy(calculator) if shared else calculator
 
 
+def spin_verdicts(network: ReactionNetwork, calculator: Calculator,
+                  edges: Iterable | None = None) -> list:
+    """``mlip.spin_coverage`` (:func:`~srxnkit.atoms.spin_coverage`) of ``edges`` (default:
+    all) that make radicals or change the O2 in the gas, a triplet; none without such."""
+    def oxygen(key):
+        return network.states[key].gas_dict.get("O2", 0)
+
+    steps = [f"{network.names[e.source]}->{network.names[e.target]} ({e.family})"
+             for e in (network.edges if edges is None else edges)
+             if e.open_shell or oxygen(e.source) != oxygen(e.target)]
+    return [spin_coverage(calculator, steps)] if steps else []
+
+
 def edge_bands(network: ReactionNetwork, states: dict, ends: Callable,
                calculator: Calculator, *, edges: Iterable | None = None,
                families: Iterable[str] | None = None,
@@ -127,6 +141,7 @@ def edge_bands(network: ReactionNetwork, states: dict, ends: Callable,
     found = parallel_map(_edge_band, list(wanted.values()), network, states, ends, calculator,
                          band, rate, tag, n_workers=calculator_workers(calculator, n_workers))
     report = GuardReport(f"{tag} bands")
+    report.extend(spin_verdicts(network, calculator, wanted.values()))
     for _, verdicts in found:
         report.verdicts += verdicts
     return dict(bands={pair: record for pair, (record, _) in zip(wanted, found)},

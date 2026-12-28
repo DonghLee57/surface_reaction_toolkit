@@ -18,6 +18,7 @@ __all__ = [
     "ConnectedPathArtifact",
     "MinimumArtifact",
     "PathArtifact",
+    "RefinedPathArtifact",
     "SaddleArtifact",
     "SearchArtifact",
     "StepRecord",
@@ -90,6 +91,14 @@ class PathArtifact(SaddleArtifact):
     images: list[Atoms]
     start_images: list[Atoms]
     resolved_images: list[Atoms] | None
+
+
+class RefinedPathArtifact(PathArtifact):
+    """Returned by :func:`~srxnkit.atoms.refine_barrier_with_calculator`: ``images`` are
+    the minimum, the saddle and the minimum, ``band`` is ``None``, and ``comparison`` holds
+    the barriers of the calculator it started from beside its own, and the force calls."""
+
+    comparison: dict[str, Any]
 
 
 class ConnectedPathArtifact(SearchArtifact):

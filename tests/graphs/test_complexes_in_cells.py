@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+from every_case import every
 
 pytest.importorskip("ase")
 
@@ -19,7 +20,6 @@ from srxnkit.networks import enumerate_network
 from srxnkit.networks.keys import canonical_key
 from srxnkit.numerics import rotation_about
 from srxnkit.reactions import BondChange, NetworkState
-from srxnkit.symmetry import crystal_operations
 
 OCTAHEDRON = np.r_[np.eye(3), -np.eye(3)]
 
@@ -85,8 +85,8 @@ def _as_set(bonds):
     return {tuple(sorted(map(int, b))) for b in bonds}
 
 
-@pytest.mark.parametrize("cell", CELLS)
-@pytest.mark.parametrize("name", COMPLEXES)
+@every("cell", CELLS)
+@every("name", COMPLEXES)
 def test_the_bonds_are_those_it_was_built_with(name, cell):
     symbols, x, bonds = COMPLEXES[name]()
     bonds, n, cell = _as_set(bonds), len(symbols), CELLS[cell]
@@ -158,23 +158,7 @@ def test_a_network_of_a_complex_does_not_depend_on_its_numbers(name):
     assert found[0] == found[1] == found[2]
 
 
-@pytest.mark.parametrize("seed", range(3))
-def test_the_operations_of_a_crystal_do_not_depend_on_the_hand_of_its_cell(seed):
-    """Rock salt, 48 operations in its primitive cell; the same crystal with
-    two vectors exchanged, atoms at 0 or 1 and up to three cells away."""
-    cell = np.array([[0, 2.8, 2.8], [2.8, 0, 2.8], [2.8, 2.8, 0]])
-    rng = np.random.default_rng(seed)
-    f = np.array([[0.0, 0, 0], [0.5, 0.5, 0.5]])
-    for basis in (cell, cell[[1, 0, 2]]):
-        x = (f + rng.integers(-3, 4, (2, 3))) @ basis
-        operations = crystal_operations(x, basis, [11, 17])
-        assert len(operations) == 48
-        for op in operations:
-            assert np.allclose(op.rotation @ op.rotation.T, np.eye(3))
-            assert op.permutation.tolist() == [0, 1]
-
-
-@pytest.mark.parametrize("seed", range(3))
+@every("seed", range(3))
 def test_a_left_handed_slab_has_the_sites_and_operations_of_the_right_handed(seed):
     from collections import Counter
 

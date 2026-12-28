@@ -13,6 +13,7 @@ from __future__ import annotations
 from collections import Counter
 
 import pytest
+from every_case import every
 from hydroxyl_ring import (
     FRAMEWORK,
     ether,
@@ -125,7 +126,7 @@ def on_the_ring(families, depth, **changed):
                              permutations=ring_operations(), max_depth=depth, **changed)
 
 
-@pytest.mark.parametrize("system", GAS)
+@every("system", GAS)
 def test_gas_phase_templates_are_bond_changes(system):
     molecules, depth = GAS[system]
     net = enumerate_gas_network(molecules, gas_families(), max_depth=depth)

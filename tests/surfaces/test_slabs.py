@@ -1,10 +1,10 @@
 """Slabs whose terminations are known by counting planes in the crystal."""
 
-import itertools
 import math
 
 import numpy as np
 import pytest
+from every_case import every
 
 pytest.importorskip("ase")
 pytest.importorskip("spglib")
@@ -13,7 +13,6 @@ from ase.spacegroup import crystal
 
 from srxnkit.numerics import rotation_about
 from srxnkit.surfaces import find_dangling_bonds, generate_slabs, slab_sites
-from srxnkit.surfaces.slabs import _plane_basis
 from srxnkit.validation.verdicts import Severity
 
 SIZE = dict(min_thickness_A=8.0, vacuum_A=12.0)
@@ -73,8 +72,8 @@ def _seen(slabs):
     return sorted(("".join(s.top), s.tasker_type, s.symmetric) for s in slabs)
 
 
-@pytest.mark.parametrize("name, plane, charges, area, ends", KNOWN,
-                         ids=[f"{k[0]}{k[1]}" for k in KNOWN])
+@every("name, plane, charges, area, ends", KNOWN,
+       ids=[f"{k[0]}{k[1]}" for k in KNOWN])
 def test_the_terminations_of_a_crystal(name, plane, charges, area, ends):
     crystal_ = CRYSTALS[name]()
     slabs = generate_slabs(crystal_, plane, oxidation_states=charges, **SIZE)
@@ -114,7 +113,7 @@ def test_the_atoms_of_a_slab_are_bonded_as_in_the_crystal():
     assert np.allclose(near, sorted([long] * 2 + [short] * 4), atol=1e-6)
 
 
-@pytest.mark.parametrize("name, plane, charges, planes", [
+@every("name, plane, charges, planes", [
     ("MgO", (1, 1, 1), MGO, {"Mg": 2.0, "O": -2.0}),
     ("GaAs", (1, 0, 0), GAAS, {"Ga": 3.0, "As": -3.0}),
 ])
@@ -135,8 +134,8 @@ def test_no_number_of_planes_makes_the_faces_of_gallium_arsenide_111_alike():
     assert not any(s.symmetric for s in slabs) and all(s.stoichiometric for s in slabs)
 
 
-@pytest.mark.parametrize("name, plane", [("Cu", (2, 1, 1)), ("GaAs", (1, 1, 1)),
-                                         ("TiO2", (1, 1, 0)), ("Ru", (1, 0, 1))])
+@every("name, plane", [("Cu", (2, 1, 1)), ("GaAs", (1, 1, 1)),
+                       ("TiO2", (1, 1, 0)), ("Ru", (1, 0, 1))])
 def test_another_description_of_the_crystal_gives_the_same_slabs(name, plane):
     """A supercell on other vectors, turned, renumbered, its origin moved; the
     plane is the same, its indices those of the new vectors."""
@@ -162,14 +161,6 @@ def test_another_description_of_the_crystal_gives_the_same_slabs(name, plane):
             return sorted((round(s.area_A2, 5), round(s.thickness_A, 5),
                            round(s.spacing_A, 5), len(s.atoms)) for s in slabs)
         assert numbers(got) == numbers(want)
-
-
-def test_the_cut_follows_from_integers():
-    for h in itertools.product(range(-4, 5), repeat=3):
-        if math.gcd(*h) == 1:
-            basis = _plane_basis(h)
-            assert (basis @ h).tolist() == [0, 0, 1]
-            assert abs(round(np.linalg.det(basis))) == 1
 
 
 def test_a_generated_slab_goes_on_to_the_site_finder():

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+from every_case import every
 from muller_brown import INTERMEDIATE, MINIMUM_A, SADDLE, muller_brown
 
 from srxnkit.saddles import descend_from_saddle, eigenvector_following
@@ -57,8 +58,8 @@ SURFACES = {
 }
 
 
-@pytest.mark.parametrize("kind", ["noise", "soft", "stiff", "reversed"])
-@pytest.mark.parametrize("name", SURFACES)
+@every("kind", ["noise", "soft", "stiff", "reversed"])
+@every("name", SURFACES)
 def test_a_search_given_a_wrong_hessian_reaches_its_saddle(name, kind):
     surface, saddle, off, minima = SURFACES[name]
     x0 = saddle + np.array(off)
@@ -118,3 +119,27 @@ def test_a_good_hessian_is_not_computed_again():
 def test_a_hessian_of_another_size_is_refused():
     with pytest.raises(ValueError, match="for 3 coordinates"):
         eigenvector_following(muller_brown, SADDLE, initial_hessian=np.eye(2))
+
+
+def turning(x):
+    """A ridge along ``a`` that ends within half an A of ``b``, where ``a`` is a stiff
+    bond and ``c`` the unstable direction: a hydrogen already handed over."""
+    a, b, c = x
+    here = np.exp(-(b / 0.5) ** 2)
+    slope, ka, kc = -8.0 * b * here, 30.0 - 32.0 * here, here - 1.0
+    energy = 0.5 * ka * a * a + 0.5 * kc * c * c + 0.25 * c**4 + 0.15 * (b - 1.5) ** 2
+    return energy, -np.array([ka * a, -16.0 * slope * a * a + 0.5 * slope * c * c
+                              + 0.3 * (b - 1.5), kc * c + c**3])
+
+
+def test_a_mode_that_has_become_a_stiff_bond_is_not_climbed():
+    """Before, all three rose by more than 5 eV: once the Hessian was computed anew,
+    the direction the search began with was that of the bond.  So it was for one that
+    is computed every few steps, and the mode kept from the last."""
+    for start in ([0.02, 0.05, 0.02], [0.01, 0.1, 0.05], [0.03, 0.02, -0.03]):
+        for every_n in (0, 3, 5, 10):
+            found = eigenvector_following(turning, start, mode_hint=[1, 0, 0], fmax=1e-3,
+                                          recompute_every=every_n)
+            assert found.converged, (start, every_n, found.reason)
+            curvatures = np.linalg.eigvalsh(finite_difference_hessian(turning, found.x)[0])
+            assert np.count_nonzero(curvatures < 0.0) == 1, (start, every_n, curvatures)

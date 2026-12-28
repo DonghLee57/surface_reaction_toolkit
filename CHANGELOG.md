@@ -4,6 +4,8 @@
 
 ### Added
 
+- `networks.msdep_handoff`: computed surface steps and the room of surface species as one
+  checked JSON file for `msdep` (`srxnkit-msdep-handoff/1.0`).
 - `srxnkit.graphs.roles`: what each atom is there for (`StructureRoles`, `AtomRole`),
   with groups and frozen atoms, kept in `Atoms.info` and through a file. Networks,
   embedding, ligand matching and first images take `roles` and read them from the
@@ -27,16 +29,32 @@
   precursor still reaches (after arXiv:2610.22911); `surfaces.steric_fit`: whether a rigid
   molecule has room on one site or two, on any surface. `surfaces.find_ligands`: ligands
   with all they hold, as sites.
+- `surfaces.sterics`: the shadow of a molecule (`adsorption_footprint`,
+  `mean_projected_area`), how near two adsorbates come and the radius of the hard disk that
+  excludes as much (`pairwise_exclusion_radius`), `buried_volume`, `approach_solid_angle`,
+  `exposed_atoms`. `surfaces.site_spacing`; `numerics.union_of_disks`, an exact area, and
+  `hemisphere_directions`. `docs/MSDEP_CROSS_AUDIT.md`: what of `msdep` belongs here.
+- `python -m srxnkit.studio`: a page in the browser that shows structures, bands and results,
+  colors atoms by role, and edits and saves structures. Nothing else to install.
 - The scope in writing: thermochemistry, rates, Monte Carlo and deposition cycles belong to
   `msdep`, a package built on this one (`docs/MSDEP_HANDOFF.md`, `tests/test_scope.py`).
   Monte Carlo and deposition cycles were in the repository between releases and are now in
   `msdep`; the version from here is at commit `d027391`.
+- `networks.decomposition_network`: how the ligands of a precursor on a surface break by
+  heat, each edge named for its mechanism (`reactions.decomposition_families`: beta-H and
+  beta-alkyl elimination, alpha-H abstraction, metallaziridines, elimination from the third
+  atom, cleavage within a ligand, reductive elimination, homolysis when asked for).
+  `compare_with_bond_changes`, `step_ends`. `NetworkEdge.open_shell` marks radical steps.
+- `atoms.load_umlip`: SevenNet, MACE, CHGNet, MatterSim, EMT or any callable by name, none
+  of them a dependency; the model is in the provenance of every artifact.
+  `atoms.refine_barrier_with_calculator`: a step of a fast potential converged again and
+  verified with another. The verdict `mlip.spin_coverage` for radicals and O2 without spin.
 - The keys of every artifact as types: `atoms.artifact_types`,
   `networks.artifact_types`.
 - User guide: roles, all settings on one page, speed.
-- Six examples that check their own results and write the same set of files (tables,
+- Seven examples that check their own results and write the same set of files (tables,
   JSON, structures, figures): slabs and sites, adsorption and coverage, bands and
-  saddles, roles in a network, connected paths and matching, speed.
+  saddles, roles in a network, connected paths and matching, speed, decomposition.
   `tests/test_examples.py` runs them.
 
 ### Changed
@@ -53,6 +71,17 @@
 
 ### Fixed
 
+- `atoms.connected_path`: a highest image with bonds that neither end has is relaxed, and
+  where it keeps them it joins the chain as an intermediate. Before, the search was sent to
+  a saddle from inside a shallow minimum and did not converge.
+- `saddles.eigenvector_following` measures the curvature along its mode after every 0.2 A
+  and computes the Hessian again when the updates have its sign wrong; after that it follows
+  a mode that is unstable where it now is. Before, it could climb a stiff bond by 5 eV.
+  `bofill_update` is now in `saddles.tracked_hessian`.
+- `atoms.find_saddle` and `connected_path` leave several soft imaginary modes one after the
+  other, start each search on the Hessian of the analysis, and end it with the dimer where
+  the surface is flat. Before, one push was made, with a new Hessian every 10 steps.
+  `saddles.leave_extra_negative_modes` takes `initial_hessian`.
 - `find_groups` on a slab with an inhibitor on it: the atoms of the inhibitor lifted the
   mean height above the groups, and none was found on the upper side. When the slab
   carries roles, the sides are now those of the solid.

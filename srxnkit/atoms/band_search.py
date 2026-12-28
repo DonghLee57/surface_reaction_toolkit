@@ -161,13 +161,17 @@ def resolved_top(objective: AtomsObjective, counted: CountedObjective, kind: str
     return (last, fine.peak, record, frames) if found else (band, index, record, frames)
 
 
-def _restarted(method, counted, x0, tangent, settings, kind, seed) -> SaddleResult:
-    """The search, started again from where it stopped when it ran out of
-    steps: with a fresh Hessian and trust radius, or a fresh dimer."""
+def restarted_saddle_search(method: str, counted: CountedObjective, x0: np.ndarray,
+                            tangent: np.ndarray | None, settings: Any, kind: str, seed: int,
+                            initial_hessian: np.ndarray | None = None) -> SaddleResult:
+    """:func:`~.saddle_search.run_saddle_search`, started again from where it
+    stopped when it ran out of steps: with a fresh Hessian and trust radius, or a
+    fresh dimer.  ``initial_hessian`` is for the first start only."""
     runs = []
 
     def search(x, mode):
-        runs.append(run_saddle_search(method, counted, x, mode, settings, kind, seed))
+        runs.append(run_saddle_search(method, counted, x, mode, settings, kind, seed,
+                                      None if runs else initial_hessian))
         return runs[-1]
 
     restarted_search(search, x0, tangent, max_restarts=MAX_RESTARTS,
@@ -209,7 +213,7 @@ def refine_band_maximum(refine: str, counted: CountedObjective, kind: str,
     if start == "spline" and not on_saddle:
         top = spline_maximum(band, index)
         x0, tangent, energy0 = top["x"], top["tangent"], top["energy_eV"]
-    saddle = _restarted(refine, counted, x0, tangent, refine_settings, kind, seed)
+    saddle = restarted_saddle_search(refine, counted, x0, tangent, refine_settings, kind, seed)
     moved = largest_displacement(x0, saddle.x)
     report.add(transition_guards.refinement_stayed_on_band(
         moved, saddle.energy_eV - energy0, label=tag))

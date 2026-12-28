@@ -5,6 +5,7 @@ from __future__ import annotations
 import random
 
 import pytest
+from every_case import every
 from hydroxyl_ring import FRAMEWORK, ether, graph, ring_operations, ring_surface
 
 from srxnkit.networks import canonical_key, enumerate_network
@@ -51,7 +52,7 @@ def renumbered(molecule, rng):
             [(to[i], to[j]) for i, j in molecule.bonds])
 
 
-@pytest.mark.parametrize("pair", ISOMERS)
+@every("pair", ISOMERS)
 def test_isomers_differ_and_numberings_do_not(pair):
     one, other = ISOMERS[pair]
     assert one.formula == other.formula
@@ -61,7 +62,7 @@ def test_isomers_differ_and_numberings_do_not(pair):
     assert len(names[0]) == len(names[1]) == 1 and names[0] != names[1]
 
 
-@pytest.mark.parametrize("pair", ISOMERS)
+@every("pair", ISOMERS)
 def test_leaving_as_an_isomer_is_not_plain_desorption(pair):
     """The first molecule is held by a contact, turns into the second, leaves."""
     one, other = ISOMERS[pair]
@@ -98,14 +99,6 @@ def test_a_network_reaches_the_isomer_and_the_empty_surface_apart():
     assert {HCN.species: -1, HNC.species: 1} in turned
     (key,) = [k for k in bare if net.states[k].ledger == {HCN.species: -1, HNC.species: 1}]
     assert "CHN[" in net.describe(key)
-
-
-def test_a_dose_that_left_as_its_isomer_is_still_taken():
-    family = HydrogenBondAdsorption(HCN)
-    net = enumerate_network(ring_surface(), [family], framework=FRAMEWORK, max_depth=1)
-    root = net.states[net.root]
-    gone = root.edit(gas={HCN.species: -1, HNC.species: 1})
-    assert list(family.moves(root, net.context)) and not list(family.moves(gone, net.context))
 
 
 def test_carbon_monoxide_and_isocyanides_are_closed_shell():

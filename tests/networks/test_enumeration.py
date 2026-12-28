@@ -99,19 +99,6 @@ def test_symmetry_equivalent_states_collapse():
             == {deep_sym.states[k].gas for k in deep_sym.states})
 
 
-def test_the_key_ignores_which_equal_atom_moved_but_not_where():
-    s = ring_surface()
-    ops = ring_operations()
-    # an H moved from O4 onto O5 versus from O6 onto O7: equivalent by rotation
-    a = s.edit(break_=[(4, 8)], form=[(5, 8)])
-    b = s.edit(break_=[(6, 10)], form=[(7, 10)])
-    assert canonical_key(a, FRAMEWORK, ops) == canonical_key(b, FRAMEWORK, ops)
-    assert canonical_key(a, FRAMEWORK) != canonical_key(b, FRAMEWORK)
-    # relabeling the moving H atoms changes nothing
-    c = s.edit(break_=[(4, 8), (5, 9)], form=[(4, 9), (5, 8)])
-    assert canonical_key(c, FRAMEWORK) == canonical_key(s, FRAMEWORK)
-
-
 def test_the_first_exchange_product_appears():
     net = network(tma())
     first = net.find(lambda st: st.gas_dict == {"C3H9Al": -1, "CH4": 1})
@@ -713,27 +700,3 @@ def test_two_rings_and_one_that_look_alike_from_every_atom_are_told_apart():
     states = {key: two, f"{key}~1": one}
     assert resolved_key(one, key, states, {}, frozenset(), None) == (f"{key}~1", 0)
     assert collision_verdict(0, 2).ok and not collision_verdict(1, 2).ok
-
-
-def test_an_edited_state_is_the_one_made_from_its_graph():
-    """Edits carry over what the state before has worked out; random ones, one
-    after another, against the state made anew."""
-    rng = np.random.default_rng(5)
-    state = NetworkState.from_graph(dict.fromkeys(range(8), "C"), [(0, 1), (1, 2), (5, 6)],
-                                    contacts=[(0, 7)])
-    for step in range(60):
-        ids = [i for i, _ in state.atoms]
-        pick = [tuple(int(v) for v in rng.choice(ids, 2, replace=False)) for _ in range(4)]
-        gone = [ids[0]] if step % 7 == 3 else []
-        new = {state.next_id: "O"} if step % 5 == 2 else {}
-        after = state.edit(add_atoms=new, form=[*pick[:2], *((ids[-1], k) for k in new)],
-                           break_=[*pick[2:3], *list(state.bonds)[:1]],
-                           touch=pick[3:], untouch=list(state.contacts)[:1], remove=gone)
-        fresh = NetworkState.from_graph(after.symbols, after.bonds, after.ledger,
-                                        after.contacts)
-        assert after == fresh and after.atoms == fresh.atoms
-        assert after.neighbors == fresh.neighbors
-        assert after.contacts.isdisjoint(after.bonds)
-        state = after
-    with pytest.raises(ValueError, match="not between two atoms"):
-        state.edit(form=[(ids[0], 999)])

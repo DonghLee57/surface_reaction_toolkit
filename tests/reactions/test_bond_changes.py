@@ -3,7 +3,7 @@ none of the shortcuts, and on reactions whose bond changes are known."""
 
 from itertools import combinations, product
 
-import pytest
+from every_case import every
 
 from srxnkit.graphs.elements import STANDARD_VALENCE
 from srxnkit.reactions.bond_changes import (
@@ -68,8 +68,8 @@ def _one_piece(edges, links):
     return all(set(e) <= piece for e in edges)
 
 
-@pytest.mark.parametrize("molecules", [(WATER, HCL), (ALANE, WATER),
-                                       (SILANE, WATER), (ETHYLENE, HCL)])
+@every("molecules", [(WATER, HCL), (ALANE, WATER),
+                     (SILANE, WATER), (ETHYLENE, HCL)])
 def test_every_step_of_an_exhaustive_search_is_found(molecules):
     symbols, bonds = _together(*molecules)
     pairs = [p for p in combinations(symbols, 2) if p not in bonds]

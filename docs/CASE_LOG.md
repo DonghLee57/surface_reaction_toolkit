@@ -781,3 +781,39 @@ of scope; code, tests and example are at commit `d027391`, the rules in
 - **A saturated layer of the inhibitor stopped growth altogether** on this surface, so the
   example gives a short dose: the numbers show how the comparison works, not what
   DMATMS does.
+
+## C26: ligands of a bound precursor falling apart
+
+Zr(NEtMe)3, Al(CH3)2 and Ti(OiPr)3 on the oxygen of (HO)3Si-O-, the cluster held
+(`examples/07_intraligand_decomposition`).  Potential for the bands: 7net-nano-6.0.
+
+| No. | Where | What went wrong | Cause | What was done | Held by | State |
+|---|---|---|---|---|---|---|
+| F109 | `decomposition_network` without roles | amides of 12 atoms taken for the surface, one ligand of three reacted | found: the largest piece on the center was called the surface, and the cluster was smaller | the surface is the piece with a metal or a held atom, or one that runs through the cell; none: refused | `test_without_roles_the_surface_is_what_is_held` | fixed |
+| F110 | a precursor built from random positions | one C-H of 0.81 A, and the result called sound | found: `embed_graph` keeps the length of a bond the start already shows, and two atoms started near each other by chance | `known_bonds=()` where the start is no structure | none | worked around |
+| F111 | band of the methane loss from Al(CH3)2 | highest image at 7.6 eV, *not a result* | found: the methane of the last image stood lifted off, so the methyl left before its hydrogen came | `step_ends` leaves the molecule beside the center, `lift_A` 2.5 -> 0; the highest image is then at 3.2 eV | none | fixed |
+| F112 | the saddle of F111 after the change | force stays at 0.08 eV/A; the dimer loses its negative curvature | found: the top images stand in a shallow intermediate, H-Al(=CH2)CH3, whose bonds neither end has; no saddle is there | `connected_path` relaxes a highest image with bonds of its own, and joins the chain there when it keeps them | `test_an_intermediate_at_the_top_of_the_band_joins_the_chain` | fixed |
+| F113 | band of the propene loss from Ti(OiPr)3 | the search climbs 5 eV above its start | found, three: the band at 0.1 eV/A had not settled along the methyl torsions; the updated Hessian called a mode unstable (-1.1 eV/A^2) that was not (+0.45); computed anew, the direction of the start fitted a C-H stretch (+162) and was climbed | the sign of the curvature along the mode is measured every 0.2 A; after a new Hessian only unstable modes are followed; bands to 0.03-0.05 | `test_a_mode_that_has_become_a_stiff_bond_is_not_climbed` | the climb is fixed, the step is not: F114 |
+| F114 | the first saddle of F113, by the dimer from a band at 0.03 eV/A | 1.99 eV, two imaginary modes, 16.8 and 1.8 meV; pushed along the second, the surface falls 0.04 eV in 600 steps and no saddle is reached | found: the band leads through an intermediate at 1.87 eV, the isopropyl 3.6 A from its oxygen, that 7net-mf-ompa does not have: relaxed with it, it goes to the product. The ridge beside it is almost flat with 7net-nano | by hand: C-O, C-H and O-H drawn together to the product, and the search from the top of that with 7net-mf-ompa; see below. With 7net-nano there is still no saddle | none; the verdict `transition.stationary_order` refuses the wrong ones | worked around |
+| F115 | `first_order_saddle` from a point of order 3 on that ridge, 2.35 eV, where the dimer had converged to 0.0099 eV/A | two steps in 480 s | found: a new Hessian, 210 force calls, to start and every 10 steps; one push only, along one of the soft modes; 0.002 eV/A asked of a ridge that flat | it starts on the Hessian of the analysis and computes another only when that fails; where it stalls lower down, the dimer goes on to the force asked for; it pushes again while the order or the energy falls, 3 times at most | `test_soft_extra_modes_are_left_one_after_the_other` | fixed: 2.23 eV, one imaginary mode, 2397 force calls and three analyses |
+
+- **The methane loss, in two parts** (F112), 7net-nano-6.0, `run.py --stage compute --state S2`:
+  the H shift 3.21 eV, back 0.08; from H-Al(=CH2)CH3 the methane leaves over 0.29 eV, back
+  0.93.  Both saddles have one imaginary mode and lead down to their minima.  Bands to 0.05
+  eV/A, dimer to 0.02.
+- **Two stages, checked once with real potentials**: Al-CH3 to H-Al=CH2, 7net-nano-6.0 and
+  then 7net-mf-ompa (`mpa`), closed shells.  Barrier 3.21 and 3.26 eV, back 0.09 and 2.60 eV.
+  The accurate saddle: 0.022 eV/A, one imaginary mode of 46 meV, both descents reach the
+  minima.  It cost 691 force calls and one restart, for it lay 3.3 A away (the largest atom).
+- **The propene loss in one step** (F114), 7net-mf-ompa (`mpa`), closed shells: the hydrogen goes
+  to the oxygen the isopropyl leaves, over 2.24 eV, back 1.24.  0.0096 eV/A, one imaginary
+  mode of 24.8 meV; FIRE from 0.2 A on either side reaches the reactant and the product.  O-C
+  2.80, C-H 1.13, O-H 1.80 A: the bond to oxygen is broken before the hydrogen moves.  Not
+  shown: that no saddle is lower, that a closed-shell potential describes so stretched a
+  C-O bond, zero-point energy.  A conformer 0.03 eV below this reactant was met.
+- **The package from the point of order 3** (F115): both pushes end on saddles of order 1, 2.235
+  and 2.229 eV; the lower one, 0.0098 eV/A and 23.4 meV, is kept.  The one found by hand is at
+  2.237 eV, and FIRE leads from both to the same two minima: on so flat a ridge a hundredth of
+  an eV is what the force asked for leaves open.
+- **L-BFGS of ASE from that ridge** went up and down by 0.08 eV for 335 steps; FIRE came down in
+  122.  The descents of the package use FIRE.

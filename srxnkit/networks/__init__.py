@@ -2,7 +2,9 @@
 
     1. generate  :func:`half_reaction_network`, :func:`coreactant_network`,
                  :func:`coadsorbed_network` from a slab and molecules,
-                 :func:`gas_phase_network` from molecules
+                 :func:`gas_phase_network` from molecules, and
+                 :func:`decomposition_network` of a precursor that is on the slab
+                 (:mod:`.decomposition`)
                  (:mod:`.from_structures`); from bond graphs alone
                  :func:`enumerate_network`, :func:`enumerate_gas_network`
                  (:mod:`.enumeration`)
@@ -82,6 +84,7 @@ if TYPE_CHECKING:
         compute_gas,
         compute_shared,
         compute_surface,
+        decomposition,
         drawings,
         enumeration,
         from_structures,
@@ -107,6 +110,12 @@ if TYPE_CHECKING:
         explore_network,
         network_bands,
         realize_network,
+    )
+    from .decomposition import (
+        StepCoverage,
+        compare_with_bond_changes,
+        decomposition_network,
+        step_ends,
     )
     from .enumeration import (
         NetworkEdge,
@@ -142,6 +151,8 @@ __getattr__, __dir__ = on_demand(__name__, {
     "compute_shared": ("RealizedState",),
     "compute_surface": ("artn_exploration", "explore_network", "network_bands",
                         "realize_network"),
+    "decomposition": ("StepCoverage", "compare_with_bond_changes",
+                      "decomposition_network", "step_ends"),
     "drawings": (),
     "enumeration": ("NetworkEdge", "ReactionNetwork", "atom_balance",
                     "enumerate_gas_network", "enumerate_network", "prune"),
@@ -168,6 +179,7 @@ __all__ = [
     "ReactionNetwork",
     "RealizedNetworkArtifact",
     "RealizedState",
+    "StepCoverage",
     "SurfaceBandSettings",
     "SurfaceExplorationSettings",
     "artifact_types",
@@ -176,10 +188,13 @@ __all__ = [
     "band_complexes",
     "canonical_key",
     "coadsorbed_network",
+    "compare_with_bond_changes",
     "compute_gas",
     "compute_shared",
     "compute_surface",
     "coreactant_network",
+    "decomposition",
+    "decomposition_network",
     "drawings",
     "enumerate_gas_network",
     "enumerate_network",
@@ -197,4 +212,5 @@ __all__ = [
     "prune",
     "realize_gas_network",
     "realize_network",
+    "step_ends",
 ]

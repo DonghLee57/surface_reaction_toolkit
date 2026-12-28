@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+from every_case import every
 from hydroxyl_ring import FRAMEWORK, ring_operations, ring_surface, tma
 
 from srxnkit.graphs.bonds import reached_atoms
@@ -193,7 +194,7 @@ def test_the_ozone_half_burns_an_ethylmethylamide():
     assert {"C3H9N", "H2O", "CO2", "CH2O", "CH3NO2"} <= gases
 
 
-@pytest.mark.parametrize("precursor, by_product", [
+@every("precursor, by_product", [
     (tma(), "CH4"), (_complex("Zr", *["N(CH3)C2H5"] * 4), "C3H9N")], ids=["TMA", "TEMAZ"])
 def test_the_metal_half_loses_two_ligands_and_bridges(precursor, by_product):
     """M-O with one by-product gone, then O-M-O with two."""

@@ -1,0 +1,258 @@
+"""One file that hands computed surface steps and the room of surface species to ``msdep``.
+
+A *request* names the steps and the species, with the files and the numbers already
+computed.  :func:`build_handoff` adds what only the structures and the bond graphs say:
+the number of imaginary modes, whether each barrier passes its checks, how many equivalent
+ways a step has, and the room each species takes.  Nothing is computed with a potential,
+and nothing is filled in: a number that was not given stays ``None``, and its step does
+not converge.
+
+    py -m srxnkit.networks.msdep_handoff request.json -o handoff.json
+
+A step is **converged** when all of these hold: energies and wavenumbers of the three
+states are there, the transition state has one imaginary mode, its largest force is at
+most :data:`MAX_SADDLE_FORCE_EV_A`, both descents from it reach the two minima, those are
+relaxed, and the barrier back is above :data:`MIN_REVERSE_EV`.
+
+Times, temperatures and pressures do not enter; what is made of these numbers is for the
+reader of the file.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+from collections.abc import Iterable
+from pathlib import Path
+
+import numpy as np
+from ase import Atoms
+from ase.io import read
+
+from ..graphs.bonds import bond_graph_isomorphisms, molecule_bonds
+from ..surfaces.steric_fit import Body
+from ..surfaces.sterics import (
+    adsorption_footprint,
+    approach_solid_angle,
+    buried_volume,
+    pairwise_exclusion_radius,
+)
+from ..validation.verdicts import Severity, Verdict
+
+__all__ = ["CHANNELS", "SCHEMA_VERSION", "STEP_FIELDS", "build_handoff", "path_degeneracy",
+           "species_room", "step_record", "validate_handoff", "write_handoff"]
+
+SCHEMA_VERSION = "srxnkit-msdep-handoff/1.0"
+CHANNELS = ("a_exchange", "b_clean", "decomp", "impurity_burn", "adsorption")
+IMPURITY_ELEMENTS = ("C", "N", "H", "Cl")
+#: wavenumbers below minus this are imaginary modes; above it, noise of soft motions
+IMAGINARY_CM_INV = 50.0
+MAX_SADDLE_FORCE_EV_A = 0.05
+MIN_REVERSE_EV = 0.05
+
+_TEXT = ("step_id", "channel", "mechanism_tag", "level_of_theory", "provenance")
+_LISTS = ("reactant_species", "product_species", "gas_byproducts")
+_NUMBERS = ("E_elec_is_eV", "E_elec_ts_eV", "E_elec_fs_eV", "dZPE_eV")
+_VIBRATIONS = ("vib_is_cm_inv", "vib_ts_cm_inv", "vib_fs_cm_inv")
+#: every field of a step record
+STEP_FIELDS = (*_TEXT, *_LISTS, "surface_bond_state", "impurity_atoms", *_NUMBERS,
+               "Ea_fwd_eV", "Ea_rev_eV", *_VIBRATIONS, "n_imag_ts", "degeneracy_sigma",
+               "ts_xyz", "verdict")
+
+
+def path_degeneracy(reactant: Atoms, changed_bonds: Iterable) -> int:
+    """The number of equivalent ways of a step: the distinct images of the bonds it breaks
+    or makes under the automorphisms of the reactant's bond graph.
+
+    ``changed_bonds`` -- pairs of atom numbers of the reactant.  Only the labels that a
+    bond graph cannot tell apart are counted; which side of a molecule is free is not seen.
+    """
+    pairs = [tuple(sorted(map(int, b))) for b in changed_bonds]
+    if not pairs:
+        raise ValueError("no changed bond")
+    symbols = reactant.get_chemical_symbols()
+    bonds = molecule_bonds(reactant)
+
+    def marked(chosen: list) -> list:
+        return [sym + "".join(f"#{k}" for k, pair in enumerate(chosen) if i in pair) for i, sym in enumerate(symbols)]
+
+    def exists(chosen: list) -> bool:
+        """An automorphism that carries the first ``len(chosen)`` changed bonds onto ``chosen``."""
+        maps = bond_graph_isomorphisms(marked(pairs[: len(chosen)]), bonds, marked(chosen), bonds)
+        return next(maps, None) is not None
+
+    # the group has a factorial number of members (every methyl permutes), so the images of the bonds are looked up
+    # one bond after another, asking each time for a single automorphism
+    images: set = set()
+
+    def extend(chosen: list) -> None:
+        if len(chosen) == len(pairs):
+            images.add(frozenset(chosen))
+            if len(images) > 1000:
+                raise ValueError("more than 1000 equivalent ways: give the bonds that change")
+            return
+        i, j = pairs[len(chosen)]
+        wanted = sorted((symbols[i], symbols[j]))
+        for k in range(len(symbols)):
+            for m in range(k + 1, len(symbols)):
+                if sorted((symbols[k], symbols[m])) == wanted and exists([*chosen, (k, m)]):
+                    extend([*chosen, (k, m)])
+
+    extend([])
+    return len(images)
+
+
+def _check(name: str, ok: bool, summary: str, value=None, expected: str = "") -> Verdict:
+    return Verdict(f"handoff.{name}", Severity.PASS if ok else Severity.FAIL, summary,
+                   None if value is None else float(value), expected)
+
+
+def step_record(given: dict, base: str | Path = ".") -> dict:
+    """The record of one step from its request; ``base`` -- the folder of its files."""
+    for name in _TEXT:
+        if not given.get(name):
+            raise ValueError(f"a step needs {name}")
+    if given["channel"] not in CHANNELS:
+        raise ValueError(f"channel is one of {CHANNELS}, not {given['channel']!r}")
+    out = {name: given.get(name) for name in STEP_FIELDS}
+    for name in _LISTS:
+        out[name] = list(given.get(name) or [])
+    impurity = given.get("impurity_atoms") or {}
+    out["impurity_atoms"] = {e: int(impurity.get(e, 0)) for e in IMPURITY_ELEMENTS}
+
+    energy = [out[n] for n in _NUMBERS[:3]]
+    out["Ea_fwd_eV"] = None if None in energy[:2] else energy[1] - energy[0]
+    out["Ea_rev_eV"] = None if None in energy[1:] else energy[1] - energy[2]
+    ts = out["vib_ts_cm_inv"]
+    out["n_imag_ts"] = None if ts is None else int(sum(v < -IMAGINARY_CM_INV for v in ts))
+
+    computed = None not in energy and all(out[n] is not None for n in (*_VIBRATIONS, "dZPE_eV"))
+    checks = [_check("data", computed, "energies and wavenumbers of the three states"
+                     if computed else given.get("not_computed_reason") or "data are missing")]
+    if out["n_imag_ts"] is not None:
+        checks.append(_check("n_imag", out["n_imag_ts"] == 1, "imaginary modes of the saddle",
+                             out["n_imag_ts"], "1"))
+    force = given.get("saddle_fmax_eV_A")
+    checks.append(_check("saddle_force", force is not None and force <= MAX_SADDLE_FORCE_EV_A,
+                         "largest force at the saddle", force, f"<= {MAX_SADDLE_FORCE_EV_A}"))
+    for name, summary in (("connectivity_ok", "both descents reach the two minima"),
+                          ("endpoint_relaxed", "the minima are relaxed")):
+        checks.append(_check(name, given.get(name) is True, summary))
+    back = out["Ea_rev_eV"]
+    checks.append(_check("reverse_barrier", back is not None and back > MIN_REVERSE_EV,
+                         "barrier back", back, f"> {MIN_REVERSE_EV}"))
+    converged = all(v.severity is Severity.PASS for v in checks)
+    out["verdict"] = {
+        "converged": converged,
+        "status": ("passed" if converged else
+                   "not_computed" if out["E_elec_ts_eV"] is None else "failed"),
+        "checks": [{"id": v.id, "passed": v.severity is Severity.PASS, "summary": v.summary,
+                    "value": v.value, "expected": v.expected} for v in checks]}
+    changed = given.get("changed_bonds")
+    if changed and given.get("reactant_xyz"):
+        out["degeneracy_sigma"] = path_degeneracy(read(Path(base) / given["reactant_xyz"]),
+                                                  changed)
+    else:
+        out["degeneracy_sigma"] = None
+    return out
+
+
+def species_room(name: str, atoms: Atoms, binding: int = 0, *, n_orientations: int = 500,
+                 seed: int = 0) -> dict:
+    """How much room a surface species takes, held by atom ``binding`` with the rest of it
+    away from the surface.
+
+    ``R_eff_A`` -- :func:`~srxnkit.surfaces.sterics.pairwise_exclusion_radius` of two of
+    them; ``V_bur_pct`` -- the buried volume about the binding atom; ``footprint_nm2`` --
+    the shadow on the surface; ``open_solid_angle_sr`` -- the directions of the upper half
+    space from which a probe reaches the binding atom past the species itself.
+    """
+    body = Body.of(atoms, binding)
+    standing = Atoms(body.symbols, body.x)
+    # a species of one atom hides nothing of itself and buries nothing about itself
+    radius = pairwise_exclusion_radius(atoms, binding_a=binding,
+                                       n_orientations=n_orientations, seed=seed)
+    cone = approach_solid_angle(standing, int(binding))
+    return {"name": name, "n_atoms": len(atoms),
+            "formula": atoms.get_chemical_formula(),
+            "R_eff_A": float(radius.effective_radius_A),
+            "V_bur_pct": float(buried_volume(standing, int(binding)).percent_buried),
+            "footprint_nm2": float(
+                adsorption_footprint(atoms, binding).projected_area_A2) / 100.0,
+            "open_solid_angle_sr": float(cone.open_solid_angle_sr)}
+
+
+def build_handoff(request: dict, base: str | Path = ".") -> dict:
+    """The hand-off of a request: ``system``, ``level_of_theory``, ``provenance``,
+    ``steps`` and ``species``; files are looked for under ``base``."""
+    base = Path(base)
+    steps = [step_record({"level_of_theory": request.get("level_of_theory"), **s}, base)
+             for s in request["steps"]]
+    species = []
+    for one in request.get("species", ()):
+        atoms = read(base / one["xyz"])
+        if one.get("atoms") is not None:
+            atoms = atoms[[int(i) for i in one["atoms"]]]
+        species.append(species_room(one["name"], atoms, int(one.get("binding", 0))))
+    out = {"schema_version": SCHEMA_VERSION, "system": request["system"],
+           "level_of_theory": request["level_of_theory"], "provenance": request["provenance"],
+           "steps": steps, "species_sterics": species}
+    problems = validate_handoff(out)
+    if problems:
+        raise ValueError("; ".join(problems))
+    return out
+
+
+def validate_handoff(handoff: dict) -> list:
+    """What is wrong with a hand-off, as sentences; empty when nothing is."""
+    out = []
+    if handoff.get("schema_version") != SCHEMA_VERSION:
+        out.append(f"schema_version is not {SCHEMA_VERSION}")
+    for name in ("system", "level_of_theory", "provenance", "steps", "species_sterics"):
+        if name not in handoff:
+            out.append(f"{name} is missing")
+    seen = set()
+    for step in handoff.get("steps", ()):
+        key = step.get("step_id")
+        missing = [n for n in STEP_FIELDS if n not in step]
+        if missing:
+            out.append(f"{key}: missing {', '.join(missing)}")
+            continue
+        if key in seen:
+            out.append(f"{key}: two steps of one name")
+        seen.add(key)
+        if step["channel"] not in CHANNELS:
+            out.append(f"{key}: unknown channel {step['channel']!r}")
+        if step["verdict"]["converged"]:
+            if step["n_imag_ts"] != 1:
+                out.append(f"{key}: converged with n_imag_ts {step['n_imag_ts']}")
+            if not all(isinstance(step[n], (int, float)) and np.isfinite(step[n])
+                       for n in (*_NUMBERS, "Ea_fwd_eV", "Ea_rev_eV")):
+                out.append(f"{key}: converged without its numbers")
+    return out
+
+
+def write_handoff(request_path: str | Path, out_path: str | Path,
+                  base: str | Path | None = None) -> dict:
+    """Read a request, write its hand-off; ``base`` defaults to the request's folder."""
+    request_path = Path(request_path)
+    request = json.loads(request_path.read_text(encoding="utf-8"))
+    handoff = build_handoff(request, request_path.parent if base is None else base)
+    Path(out_path).write_text(json.dumps(handoff, indent=1, allow_nan=False), encoding="utf-8")
+    return handoff
+
+
+def main(argv: list | None = None) -> None:
+    """The command line."""
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("request")
+    parser.add_argument("-o", "--out", required=True)
+    parser.add_argument("--base", help="folder the files of the request are relative to")
+    args = parser.parse_args(argv)
+    handoff = write_handoff(args.request, args.out, args.base)
+    done = sum(s["verdict"]["converged"] for s in handoff["steps"])
+    print(f"{args.out}: {done} of {len(handoff['steps'])} steps converged")
+
+
+if __name__ == "__main__":
+    main()

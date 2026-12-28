@@ -12,7 +12,7 @@ from srxnkit.surfaces import find_groups
 from srxnkit.surfaces.steric_fit import Body, Surroundings, anchors_of, random_turns
 
 BOND = {"SiC": 1.87, "SiN": 1.74, "SiCl": 2.07, "SiH": 1.48, "NC": 1.46, "CC": 1.53,
-        "CH": 1.09, "NH": 1.01, "AlC": 1.96, "TiCl": 2.17}
+        "CH": 1.09, "NH": 1.01, "AlC": 1.96, "TiCl": 2.17, "ZrN": 2.05}
 
 
 def _length(a, b):

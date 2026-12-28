@@ -4,7 +4,7 @@ import ast
 import re
 from pathlib import Path
 
-import pytest
+from every_case import every
 
 import srxnkit
 
@@ -55,7 +55,7 @@ def test_the_package_does_not_import_what_is_built_on_it():
     assert not found
 
 
-@pytest.mark.parametrize("name", DOCUMENTS)
+@every("name", DOCUMENTS)
 def test_every_document_draws_the_same_line(name):
     text = " ".join((ROOT / name).read_text(encoding="utf-8").split())
     for part in (INSIDE, OUTSIDE):

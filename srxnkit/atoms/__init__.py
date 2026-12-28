@@ -25,6 +25,10 @@
     artifact_types  the dictionaries the searches return, key by key, as types
     vibrations  the Hessian of a structure by finite displacement, and its
                 modes
+    mlip        :func:`load_umlip`, a machine-learned potential by its name as a
+                calculator; :func:`refine_barrier_with_calculator`, a barrier of a
+                fast one converged again with an accurate one;
+                :func:`spin_coverage`, whether radicals are beyond it
     gas_phase   a gas molecule isolated in vacuum, relaxed to a true minimum,
                 its modes measured
     structure_match  :func:`match_structures`: whether two structures are one,
@@ -49,6 +53,7 @@ if TYPE_CHECKING:
         connect,
         endpoints,
         gas_phase,
+        mlip,
         objective,
         search,
         structure_match,
@@ -59,11 +64,18 @@ if TYPE_CHECKING:
         ConnectedPathArtifact,
         MinimumArtifact,
         PathArtifact,
+        RefinedPathArtifact,
         SaddleArtifact,
         StepRecord,
     )
     from .connect import barrier_between, connected_path
     from .gas_phase import GAS_VACUUM_A, isolated, relaxed_molecule
+    from .mlip import (
+        MLIPHandle,
+        load_umlip,
+        refine_barrier_with_calculator,
+        spin_coverage,
+    )
     from .objective import AtomsObjective, resolve_active, rigid_kind, unwrap_to
     from .path_settings import (
         ConnectedPathSettings,
@@ -82,12 +94,14 @@ if TYPE_CHECKING:
 
 __getattr__, __dir__ = on_demand(__name__, {
     "artifact_types": ("ConnectedPathArtifact", "MinimumArtifact", "PathArtifact",
-                       "SaddleArtifact", "StepRecord"),
+                       "RefinedPathArtifact", "SaddleArtifact", "StepRecord"),
     "artifacts": (),
     "band_start": (),
     "connect": ("barrier_between", "connected_path"),
     "endpoints": (),
     "gas_phase": ("GAS_VACUUM_A", "isolated", "relaxed_molecule"),
+    "mlip": ("MLIPHandle", "load_umlip", "refine_barrier_with_calculator",
+             "spin_coverage"),
     "objective": ("AtomsObjective", "resolve_active", "rigid_kind", "unwrap_to"),
     "path_settings": ("ConnectedPathSettings", "MinimumPathSettings",
                       "SaddleSearchSettings"),
@@ -104,9 +118,11 @@ __all__ = [
     "AtomsObjective",
     "ConnectedPathArtifact",
     "ConnectedPathSettings",
+    "MLIPHandle",
     "MinimumArtifact",
     "MinimumPathSettings",
     "PathArtifact",
+    "RefinedPathArtifact",
     "SaddleArtifact",
     "SaddleSearchSettings",
     "StepRecord",
@@ -123,15 +139,19 @@ __all__ = [
     "find_saddle",
     "gas_phase",
     "isolated",
+    "load_umlip",
     "match_structures",
     "minimum_energy_path",
+    "mlip",
     "modes_from_calculator",
     "objective",
+    "refine_barrier_with_calculator",
     "relax_to_minimum",
     "relaxed_molecule",
     "resolve_active",
     "rigid_kind",
     "search",
+    "spin_coverage",
     "structure_match",
     "unwrap_to",
     "verify",

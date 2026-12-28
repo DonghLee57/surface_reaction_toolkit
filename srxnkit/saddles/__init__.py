@@ -45,6 +45,7 @@ from . import (
     optimize,
     push_design,
     results,
+    tracked_hessian,
 )
 from .artn import ARTnSettings, artn_search
 from .dimer import DimerSettings, dimer_search
@@ -94,4 +95,5 @@ __all__ = [
     "results",
     "soft_directions",
     "stiffness_quotient",
+    "tracked_hessian",
 ]

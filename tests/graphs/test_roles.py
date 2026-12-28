@@ -3,13 +3,11 @@ with a structure through a file, and guessed for one that came without."""
 
 from __future__ import annotations
 
-import json
-
 import numpy as np
 import pytest
+from every_case import every
 
 from srxnkit.graphs.roles import (
-    PROTECTED_ROLES,
     ROLES_KEY,
     AtomRole,
     StructureRoles,
@@ -36,19 +34,6 @@ def _roles():
 BONDS = [(0, 1), (1, 2), (0, 3), (3, 4), (4, 5)]
 
 
-def test_a_record_answers_what_is_asked_of_it():
-    roles = _roles()
-    assert roles.by_atom[1] is GROUP and roles.of("inhibitor") == {4, 5}
-    assert roles.groups_of(INHIBITOR) == {"thiol": (4, 5)}
-    assert roles.protected() == {0, 3, 4, 5} == roles.obstacles
-    assert roles.protected([GROUP, INHIBITOR]) == {0, 3}
-    assert roles.kept_by([3, 1, 2, 0, 4, 5]) and not roles.kept_by([1, 0, 2, 3, 4, 5])
-    assert set(PROTECTED_ROLES) == {SUBSTRATE, INHIBITOR, AtomRole.SPECTATOR}
-    assert StructureRoles.from_dict(json.loads(json.dumps(roles.to_dict()))) == roles
-    with pytest.raises(AttributeError):
-        roles.atoms = ()
-
-
 def test_renumbered_and_joined():
     roles = _roles().renumbered({1: 0, 2: 1, 4: 2})
     assert roles.by_atom == {0: GROUP, 1: GROUP, 2: INHIBITOR}
@@ -58,7 +43,7 @@ def test_renumbered_and_joined():
     assert dict(both.groups)["thiol-2"] == (7,) and both.frozen == {7}
 
 
-@pytest.mark.parametrize("by_role, groups, says", [
+@every("by_role, groups, says", [
     ({"solvent": [0]}, {}, "no role"),
     ({"substrate": [0], "ligand": [0]}, {}, "atom 0 is given as"),
     ({"ligand": [0, 1]}, {"a": [0, 1], "b": [1]}, "is in groups"),

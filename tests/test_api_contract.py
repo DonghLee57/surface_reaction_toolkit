@@ -14,6 +14,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from every_case import every
 
 import srxnkit
 from srxnkit.atoms import match_structures
@@ -65,7 +66,7 @@ NONE = np.zeros((0, 3))
 HH, BOND = ["H", "H"], {(0, 1)}
 
 
-@pytest.mark.parametrize("layer", srxnkit.LAYERS)
+@every("layer", srxnkit.LAYERS)
 def test_every_public_name_is_there_and_documented(layer):
     module = importlib.import_module(f"srxnkit.{layer}")
     assert module.__doc__ and len(set(module.__all__)) == len(module.__all__)
@@ -109,7 +110,7 @@ def test_every_public_function_says_what_it_does_takes_and_gives():
 IMPORT_LIMITS = {"srxnkit": 0.05, "srxnkit.atoms": 0.6, "srxnkit.networks": 0.7}
 
 
-@pytest.mark.parametrize("module", IMPORT_LIMITS)
+@every("module", IMPORT_LIMITS)
 def test_a_layer_is_imported_quickly(module):
     """And without the parts of SciPy and Python that only some calls need."""
     code = (f"import time, sys; t = time.perf_counter(); import {module}; "
@@ -219,7 +220,7 @@ def _refuses(call):
     assert len(str(refused.value)) > 10
 
 
-@pytest.mark.parametrize("what", REFUSED)
+@every("what", REFUSED)
 def test_input_that_is_no_structure_is_refused(what):
     _refuses(REFUSED[what])
 
@@ -268,7 +269,7 @@ def _oxygen():
     return Atoms("O2", [[0, 0, 0], [0, 0, 1.21]])
 
 
-@pytest.mark.parametrize("what", REFUSED_ATOMS)
+@every("what", REFUSED_ATOMS)
 def test_atoms_that_are_no_structure_are_refused(what):
     _refuses(REFUSED_ATOMS[what])
 

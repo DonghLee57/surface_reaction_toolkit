@@ -30,13 +30,17 @@ from .plotting import overlapping_labels, save
 EXAMPLES = Path(__file__).resolve().parents[1]
 
 
-def arguments(name: str, description: str, argv: list | None = None) -> argparse.Namespace:
-    """``--out`` and ``--quick``, which every example has."""
+def arguments(name: str, description: str, argv: list | None = None,
+              options: dict | None = None) -> argparse.Namespace:
+    """``--out`` and ``--quick``, which every example has, and its own ``options``,
+    ``{"--flag": keywords of add_argument}``."""
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--out", type=Path, default=EXAMPLES / name / "output",
                         help="folder for the output (default: %(default)s)")
     parser.add_argument("--quick", action="store_true",
                         help="smaller systems, a few seconds")
+    for flag, keywords in (options or {}).items():
+        parser.add_argument(flag, **keywords)
     return parser.parse_args(argv)
 
 
@@ -110,6 +114,8 @@ class Bundle:
         self.files: list[str] = []
         self.figures: list[tuple] = []
         self.overlaps: dict[str, list] = {}
+        #: what :func:`srxnkit.atoms.load_umlip` says of each potential used
+        self.potentials: list[dict] = []
         self._forget_the_last_run()
         for folder in ("data", "structures", "figures"):
             (self.out / folder).mkdir(parents=True, exist_ok=True)
@@ -182,7 +188,9 @@ class Bundle:
         (self.out / "manifest.json").write_text(json.dumps(dict(
             example=self.name, srxnkit_version=srxnkit.__version__,
             accel_available=accel_available(),
-            arguments=dict(out=str(self.args.out), quick=self.args.quick),
+            arguments=plain({k: str(v) if isinstance(v, Path) else v
+                             for k, v in vars(self.args).items()}),
+            potentials=self.potentials,
             finished=datetime.now(timezone.utc).isoformat(timespec="seconds"),
             trusted=trusted, overlapping_labels=self.overlaps, files=sorted(files)),
             indent=1) + "\n", encoding="utf-8")

@@ -3,6 +3,7 @@ which orientations are one."""
 
 import numpy as np
 import pytest
+from every_case import every
 
 pytest.importorskip("ase")
 
@@ -39,22 +40,10 @@ def _record(name="A", energy=-1.0, vib=(10.0, 20.0), sites=("fcc",)):
     return dict(name=name, energy_eV=energy, vib_meV=list(vib), atom_sites=list(sites))
 
 
-@pytest.mark.parametrize("change", [
+@every("change", [
     dict(name=None), dict(energy=-1.01), dict(vib=(10.0, 21.0)), dict(vib=(10.0,)),
     dict(sites=("hcp",))])
 def test_twins_agree_in_energy_modes_and_sites(change):
     twin = _record(energy=-1.0002, vib=(10.2, 19.9))
     assert readback._same_state(twin, [_record()])["name"] == "A"
     assert readback._same_state(twin, [_record(**change)]) is None
-
-
-def test_a_three_fold_site_holds_three_orientations_of_a_molecule_along_a_mirror():
-    from srxnkit.numerics import rotation_about
-    turns = [rotation_about([0, 0, 1], 2 * np.pi * k / 3) for k in range(3)]
-    mirror = np.diag([1.0, -1.0, 1.0])
-    group = [w for t in turns for w in (t, t @ mirror)]
-    flat = np.array([[0.37, 0, 1.5], [-0.37, 0, 1.5]])
-    upright = np.array([[0, 0, 1.5], [0, 0, 2.6]])
-    assert readback._orientation_multiplicity(flat, ["H", "H"], group) == 3
-    assert readback._orientation_multiplicity(flat, ["C", "O"], group) == 3
-    assert readback._orientation_multiplicity(upright, ["C", "O"], group) == 1

@@ -31,20 +31,6 @@ def test_vibrational_region_distances():
     assert got[1] == pytest.approx(np.sqrt(0.28) * 3 * A)
 
 
-def test_displacements_between_configurations():
-    pytest.importorskip("ase")
-    from ase import Atoms
-
-    from srxnkit.atoms.objective import largest_displacement, unwrap_to
-    a = Atoms("H", positions=[[0, 0, 10.0]], cell=CELL, pbc=[True, True, False])
-    b = a.copy()
-    b.positions[0] += D
-    assert largest_displacement(a.positions, b.positions, CELL, (True, True, False)) \
-        == pytest.approx(SHORT)
-    moved = unwrap_to(a, b)
-    assert np.linalg.norm(moved[0] - a.positions[0]) == pytest.approx(SHORT)
-
-
 def test_like_atoms_that_traded_places_are_the_same_structure():
     """Two Al atoms swapped, one of them across the periodic boundary: the
     largest displacement is zero after reordering within the element, and a

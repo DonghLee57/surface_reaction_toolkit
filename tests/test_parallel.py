@@ -10,6 +10,7 @@ import time
 
 import numpy as np
 import pytest
+from every_case import every
 
 from srxnkit.numerics import (
     accel,
@@ -124,7 +125,7 @@ def test_a_structure_travels_without_its_calculator():
         parallel_map(_calculator_of, range(2), atoms.calc, n_workers=2)
 
 
-@pytest.mark.parametrize("n_workers", [1, 3])
+@every("n_workers", [1, 3])
 def test_a_tree_grows_from_what_is_there(n_workers):
     """``d`` gives nothing, so what would grow from it is left out; ``x`` comes
     before its parent and is left out too."""

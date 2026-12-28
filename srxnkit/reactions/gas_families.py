@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, ClassVar
 
 from ..graphs.elements import STANDARD_VALENCE, is_metal
 from .families import covalent_piece
@@ -483,6 +483,9 @@ class Homolysis:
     non-ring single bond with ``metal_only=False``).  Requires
     ``allow_radicals=True`` in :func:`enumerate_gas_network`; the default
     closed-shell filter drops radical fragments."""
+
+    #: marks the edges of a network that come from here
+    open_shell: ClassVar[bool] = True
 
     centers: tuple = ()
     metal_only: bool = True

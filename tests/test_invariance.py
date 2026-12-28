@@ -9,6 +9,7 @@ from collections import Counter
 
 import numpy as np
 import pytest
+from every_case import every
 
 pytest.importorskip("ase")
 pytest.importorskip("spglib")
@@ -69,7 +70,7 @@ def _gallium_arsenide():
     return surface(bulk("GaAs", "zincblende", a=5.65, cubic=True), (1, 1, 0), 3, vacuum=7.0)
 
 
-@pytest.mark.parametrize("seed", SEEDS)
+@every("seed", SEEDS)
 def test_a_distance_does_not_depend_on_the_cell_vectors(seed):
     rng = np.random.default_rng(seed)
     cell = np.eye(3) * 6 + rng.uniform(-1.5, 1.5, (3, 3))
@@ -85,7 +86,7 @@ def test_a_distance_does_not_depend_on_the_cell_vectors(seed):
                                               axis=1).min() for v in d], atol=1e-9)
 
 
-@pytest.mark.parametrize("seed", SEEDS)
+@every("seed", SEEDS)
 def test_superposition_undoes_any_motion(seed):
     rng = np.random.default_rng(seed)
     x = rng.normal(size=(7, 3)) * 2
@@ -93,10 +94,10 @@ def test_superposition_undoes_any_motion(seed):
     assert np.allclose(kabsch_align(x, moved), x, atol=1e-9)
 
 
-@pytest.mark.parametrize("build", [_hydroxylated, _gallium_arsenide,
-                                   lambda: fcc211("Pt", (3, 1, 3), a=3.92, vacuum=7.0)],
-                         ids=["Al(111)-OH", "GaAs(110)", "Pt(211)"])
-@pytest.mark.parametrize("seed", SEEDS)
+@every("build", [_hydroxylated, _gallium_arsenide,
+                 lambda: fcc211("Pt", (3, 1, 3), a=3.92, vacuum=7.0)],
+       ids=["Al(111)-OH", "GaAs(110)", "Pt(211)"])
+@every("seed", SEEDS)
 def test_a_slab_is_the_same_surface(build, seed):
     slab = build()
     other, order = _described_otherwise(slab, np.random.default_rng(seed))
@@ -126,7 +127,7 @@ def test_a_slab_is_the_same_surface(build, seed):
     assert groups[0] == groups[1]
 
 
-@pytest.mark.parametrize("seed", SEEDS)
+@every("seed", SEEDS)
 def test_a_molecule_across_the_cell_is_made_whole(seed):
     rng = np.random.default_rng(seed)
     from ase.build import molecule
@@ -140,7 +141,7 @@ def test_a_molecule_across_the_cell_is_made_whole(seed):
     assert np.allclose(r[0], r[1], atol=1e-9)
 
 
-@pytest.mark.parametrize("seed", SEEDS)
+@every("seed", SEEDS)
 def test_a_network_does_not_depend_on_the_numbers_of_the_atoms(seed):
     rng = np.random.default_rng(seed)
     symbols = ["Ti", *["Cl"] * 4, "O", "H", "H"]
@@ -160,7 +161,7 @@ def test_a_network_does_not_depend_on_the_numbers_of_the_atoms(seed):
             == sorted(map(len, connected_pieces(range(8), bonds))))
 
 
-@pytest.mark.parametrize("seed", SEEDS)
+@every("seed", SEEDS)
 def test_first_images_turn_with_the_molecule(seed):
     """Both ends turned and moved alike: the same images, turned and moved."""
     rng = np.random.default_rng(seed)

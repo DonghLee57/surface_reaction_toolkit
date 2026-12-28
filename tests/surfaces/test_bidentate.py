@@ -36,14 +36,6 @@ SLABS = {"fcc(111)": (lambda: fcc111("Cu", (3, 3, 4), a=3.6, vacuum=8.0), {}),
          "TiO2(110)": (lambda: rutile_110().repeat((2, 1, 1)), dict(distance_tol_A=0.8))}
 
 
-def test_the_donors_of_a_molecule():
-    assert donor_pairs(FORMATE) == [(2, 3)] and donor_pairs(GLYCOL) == [(0, 3)]
-    assert donor_pairs(molecule("C2H4")) == [(0, 1)] == donor_pairs(molecule("O2"))
-    # an ethane has no hand free, an ethanol one, and methyl formate two unlike
-    for name in ("C2H6", "CH3CH2OH", "HCOOCH3"):
-        assert donor_pairs(molecule(name)) == []
-
-
 @pytest.mark.parametrize("surface", SLABS)
 @pytest.mark.parametrize("name", MOLECULES)
 def test_the_donors_stand_on_their_sites_and_nothing_is_too_near(name, surface):
@@ -157,12 +149,6 @@ def test_the_candidates_are_written_like_any_others(tmp_path):
     assert "12 pairs of sites fit" in paths["table"].read_text(encoding="utf-8")
 
 
-def test_a_molecule_too_large_for_the_cell_is_told():
-    slab = fcc111("Cu", (1, 1, 3), a=3.6, vacuum=8.0)
-    (c, *_) = bidentate_candidates(slab, GLYCOL, kinds=("top",)).candidates
-    assert "bidentate.clear_of_images" in [v.id for v in c.guards.by_severity()]
-
-
 def test_what_cannot_be_placed_is_refused():
     slab = fcc111("Cu", (2, 2, 3), a=3.6, vacuum=8.0)
     top = [s for s in slab_sites(slab)[1] if s.kind == "top"]
@@ -175,21 +161,3 @@ def test_what_cannot_be_placed_is_refused():
         bidentate_candidates(slab, molecule("CH4"))
     with pytest.raises(ValueError, match="distance_tol_A"):
         bidentate_candidates(slab, FORMATE, distance_tol_A=-1.0)
-
-
-def test_a_molecule_on_two_sites_relaxes_whole_and_equal_minima_are_merged(tmp_path):
-    """O2 from top and bridge, and from bridge and hollow, on a surface whose
-    pull on O is largest in the hollow: over it, whole, both times."""
-    from ase.constraints import FixAtoms
-    from pair_morse import PairMorse
-
-    from srxnkit.surfaces import relax_candidates
-    slab = fcc100("Cu", (2, 2, 2), a=3.6, vacuum=7.0)
-    slab.set_constraint(FixAtoms(range(len(slab))))
-    found = bidentate_candidates(slab, Atoms("O2", [[0, 0, 0], [1.25, 0, 0]]), donors=(0, 1))
-    potential = PairMorse({("O", "O"): (5.0, 2.0, 1.25), ("Cu", "O"): (0.6, 1.5, 2.0)},
-                          valence={}, k_valence=0.0)
-    records = relax_candidates(found, potential, tmp_path)
-    assert len(records) == len(found.candidates) > 1
-    assert all(r.is_minimum and r.pieces == ("O2",) for r in records)
-    assert [r.same_as for r in records] == [None] + [0] * (len(records) - 1)

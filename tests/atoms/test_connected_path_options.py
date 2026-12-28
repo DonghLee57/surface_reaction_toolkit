@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+from every_case import every
 
 pytest.importorskip("ase")
 
@@ -24,7 +25,7 @@ RING = dict(rigid="none", interpolation="linear", tolerance_A=0.05,
             settings=NEBSettings(n_images=7, fmax=1e-3), verify=False)
 
 
-@pytest.mark.parametrize("wrong, message", [
+@every("wrong, message", [
     (dict(refine="newton"), "refine"), (dict(explore_design="grid"), "explore_design"),
     (dict(max_cycles=-1), "max_cycles"), (dict(max_candidates=0), "max_candidates"),
     (dict(resume=True), "workdir"), (dict(identity="name"), "identity")])
