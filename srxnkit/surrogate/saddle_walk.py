@@ -28,7 +28,7 @@ from ..saddles.tracked_hessian import FollowedMode, bofill_update
 from .band_relaxation import distances_to_known
 
 if TYPE_CHECKING:
-    from .regression import SurrogateSurface
+    from .model import SurrogateModel
 
 __all__ = ["WALKS", "SaddleWalk", "walk_to_saddle"]
 
@@ -50,7 +50,7 @@ class SaddleWalk:
     reason: str
 
 
-def walk_to_saddle(surface: SurrogateSurface, x0: np.ndarray, mode: np.ndarray | None, *,
+def walk_to_saddle(surface: SurrogateModel, x0: np.ndarray, mode: np.ndarray | None, *,
                    method: str = "rfo", reach_A: float = 0.3,
                    max_force_std_eV_A: float = 0.3, fmax: float = 1.0e-3,
                    max_step_A: float = 0.1, max_steps: int = 100,

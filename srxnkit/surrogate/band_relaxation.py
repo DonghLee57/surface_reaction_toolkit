@@ -26,7 +26,7 @@ from ..saddles.optimize import Fire
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from .regression import SurrogateSurface
+    from .model import SurrogateModel
 
 __all__ = ["SurrogateBand", "distances_to_known", "relax_band"]
 
@@ -61,7 +61,7 @@ def distances_to_known(x: np.ndarray, known: np.ndarray) -> np.ndarray:
     return moves.min(axis=1)
 
 
-def relax_band(surface: SurrogateSurface, images: Sequence[np.ndarray],
+def relax_band(surface: SurrogateModel, images: Sequence[np.ndarray],
                settings: NEBSettings = NEBSettings(), *, reach_A: float = 0.5,
                fmax: float = 0.05, max_steps: int = 500,
                rigid: str = "none") -> SurrogateBand:

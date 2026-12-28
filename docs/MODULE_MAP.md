@@ -1,7 +1,7 @@
 # Module map
 
-What each module answers and which function to call: 128 modules, 21.1 k lines
-of code (32.3 k with docstrings and comments), and 415 lines of C++.  Look here before writing a helper; change the entry with the code.
+What each module answers and which function to call: 134 modules, 21.8 k lines
+of code (33.5 k with docstrings and comments), and 415 lines of C++.  Look here before writing a helper; change the entry with the code.
 
 ## Where things are
 
@@ -15,7 +15,7 @@ of code (32.3 k with docstrings and comments), and 415 lines of C++.  Look here 
 | `geometry` | 928 | structures from graphs |
 | `saddles` | 1387 | dimer, ARTn, eigenvector following and the Hessian it keeps, push directions |
 | `paths` | 1592 | bands, strings, ligand images, numbering by path |
-| `surrogate` | 962 | a surface learned from energies and forces, its uncertainty, and a saddle found on it with few evaluations |
+| `surrogate` | 1431 | a surface learned from energies and forces by a Gaussian process or a linear model, its uncertainty, and a saddle found on it with few evaluations |
 | `atoms` | 2965 | all of the above on ASE structures, with artifacts; machine-learned potentials by name; are two structures one |
 | `surfaces` | 4186 | slabs, sites, coordination, dangling bonds, placement, candidates, coverage; whether a molecule fits, how much room it takes, what an inhibitor blocks |
 | `networks` | 2527 | a network generated, relaxed, pruned, banded, drawn |
@@ -86,7 +86,7 @@ What `msdep` imports is in section 8.2 of `docs/USER_GUIDE.md` and in
 | is a saddle a point | `validation.transition_checks.stationary_order` and `no_flat_direction`, both in `atoms.verify.classify_stationary_point` | the number of imaginary modes alone |
 | both ends of one step | an edge of a network, relaxed: `networks.band_complexes`; several starts from bonds alone: `geometry.reaction_pairs` (see below) | |
 | minimum, saddle, band | `atoms.relax_to_minimum`, `find_saddle`, `minimum_energy_path` | |
-| a saddle between two minima when each energy is costly | `atoms.surrogate_transition_state`; on plain data `surrogate.surrogate_saddle_search` | it where an energy takes milliseconds: the regression costs more |
+| a saddle between two minima when each energy is costly | `atoms.surrogate_transition_state`; on plain data `surrogate.surrogate_saddle_search`, with any `surrogate.SurrogateModel` | it where an energy takes milliseconds: the regression costs more |
 | the settings of a search or a network, kept together | `atoms.SaddleSearchSettings`, `MinimumPathSettings`, `ConnectedPathSettings`; `networks.network_settings` | a dictionary of keywords |
 | are two relaxed structures one minimum | `atoms.match_structures`; for candidates of any kind (one molecule, fragments, two sites, coverages) `surfaces.relax_candidates` does it | energy and site names alone |
 | a band whose bonds jump between two images | `atoms.minimum_energy_path` and `barrier_between` run the finer ones themselves; on plain data `paths.saddle_from_band.resolve_band` | more images over the whole path |

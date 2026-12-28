@@ -10,8 +10,8 @@ from muller_brown import muller_brown
 
 from srxnkit.numerics import rotation_about
 from srxnkit.surrogate.coordinates import CartesianCoordinates, InverseDistances
+from srxnkit.surrogate.derivative_gp import RegressionSettings, SurrogateSurface
 from srxnkit.surrogate.kernels import KERNELS
-from srxnkit.surrogate.regression import RegressionSettings, SurrogateSurface
 
 STEP = 1.0e-5
 TETRAHEDRON = 0.6 * np.array([[1.0, 1, 1], [1, -1, -1], [-1, 1, -1], [-1, -1, 1]])
@@ -142,7 +142,7 @@ def test_the_variance_is_the_scatter_of_surfaces_that_fit():
         """Of the posterior energy between two points."""
         from scipy.linalg import solve_triangular
 
-        from srxnkit.surrogate.regression import _covariance
+        from srxnkit.surrogate.derivative_gp import _covariance
         q = np.array([a, b])
         j = np.array([np.eye(3)] * 2)
         s2 = surface.amplitude_eV**2
