@@ -30,7 +30,7 @@ from srxnkit.graphs import read_roles
 FOLDER = Path(__file__).parents[1] / "examples"
 EXAMPLES = sorted(FOLDER.rglob("*.py"))
 #: those that write the files ``examples/README.md`` lists
-NUMBERED = sorted(p.name for p in FOLDER.iterdir() if re.match(r"\d\d_", p.name))
+NUMBERED = sorted(p.name for p in FOLDER.iterdir() if re.match(r"(lit_)?\d\d_", p.name))
 
 
 class NoForces(Calculator):
@@ -116,8 +116,64 @@ def numbers(value):
         yield value
 
 
-def test_there_are_seven_numbered_examples():
-    assert len(NUMBERED) == 7
+def test_there_are_seven_numbered_examples_and_five_from_the_literature():
+    assert len(NUMBERED) == 12
+    assert sum(n.startswith("lit_") for n in NUMBERED) == 5
+
+
+def published_counts(results):
+    """Terminations, sites and coordination numbers, all but the plane of Pd3Cu on which
+    CatKit defines the surface otherwise."""
+    rows = [r for key in ("slabs", "ideal_metals", "alloy", "coordination")
+            for r in results[key]]
+    apart = {r["surface"] for r in rows if r["agree"] is False}
+    assert apart == {"Pd3Cu(321)"}
+    got = {(r["surface"], r["what"]): r["srxnkit"] for r in rows}
+    assert got["fcc(111)", "hollow"] == "[1, 1]" and got["Pd3Cu(211)", "all"] == "32"
+    assert got["Pt", "terrace (111)"] == "7.500" and got["Pt", "beside a vacancy"] == "6.500"
+
+
+def published_volumes(results):
+    """Clavier and Nolan 2010, at 2.00 and 2.28 A; carbenes at 2.00 A."""
+    got = {(r["ligand"], r["distance_A"]): r["percent_buried"] for r in results["buried"]}
+    said = dict(PMe3=(27.3, 23.3), PEt3=(31.7, 27.1), PPh3=(34.8, 29.9), PtBu3=(43.9, 38.1),
+                IMes=(36.5,), IPr=(45.4,))
+    for ligand, values in said.items():
+        for distance, value in zip((2.00, 2.28), values):
+            assert got[ligand, distance] == pytest.approx(value, abs=1.4), ligand
+    order = [got[n, 2.28] for n in ("PH3", "PMe3", "PEt3", "PPh3", "PtBu3")]
+    assert order == sorted(set(order)) and got["IMes", 2.0] < got["IPr", 2.0]
+
+
+def published_mechanisms(results):
+    assert len(results["steps"]) == 15 and all(r["found"] for r in results["steps"])
+    assert {g["gas"] for g in results["ozone_half"]["gases"] if g["found"] != "not found"} \
+        == {"CH4", "CO", "CO2", "H2O"}
+    assert set(results["ozone_half"]["groups"]) == {"OCH3", "OCHO", "OCO2H", "OH"}
+    for amide in ("TDMAT", "TEMAZ"):
+        assert {"metallaziridine", "beta_h_elimination"} <= set(results["families"][amide])
+
+
+def published_metal_barriers(results):
+    """Table 2 of Tchakoua et al. 2023."""
+    said = {r["system"]: r["barrier_eV"] for r in results["sbh17"]}
+    assert len(said) == 17
+    assert [said[s] for s in ("H2 + Cu(111)", "CH4 + Pt(111)", "CH4 + Ni(111)",
+                              "N2 + Ru(0001)")] == [0.628, 0.815, 1.015, 1.840]
+
+
+def published_deposition(results):
+    """The ranges of Widjaja and Musgrave 2002; 7.4 kcal/mol of Kang and Musgrave 2001."""
+    said = {r["quantity"]: (r["low_eV"], r["high_eV"]) for r in results["published"]}
+    assert said["TMA cycle, barrier to CH4"] == (0.52, 0.91)
+    assert said["SiH4, one dimer"][0] == pytest.approx(0.321, abs=5e-4)
+    rings = {r["step"]: r["ring"] for r in results["steps"]}
+    assert rings["TMA_OH_methane"] == rings["DIPAS_OH_amine"] == 4
+
+
+PUBLISHED = {"lit_01": published_counts, "lit_02": published_volumes,
+             "lit_03": published_mechanisms, "lit_04": published_metal_barriers,
+             "lit_05": published_deposition}
 
 
 @pytest.mark.parametrize("name", NUMBERED)
@@ -147,6 +203,7 @@ def test_a_numbered_example_runs_and_writes_its_files(name, tmp_path):
     results = json.loads((out / "data/results.json").read_text(encoding="utf-8"),
                          parse_constant=refuse)
     assert results["trusted"] is True and results["verdicts"]
+    PUBLISHED.get(name[:6], lambda _: None)(results)
     found = list(numbers(results))
     assert found and all(map(math.isfinite, found))
     with (out / "data/table.csv").open(encoding="utf-8", newline="") as file:

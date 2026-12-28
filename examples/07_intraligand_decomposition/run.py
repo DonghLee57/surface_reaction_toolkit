@@ -18,11 +18,11 @@ from pathlib import Path
 
 import numpy as np
 from ase import Atoms
-from ase.constraints import FixAtoms
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from _common.bundle import Bundle, arguments, markdown_table
+from _common.clusters import ETHYL, ISOPROPYL, METHYL, on_silica
 from _common.plotting import (
     BAD,
     INK,
@@ -43,9 +43,8 @@ from srxnkit.atoms import (
     relax_to_minimum,
 )
 from srxnkit.atoms.band_start import idpp_images, start_report
-from srxnkit.geometry import embed_graph
-from srxnkit.graphs import AtomRole, StructureRoles, attach_roles, read_roles
-from srxnkit.graphs.bonds import connected_pieces, molecule_bonds
+from srxnkit.graphs import read_roles
+from srxnkit.graphs.bonds import molecule_bonds
 from srxnkit.networks import (
     compare_with_bond_changes,
     decomposition_network,
@@ -57,15 +56,10 @@ from srxnkit.validation.role_checks import role_integrity
 from srxnkit.validation.transition_checks import band_start_sound
 
 NAME = Path(__file__).resolve().parent.name
-METHYL = ("C", ["H", "H", "H"])
-ETHYL = ("C", [METHYL, "H", "H"])
-ISOPROPYL = ("C", [METHYL, METHYL, "H"])
 #: the center and what it holds, as a tree
 PRECURSORS = {"TEMAZ": ("Zr", [("N", [ETHYL, METHYL])] * 3), "TMA": ("Al", [METHYL] * 2),
               "TTIP": ("Ti", [("O", [ISOPROPYL])] * 3)}
 WHAT = {"TEMAZ": "O-Zr(NEtMe)3", "TMA": "O-Al(CH3)2", "TTIP": "O-Ti(OiPr)3"}
-#: (HO)3Si-, below the oxygen that holds the center
-CLUSTER = ("Si", [("O", ["H"])] * 3)
 MECHANISMS = {"beta_h_elimination": "β-H elimination",
               "beta_alkyl_elimination": "β-alkyl elimination",
               "alpha_abstraction": "α-H abstraction or shift",
@@ -82,36 +76,6 @@ SHOWN = (("TEMAZ", "metallaziridine", "Zr(N-C-H)", "Zr-N-C ring + amine"),
 IMAGES = 7
 #: the minima: a molecule that has left lies on a surface almost flat
 RELAX = FollowingSettings(fmax=0.02)
-
-
-def grown(tree, symbols: list, bonds: list, parent: int | None = None) -> None:
-    """The atoms and bonds of ``tree`` behind those there are."""
-    element, children = tree if isinstance(tree, tuple) else (tree, [])
-    me = len(symbols)
-    symbols.append(element)
-    if parent is not None:
-        bonds.append((parent, me))
-    for child in children:
-        grown(child, symbols, bonds, me)
-
-
-def on_silica(tree) -> Atoms:
-    """``tree`` on the oxygen of the cluster, atom 0, from its bonds alone, with roles."""
-    symbols, bonds = ["O"], []
-    grown(CLUSTER, symbols, bonds, 0)
-    center = len(symbols)
-    grown(tree, symbols, bonds, 0)
-    x = 3.0 * np.random.default_rng(1).normal(size=(len(symbols), 3))
-    x[:, 2] = np.where(np.arange(len(x)) < center, -1, 1) * (abs(x[:, 2]) + 3.0)
-    x[0] = 0.0
-    made = embed_graph(x, symbols, bonds, range(1, len(x)), known_bonds=(), restarts=20)
-    atoms = Atoms(symbols, made.positions)
-    atoms.set_constraint(FixAtoms(range(1, center)))
-    ligands = connected_pieces(range(center + 1, len(x)), bonds)
-    return attach_roles(atoms, StructureRoles.from_atoms(
-        {AtomRole.SUBSTRATE: range(center), AtomRole.PRECURSOR: [center],
-         AtomRole.LIGAND: range(center + 1, len(x))},
-        groups={f"ligand{k + 1}": p for k, p in enumerate(ligands)}, frozen=range(1, center)))
 
 
 def first_images(initial: Atoms, final: Atoms) -> dict:

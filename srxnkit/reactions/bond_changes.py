@@ -40,7 +40,7 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
-from functools import cache
+from functools import cache, lru_cache
 from itertools import combinations, permutations, product
 from math import inf
 from typing import TYPE_CHECKING
@@ -178,9 +178,18 @@ def _unpaired_beside(paid, region, neighbors, short) -> int:
     total = sum(must.values())
     if not total:
         return 0
-    links = [(i, j) for i in room for j in neighbors[i] if i < j and j in room]
+    at = {i: k for k, i in enumerate(sorted(room))}
+    links = tuple(sorted((at[i], at[j]) for i in room for j in neighbors[i]
+                         if i < j and j in room))
     if not links:
         return total
+    return total - _most_paired(tuple(must[i] for i in at), tuple(room[i] for i in at), links)
+
+
+@lru_cache(maxsize=65536)
+def _most_paired(must: tuple, room: tuple, links: tuple) -> int:
+    """How many of the electrons ``must`` pairs find a partner over ``links``, an atom
+    using at most ``room`` of its own.  The steps of a state ask the same few again."""
     import networkx as nx
     g = nx.Graph()
     for i, j in links:
@@ -191,7 +200,7 @@ def _unpaired_beside(paid, region, neighbors, short) -> int:
             w = (a < must[i]) + (b < must[j])
             if w:
                 g.add_edge((i, a), (j, b), weight=w)
-    return total - sum(g[u][v]["weight"] for u, v in nx.max_weight_matching(g))
+    return sum(g[u][v]["weight"] for u, v in nx.max_weight_matching(g))
 
 
 def unpaired_electrons(symbols: Mapping, bonds: Iterable,

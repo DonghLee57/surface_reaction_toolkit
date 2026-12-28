@@ -297,9 +297,59 @@ and its state keys, and the first images of a band.
 | a path over two and three intermediates | a tilted cosine: wells and saddles where sin(pi x) = -tilt / (pi h) | `tests/atoms/test_connected_path.py`: 1 meV |
 | bonds and keys in any cell | six complexes, three cells | `tests/graphs/test_complexes_in_cells.py` |
 
-## Tier 3: planned
+## Tier 3: against the literature
+
+`examples/lit_01` to `lit_05`. The expected values are of papers, of the tests of another
+program, or exact; none was made with srxnkit. `examples/_common/literature.py` says of
+every source what was read of it: the paper, its abstract, or a document that quotes it.
+
+### Without a potential, in the tests
+
+| Question | Expected from | Agreement |
+|---|---|---|
+| polarity of ten terminations of MgO, TiO2, ZnO, GaAs | charges of the planes | all |
+| tops, bridges, hollows on seven metal faces | multiplicities counted by hand; Euler's relation | all |
+| unique sites of Pd3Cu(111), (211) | tests of CatKit | 2, 3, 4 and 32, all |
+| unique sites of Pd3Cu(321) | tests of CatKit | 10, 28, 18 there, 8, 18, 14 here: CatKit counts atoms below the step as surface |
+| generalized coordination of Pt | neighbors counted by hand | all |
+| buried volume of PH3 without hydrogen | volume of a lens | 0.1 % or better |
+| buried volume of PMe3, PEt3, PPh3, PtBu3 at 2.00 and 2.28 A, IMes, IPr | Clavier and Nolan 2010; review of 2017 | ten values, largest difference 1.3, mean 0.6, in percent of the sphere |
+| 15 steps of Al(CH3)3 with O3 | Kayanuma et al. 2021 | 15 found |
+| groups and gases of the same | infrared and mass spectra | all but C2H4, seen in small amounts |
+| decomposition of -Ti(NMe2)3 and -Zr(NEtMe)3 | Rodriguez-Reyes and Teplyakov 2008; study of TEMAT 2006 | both close the ring; both can lose an imine, only the second MeN=CHMe |
+
+### Barriers
+
+| Set | Published | Example |
+|---|---|---|
+| H2 + Cu(111), CH4 + Pt(111), CH4 + Ni(111), N2 + Ru(0001) | SBH17, 2023 | `lit_04` |
+| Al(CH3)3 + OH, H2O + AlCH3, aminosilane + Si-OH, SiH4 and Si2H6 + Si(100) | seven values or ranges of five sources; none for Si2H6 or for H2 from the aminosilane | `lit_05` |
+
+Computed on a workstation with 7net (`computed.json` of each example), in eV:
+
+| Step | Potential | Computed | Published | Difference |
+|---|---|---|---|---|
+| H2 + Cu(111) | omni | 0.44 | 0.63 | -0.19 |
+| CH4 + Pt(111) | omni | 0.90 | 0.82 | +0.09 |
+| CH4 + Ni(111) | omni | 1.08 | 1.02 | +0.07 |
+| N2 + Ru(0001) | omni | 1.50 | 1.84 | -0.34 |
+| Al(CH3)3 + Al-OH, loss of CH4 | omni | 0.23 | 0.52 to 0.91 | 0.29 below |
+| H2O + Al-CH3, loss of CH4 | omni | 0.41 | 0.52 to 0.91 | 0.11 below |
+| aminosilane + Si-OH, loss of the amine | omni | 0.37 (0.45 from a lower complex) | 0.38 | -0.01 (+0.07) |
+| the same, loss of H2 | omni | 1.36 | none | |
+| SiH4 on one dimer of Si(100) | nano | 0.10 | 0.32 | -0.22 |
+| SiH4 across two dimers | nano | 0.07 | 0.62 | -0.55 |
+
+Every saddle here has one imaginary mode and leads to the whole molecule on one side and to
+the broken bond on the other. The differences measure the potential and the model together,
+not the search. The saddle found for Si2H6 leads to the product both ways and is left out.
+
+The tests run only the first stage of these two: the ends, the first images and the
+published saddles as structures. The barriers need a potential that CI does not have.
+
+## Still planned
 
 | Phase | System |
 |---|---|
 | gas | HCN to HNC, SiH4 to SiH2 + H2, TMA + H2O to CH4 |
-| surface | H2O and NH3 on Si(100), CH4 on Pt(111) (C02), DIPAS on SiO2 (C01), CpZr(NMe2)3 on SiO2 (C09) |
+| surface | H2O and NH3 on Si(100), CpZr(NMe2)3 on SiO2 (C09) |

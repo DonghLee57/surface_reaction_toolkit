@@ -27,7 +27,7 @@ from ..numerics import MODEL_RECORD, calculator_workers
 from ..saddles import EigenvectorFollowingSettings, FollowingSettings
 from ..saddles.curvature import finite_difference_hessian
 from ..validation.provenance import calculator_record
-from ..validation.transition_checks import IMAGINARY_FLOOR_MEV
+from ..validation.transition_checks import IMAGINARY_FLOOR_MEV, saddle_above_ends
 from ..validation.verdicts import GuardReport, Severity, Verdict
 from .artifact_types import PathArtifact, RefinedPathArtifact, SaddleArtifact
 from .artifacts import artifact_record, search_setup, write_artifact
@@ -324,6 +324,8 @@ def refine_barrier_with_calculator(
     after = barriers(record["energy_eV"], energies)
     moved = largest_displacement(x0, objective.x_of(frames["saddle"]))
     report.add(_shift(before, after, moved, tag))
+    report.add(saddle_above_ends(dict(initial=after["initial_barrier_eV"],
+                                      final=after["final_barrier_eV"]), tag))
     if open_shell:
         report.add(spin_coverage(calculator, [tag]))
     said = step.get("provenance") or {}

@@ -2,7 +2,7 @@
 
 The first seven show one part of the library each, on small systems with EMT, an
 analytic potential, or no energy at all, and check their own results. They
-write the same set of files.
+and the five from the literature write the same set of files.
 
 | Example | Shows | Main functions |
 |---|---|---|
@@ -17,6 +17,24 @@ write the same set of files.
 Coverages at a pressure and deposition cycles are not here: they belong to `msdep`
 ([docs/MSDEP_HANDOFF.md](../docs/MSDEP_HANDOFF.md)).
 
+## Literature Validation Benchmarks (`lit_01`–`lit_05`)
+
+Numbers and mechanisms of papers beside those of `srxnkit`. No expected value was made with
+the library; each README says where it comes from, what was read, and what differs. The
+first three compute no energy. The last two build structures by default, and
+find saddles with `--stage compute --calculator sevennet:7net-omni`, or another potential
+that `load_umlip` knows and you have installed.
+
+| Example | Beside | Sources |
+|---|---|---|
+| [lit_01_slabs_catkit_and_gcn](lit_01_slabs_catkit_and_gcn/README.md) | polarity of ionic surfaces, unique sites, generalized coordination numbers | Goniakowski et al., Rep. Prog. Phys. 71, 016501 (2008), [10.1088/0034-4885/71/1/016501](https://doi.org/10.1088/0034-4885/71/1/016501); Boes et al., J. Phys. Chem. A 123, 2281 (2019), [10.1021/acs.jpca.9b00311](https://doi.org/10.1021/acs.jpca.9b00311); Calle-Vallejo et al., Science 350, 185 (2015), [10.1126/science.aab3501](https://doi.org/10.1126/science.aab3501) |
+| [lit_02_sambvca_and_asd_sterics](lit_02_sambvca_and_asd_sterics/README.md) | buried volumes of phosphines and carbenes; silanes whole and as fragments | Clavier, Nolan, Chem. Commun. 46, 841 (2010), [10.1039/b922984a](https://doi.org/10.1039/b922984a); Falivene et al., Nat. Chem. 11, 872 (2019), [10.1038/s41557-019-0319-5](https://doi.org/10.1038/s41557-019-0319-5); Kim et al. (2026), [arXiv:2610.22911](https://arxiv.org/abs/2610.22911) |
+| [lit_03_ald_and_decomposition_mechanisms](lit_03_ald_and_decomposition_mechanisms/README.md) | the steps of Al(CH3)3 with ozone; decomposition of two amides | Kayanuma et al., ACS Omega 6, 26282 (2021), [10.1021/acsomega.1c03326](https://doi.org/10.1021/acsomega.1c03326); Goldstein et al., J. Phys. Chem. C 112, 19530 (2008), [10.1021/jp804296a](https://doi.org/10.1021/jp804296a); Rose et al., ACS Appl. Mater. Interfaces 2, 347 (2010), [10.1021/am900807a](https://doi.org/10.1021/am900807a); Rodriguez-Reyes, Teplyakov, J. Phys. Chem. C 112, 9695 (2008), [10.1021/jp800436w](https://doi.org/10.1021/jp800436w) |
+| [lit_04_sbh17_metal_barriers](lit_04_sbh17_metal_barriers/README.md) | dissociation of H2, CH4 and N2 on Cu, Pt, Ni and Ru | Tchakoua et al., J. Chem. Theory Comput. 19, 245 (2023), [10.1021/acs.jctc.2c00824](https://doi.org/10.1021/acs.jctc.2c00824) |
+| [lit_05_ald_and_si100_barriers](lit_05_ald_and_si100_barriers/README.md) | Al(CH3)3 and H2O, an aminosilane on Si-OH, silanes on Si(100) | Widjaja, Musgrave, Appl. Phys. Lett. 80, 3304 (2002), [10.1063/1.1473237](https://doi.org/10.1063/1.1473237); J. Nanosci. Nanotechnol. (2014), [10.1166/jnn.2014.9474](https://doi.org/10.1166/jnn.2014.9474); Kang, Musgrave, Phys. Rev. B 64, 245330 (2001), [10.1103/PhysRevB.64.245330](https://doi.org/10.1103/PhysRevB.64.245330); Smardon, Srivastava, J. Chem. Phys. 123, 174703 (2005), [10.1063/1.2087347](https://doi.org/10.1063/1.2087347) |
+
+## Larger studies
+
 Three larger studies have their own output, described in each:
 
 | Study | Shows |
@@ -30,10 +48,10 @@ Three larger studies have their own output, described in each:
     pip install ".[plot]"
     python examples/01_slab_sites_and_coordination/run.py --quick --out runs/sites
 
-`--quick` takes 2 to 5 s, `--out` defaults to `output/` beside `run.py`.
+`--quick` takes 2 to 5 s on an idle machine, `--out` defaults to `output/` beside `run.py`.
 The exit code is 0 when every check passed, 1 otherwise.
 
-## What each of the seven writes
+## What each of the twelve writes
 
 | File | Holds |
 |---|---|
@@ -45,5 +63,5 @@ The exit code is 0 when every check passed, 1 otherwise.
 | `figures/*.png`, `*.svg` | each figure at 300 dpi (150 with `--quick`) and as a vector drawing |
 
 A new run into the same folder removes the files the last one listed in its
-manifest, and nothing else. `_common/` holds what the seven share: `bundle.py`
+manifest, and nothing else. `_common/` holds what they share: `bundle.py`
 writes these files, `plotting.py` the style of the figures.

@@ -31,7 +31,7 @@ from typing import TYPE_CHECKING
 from ..paths.neb import NEBSettings
 from ..paths.strings import StringSettings
 from ..saddles.results import SaddleResult
-from ..validation.transition_checks import IMAGINARY_FLOOR_MEV
+from ..validation.transition_checks import IMAGINARY_FLOOR_MEV, saddle_above_ends
 from ..validation.verdicts import GuardReport
 from .artifact_types import PathArtifact
 from .artifacts import SADDLE_SETTINGS, artifact_record, search_setup, write_artifact
@@ -200,6 +200,8 @@ def minimum_energy_path(initial: Atoms, final: Atoms,
         identity=opt.identity, true_saddle=opt.true_saddle)
     energies = band.energies_eV.tolist()
     endpoint_energies = {"initial": energies[0], "final": energies[-1]}
+    report.add(saddle_above_ends(
+        {k: saddle.energy_eV - e for k, e in endpoint_energies.items()}, tag))
     artifact = artifact_record(
         "transition_state", tag, objective, kind,
         _path_arguments(opt, string_record, fine), report,

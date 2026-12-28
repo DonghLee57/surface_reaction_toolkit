@@ -39,6 +39,7 @@ __all__ = [
     "connects_endpoints",
     "no_flat_direction",
     "refinement_stayed_on_band",
+    "saddle_above_ends",
     "search_converged",
     "stationary_order",
 ]
@@ -174,6 +175,21 @@ def connects_endpoints(matches: dict | None, label: str = "saddle") -> Verdict:
         blind_to="a lower saddle between the same minima")
 
 
+def saddle_above_ends(barriers_eV: dict, label: str = "saddle") -> Verdict:
+    """Whether the saddle is above each end: ``{"initial": eV, "final": eV}``, its height over
+    each.  Downhill from a saddle nothing is higher, so one below an end does not join it."""
+    low = min(barriers_eV, key=barriers_eV.get)
+    ok = barriers_eV[low] > -LEVEL_EV
+    return Verdict(
+        "transition.saddle_above_ends", Severity.PASS if ok else Severity.FAIL,
+        "the saddle is higher than both ends", float(barriers_eV[low]), "> 0 eV",
+        f"{label}: {', '.join(f'{v:+.3f} eV over the {k}' for k, v in barriers_eV.items())}",
+        interpretation="" if ok else
+        f"This saddle lies below the {low} minimum and cannot be on the way out of it: the "
+        "search ended on another step's saddle. Its height is no barrier.",
+        blind_to="a saddle of another step that is higher than both")
+
+
 def band_has_interior_maximum(energies: ArrayLike, label: str = "band") -> Verdict:
     """Whether the highest image is not an end: otherwise the band has no saddle."""
     peak = max(range(len(energies)), key=lambda i: energies[i])
@@ -224,6 +240,9 @@ START_STRETCH_FRACTION = 1.5
 #: and shortened below this fraction of its shorter one, as crushed: a methyl
 #: flattened because two of its hydrogens are numbered the other way round
 START_SHRINK_FRACTION = 0.75
+#: a saddle this little below an end is level with it, eV: what the forces a search
+#: stops at leave open
+LEVEL_EV = 0.002
 
 
 def band_start_sound(report: Any, start: str, label: str = "band") -> Verdict:

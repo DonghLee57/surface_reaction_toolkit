@@ -46,6 +46,9 @@ MISSES = 2
 #: how far an atom goes on an updated Hessian before the curvature along the mode
 #: is measured, A: updates learn nothing of a mode the steps were across
 UNCHECKED_A = 0.2
+#: a search on a Hessian it was given that meets a force this many times the least so far
+#: has left the saddle the Hessian was meant for
+STRAYED = 3.0
 #: a trust radius under this part of the largest has collapsed
 COLLAPSED = 0.1
 #: steps without a tenth taken off the largest force are a stall
@@ -109,6 +112,19 @@ class TrackedHessian:
             raise ValueError(f"a Hessian of shape {self.h.shape} for {x.size} coordinates")
         self.fresh, self.given = initial is None, initial is not None
         self.age, self.refreshes = HessianAge(), 0
+        self.nearest: tuple = (np.inf,)
+
+    def strayed(self, x: np.ndarray, energy: float, forces: np.ndarray) -> bool:
+        """Whether a given Hessian has led the search away: the force is more than
+        :data:`STRAYED` times the least on the way.  Never of a Hessian computed here."""
+        fmax = max_atom_norm(forces)
+        if self.given and fmax < self.nearest[0]:
+            self.nearest = fmax, x, energy, forces
+        return self.given and fmax > STRAYED * self.nearest[0]
+
+    def back(self, x: np.ndarray, energy: float, forces: np.ndarray) -> tuple:
+        """Where to compute it: here, or of a given one where the force was least."""
+        return self.nearest[1:] if self.given and len(self.nearest) > 1 else (x, energy, forces)
 
     def measure(self, x: np.ndarray) -> None:
         """Compute it at ``x``."""
