@@ -29,6 +29,7 @@ from ..saddles import FollowingSettings
 
 __all__ = [
     "DEFAULT_ACTIVATED_FAMILIES",
+    "ByproductLift",
     "CoadsorptionSettings",
     "CoreactantSettings",
     "EnumerationSettings",
@@ -198,7 +199,11 @@ class NetworkBandSettings:
     the relaxations.  ``connect_intermediates`` joins an edge whose band is not one
     elementary step through its intermediates
     (:func:`~srxnkit.atoms.barrier_between`); its barrier is then the chain's
-    highest saddle and its record has the ``steps``.  ``rate`` is how a step's
+    highest saddle and its record has the ``steps``.  ``identity`` is how the minima on
+    both sides of a saddle are compared with the ends
+    (:func:`~srxnkit.atoms.barrier_between`): with ``"positions"`` a by-product that
+    drifted or a ligand that turned makes another minimum, and the band is not one
+    elementary step; with ``"bond_graph"`` the bonds decide.  ``rate`` is how a step's
     rate is computed from its relaxed endpoints and saddle: a function
     ``rate(initial, saddle, final, calculator, tag=...)`` returning an artifact
     with a ``model`` and verdicts (a harmonic transition-state rate, its
@@ -211,6 +216,7 @@ class NetworkBandSettings:
     neb_settings: Any = None
     refine: str | None = "dimer"
     connect_intermediates: bool = False
+    identity: str = "positions"
     settings: FollowingSettings = FollowingSettings()
     rate: Callable | None = None
     n_workers: int = 1
@@ -220,18 +226,44 @@ class NetworkBandSettings:
             raise ValueError(f"n_workers must be above 0, not {self.n_workers}")
         if self.refine not in (None, "dimer", "eigenvector"):
             raise ValueError("refine must be None, dimer or eigenvector")
+        if self.identity not in ("positions", "bond_graph"):
+            raise ValueError(f"identity must be positions or bond_graph, not {self.identity!r}")
 
 
 @dataclass(frozen=True)
-class SurfaceBandSettings(NetworkBandSettings):
+class ByproductLift:
+    """How far off the surface a molecule stands at the end of a band that takes or
+    releases it: ``lift_A``, and ``lift_step_A`` more on each of ``lift_tries`` when it
+    comes back (``None``: ``lift_A`` more, or 1 angstrom where that is 0).  A molecule
+    lifted far leaves before the atom that makes it whole has come, and the band climbs over
+    a broken bond; with 0 it begins beside the group it reacts with."""
+
+    lift_A: float = LIFT_A
+    lift_step_A: float | None = None
+    lift_tries: int = 3
+
+    def __post_init__(self) -> None:
+        beside = getattr(super(), "__post_init__", None)     # of the record it is part of
+        if beside is not None:
+            beside()
+        if self.lift_A < 0 or (self.lift_step_A is not None and self.lift_step_A <= 0):
+            raise ValueError("lift_A must not be negative, nor lift_step_A 0 or less")
+        if self.lift_tries < 1:
+            raise ValueError(f"lift_tries must be above 0, not {self.lift_tries}")
+
+    def lifts(self) -> list:
+        """The heights to try, in order."""
+        step = self.lift_step_A if self.lift_step_A is not None else self.lift_A or 1.0
+        return [self.lift_A + step * n for n in range(self.lift_tries)]
+
+
+@dataclass(frozen=True)
+class SurfaceBandSettings(ByproductLift, NetworkBandSettings):
     """Settings of :func:`~.compute_surface.network_bands`: bands are run for
-    steps of the activated ``families``; a by-product is lifted ``lift_A`` off
-    the surface at the band's end, up to ``lift_tries`` times further when it
-    re-adsorbs; and those of :class:`NetworkBandSettings`."""
+    steps of the activated ``families``; and those of :class:`ByproductLift` and
+    :class:`NetworkBandSettings`."""
 
     families: Any = DEFAULT_ACTIVATED_FAMILIES
-    lift_A: float = LIFT_A
-    lift_tries: int = 3
 
 
 @dataclass(frozen=True)
@@ -264,9 +296,9 @@ class NetworkExplorationSettings(NetworkBandSettings):
 
 
 @dataclass(frozen=True)
-class SurfaceExplorationSettings(NetworkExplorationSettings):
+class SurfaceExplorationSettings(ByproductLift, NetworkExplorationSettings):
     """Settings of :func:`~.compute_surface.explore_network`: those of
-    :class:`NetworkExplorationSettings`."""
+    :class:`ByproductLift` and :class:`NetworkExplorationSettings`."""
 
 
 @dataclass(frozen=True)

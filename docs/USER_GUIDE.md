@@ -392,6 +392,37 @@ result["bands"]                     # the steps that were computed
 result["guards"].trusted
 ```
 
+A state or a band whose calculation raises does not stop the others: it is left out,
+its record has the `error`, and the verdict `network.computed` fails.  Only an error of the
+clean surface or of a gas molecule is raised, because every level needs them.  A long run is
+kept as it goes, and taken up again where it stopped:
+
+<!-- not run: needs a reactive potential -->
+```python
+result = explore_network(network, surface, {"Cl4Ti": ticl4, "ClH": hcl}, calculator,
+                         workdir="run", resume=True,
+                         identity="bond_graph",     # a by-product that drifted is no other state
+                         lift_A=0.0)                # the band ends with it beside the surface
+```
+
+`resume` reads what is in `workdir` from the same structures, settings, calculator class and
+parameters, and computes the rest, with what raised before.  Two models that say nothing of
+themselves look the same: give each a folder of its own.  A band's record has the structures
+`initial`, `saddle`, `final` and `images`, also written as extended XYZ.  The barriers to
+report come from a better calculator, which begins at those saddles:
+
+<!-- not run: needs a reactive potential -->
+```python
+from srxnkit.networks import read_bands, refine_network_bands
+
+refined = refine_network_bands(read_bands("run"), accurate, fast_calculator=calculator,
+                               workdir="run", resume=True)
+```
+
+Each refined record has `ends_kept`: where it is false, a state of the fast calculator is no
+minimum of the accurate one, and the barrier is of another step.  Levels stay those of the
+fast calculator.
+
 ### 4.4 First images that keep the ligands whole
 
 ```python
@@ -1120,7 +1151,7 @@ Every search and network takes its settings as keywords, or as one frozen record
 | co-reactant on what is left | `networks.coreactant_network` | `networks.CoreactantSettings` | `center`, `reach` |
 | two molecules on one surface | `networks.coadsorbed_network` | `networks.CoadsorptionSettings` | `reach_A`, `allow_radicals` |
 | a network from bare graphs | `networks.enumerate_network` | `networks.EnumerationSettings` | `max_states`, `beam`, `score` |
-| bands of a surface network | `networks.network_bands` | `networks.SurfaceBandSettings` | `neb_settings`, `n_workers` |
+| bands of a surface network | `networks.network_bands` | `networks.SurfaceBandSettings` | `neb_settings`, `identity`, `lift_A`, `n_workers` |
 | bands of a gas network | `networks.gas_network_bands` | `networks.GasBandSettings` | `separation_A`, `n_workers` |
 | all of a surface network | `networks.explore_network` | `networks.SurfaceExplorationSettings` | `max_step_eV`, `bands`, `n_workers` |
 | all of a gas network | `networks.explore_gas_network` | `networks.GasExplorationSettings` | `max_step_eV`, `artn_searches`, `n_workers` |
