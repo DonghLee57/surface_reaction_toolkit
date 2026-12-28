@@ -850,6 +850,25 @@ hapticity.  `decomposition_families`: how the ligands of a bound precursor break
 `ligand_images`, `match_ligands`, `image_report`, and `ConnectionGraph`, the minima
 and saddles found so far with the next pair to join.
 
+### surrogate
+
+Saddles with few evaluations.  `surrogate_saddle_search` learns a surface from the energies
+and forces computed so far, alone or as the difference to a cheap `prior`, and computes one
+structure a round where that says most.  The saddle is accepted by the costly potential
+alone: its force, and its Hessian (two calls for each free coordinate).  For ASE structures
+`atoms.surrogate_transition_state(initial, final, calculator, prior_calculator=...)`; with
+`coordinates="inverse_distances"` structures are compared by their distances.  Worth it
+where one energy takes longer than about a tenth of a second; what was measured, and where
+it gains little, is in `docs/surrogate_ts_report.md`.
+
+The surface is a Gaussian process unless `model=` names another `SurrogateModel`:
+`RandomFourierRegression`, `SplineRegression` or `LastLayerCorrection`, which corrects a cheap
+potential through its own features.  Their cost does not grow with the structures known, but
+they follow only as many numbers as they have functions.  Take the Gaussian process where
+tens of structures are enough, which was every case tried; `docs/surrogate_ts_benchmark_report.md`
+compares them with each other and with the searches on the surface itself.  Every model has
+`update(x, energy, forces)` and `predict(x)`.
+
 ### atoms
 `relax_to_minimum`, `minimum_energy_path`, `find_saddle`, `connected_path`,
 `barrier_between`, `modes_from_calculator`, `relaxed_molecule`: the layers above on
@@ -897,6 +916,7 @@ back.
 | `transition.stationary_order`, 2 or more | a symmetric start holds the path on a mirror plane | displace the start, or follow the second mode |
 | `transition.no_flat_direction` | nothing holds the structure along some direction | freeze it, or say with `rigid` what may move |
 | `transition.connects_endpoints` | the saddle belongs to another step | compare the minima it descends to |
+| `transition.saddle_above_ends` | the search slid onto the saddle of another step, below an end | search again from the band with the calculator the barrier is for |
 | `transition.band_intermediate_minima` | more than one step in the band | `connected_path` |
 | `network.relaxed_graph` | a state is not a minimum of this potential | expected for some states; the network is pruned there |
 | `law.atom_balance` | atoms lost or gained | an error in the input or a family; do not use the network |
@@ -1046,6 +1066,7 @@ The records of the methods go inside these:
 | dimer | `saddles.DimerSettings` | `refine_settings`; `settings` of `SaddleSearchSettings` |
 | eigenvector following | `saddles.EigenvectorFollowingSettings` | the same, with `refine` or `method="eigenvector"` |
 | ARTn | `saddles.ARTnSettings` | the same, with `"artn"`; `explore_settings` |
+| search on a surrogate, and what it assumes | `surrogate.SurrogateSearchSettings`, `surrogate.RegressionSettings` (`FourierSettings`, `LinearSettings`) | `settings`, `regression` of `atoms.surrogate_transition_state` |
 
 ```python
 from dataclasses import replace

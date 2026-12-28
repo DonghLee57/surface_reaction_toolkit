@@ -95,12 +95,12 @@ def _hidden_labels(fig) -> set:
 
 
 def bar_values(ax, bars, texts, *, offset: float = 2.0, **style) -> None:
-    """A text at the end of each bar."""
+    """A text at the end of each bar; of a horizontal one below zero, right of the axis."""
     for bar, text in zip(bars, texts):
         across = bar.get_width() if style.get("horizontal") else bar.get_height()
         middle = (bar.get_y() + bar.get_height() / 2 if style.get("horizontal")
                   else bar.get_x() + bar.get_width() / 2)
-        at = (across, middle) if style.get("horizontal") else (middle, across)
+        at = (max(across, 0.0), middle) if style.get("horizontal") else (middle, across)
         shift = (offset, 0) if style.get("horizontal") else (0, offset)
         ax.annotate(text, at, xytext=shift, textcoords="offset points", fontsize=7.5,
                     ha="left" if style.get("horizontal") else "center",

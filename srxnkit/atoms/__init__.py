@@ -31,6 +31,8 @@
                 :func:`spin_coverage`, whether radicals are beyond it
     gas_phase   a gas molecule isolated in vacuum, relaxed to a true minimum,
                 its modes measured
+    surrogate_path  :func:`surrogate_transition_state`, the saddle between two minima
+                with few calls of a costly calculator
     structure_match  :func:`match_structures`: whether two structures are one,
                 moved, turned and renumbered, and if not, why
 
@@ -57,6 +59,7 @@ if TYPE_CHECKING:
         objective,
         search,
         structure_match,
+        surrogate_path,
         verify,
         vibrations,
     )
@@ -89,6 +92,7 @@ if TYPE_CHECKING:
         relax_to_minimum,
     )
     from .structure_match import StructureMatch, match_structures
+    from .surrogate_path import surrogate_transition_state
     from .verify import classify_stationary_point, descend_and_match
     from .vibrations import modes_from_calculator
 
@@ -108,6 +112,7 @@ __getattr__, __dir__ = on_demand(__name__, {
     "search": ("SADDLE_METHODS", "find_saddle", "minimum_energy_path",
                "relax_to_minimum"),
     "structure_match": ("StructureMatch", "match_structures"),
+    "surrogate_path": ("surrogate_transition_state",),
     "verify": ("classify_stationary_point", "descend_and_match"),
     "vibrations": ("modes_from_calculator",),
 })
@@ -153,6 +158,8 @@ __all__ = [
     "search",
     "spin_coverage",
     "structure_match",
+    "surrogate_path",
+    "surrogate_transition_state",
     "unwrap_to",
     "verify",
     "vibrations",

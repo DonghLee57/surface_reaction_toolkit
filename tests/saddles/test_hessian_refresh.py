@@ -143,3 +143,24 @@ def test_a_mode_that_has_become_a_stiff_bond_is_not_climbed():
             assert found.converged, (start, every_n, found.reason)
             curvatures = np.linalg.eigvalsh(finite_difference_hessian(turning, found.x)[0])
             assert np.count_nonzero(curvatures < 0.0) == 1, (start, every_n, curvatures)
+
+
+def turned(hessian, scale, rng):
+    """``scale`` times ``hessian``, its axes turned by some tens of degrees."""
+    a = rng.normal(size=(3, 3))
+    q, _ = np.linalg.qr(np.eye(3) + 0.5 * (a - a.T))
+    return scale * q @ hessian @ q.T
+
+
+def test_a_search_led_astray_goes_back_to_where_the_force_was_least():
+    """From beside the saddle, with a Hessian that is soft and turned: the search used to
+    compute its own where it had been led, and did not come back."""
+    saddle = np.zeros(3)
+    true, _ = finite_difference_hessian(morse_pair, saddle)
+    for seed in (2, 3, 12, 14, 15, 18):
+        rng = np.random.default_rng(seed)
+        x0 = saddle + 0.15 * rng.normal(size=3) / 3**0.5
+        found = eigenvector_following(morse_pair, x0, fmax=FMAX, max_steps=100,
+                                      initial_hessian=turned(true, 0.1, rng))
+        assert found.converged and np.allclose(found.x, saddle, atol=0.02), seed
+        assert found.force_calls <= 30

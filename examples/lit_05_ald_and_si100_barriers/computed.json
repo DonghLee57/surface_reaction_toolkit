@@ -1,0 +1,110 @@
+[
+ {
+  "step": "TMA_OH_adduct",
+  "what": "TMA + Al-OH -> adduct",
+  "potential": "sevennet:7net-omni",
+  "barrier_eV": null,
+  "over_separated_eV": null,
+  "reaction_eV": -0.5234,
+  "imaginary_modes": null,
+  "reached": null,
+  "trusted": true,
+  "joins": null
+ },
+ {
+  "step": "TMA_OH_methane",
+  "what": "adduct -> Al-O-AlMe2 + CH4",
+  "potential": "sevennet:7net-omni",
+  "barrier_eV": 0.2303,
+  "over_separated_eV": null,
+  "reaction_eV": -1.1913,
+  "imaginary_modes": 1,
+  "reached": "final and initial",
+  "trusted": true,
+  "joins": true
+ },
+ {
+  "step": "H2O_AlMe_adduct",
+  "what": "H2O + Al-CH3 -> adduct",
+  "potential": "sevennet:7net-omni",
+  "barrier_eV": null,
+  "over_separated_eV": null,
+  "reaction_eV": -0.6696,
+  "imaginary_modes": null,
+  "reached": null,
+  "trusted": true,
+  "joins": null
+ },
+ {
+  "step": "H2O_AlMe_methane",
+  "what": "adduct -> Al-OH + CH4",
+  "potential": "sevennet:7net-omni",
+  "barrier_eV": 0.4126,
+  "over_separated_eV": null,
+  "reaction_eV": -0.7917,
+  "imaginary_modes": 1,
+  "reached": "final and initial",
+  "trusted": true,
+  "joins": true
+ },
+ {
+  "step": "DIPAS_OH_amine",
+  "what": "DIPAS + Si-OH -> amine",
+  "potential": "sevennet:7net-omni",
+  "barrier_eV": 0.3744,
+  "over_separated_eV": 0.1846,
+  "reaction_eV": -0.46,
+  "imaginary_modes": 1,
+  "reached": "None and initial",
+  "trusted": true,
+  "joins": true
+ },
+ {
+  "step": "DIPAS_OH_H2",
+  "what": "DIPAS + Si-OH -> H2",
+  "potential": "sevennet:7net-omni",
+  "barrier_eV": 1.3575,
+  "over_separated_eV": 1.3002,
+  "reaction_eV": -0.9198,
+  "imaginary_modes": 1,
+  "reached": "final and initial",
+  "trusted": true,
+  "joins": true
+ },
+ {
+  "step": "SiH4_one_dimer",
+  "what": "SiH4 on one dimer",
+  "potential": "sevennet:7net-nano",
+  "barrier_eV": 0.3025,
+  "over_separated_eV": 0.1035,
+  "reaction_eV": -1.0355,
+  "imaginary_modes": 1,
+  "reached": "final and initial",
+  "trusted": true,
+  "joins": true
+ },
+ {
+  "step": "SiH4_two_dimers",
+  "what": "SiH4 across two dimers",
+  "potential": "sevennet:7net-nano",
+  "barrier_eV": 0.253,
+  "over_separated_eV": 0.0653,
+  "reaction_eV": -0.9772,
+  "imaginary_modes": 1,
+  "reached": "final and initial",
+  "trusted": true,
+  "joins": true
+ },
+ {
+  "step": "Si2H6_one_dimer",
+  "what": "Si2H6 on one dimer",
+  "potential": "sevennet:7net-nano",
+  "barrier_eV": 0.1703,
+  "over_separated_eV": -0.2854,
+  "reaction_eV": -0.9143,
+  "imaginary_modes": 1,
+  "reached": "final and final",
+  "trusted": true,
+  "joins": false
+ }
+]

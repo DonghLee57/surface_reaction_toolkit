@@ -4,6 +4,19 @@
 
 ### Added
 
+- `surrogate`, a layer between `paths` and `atoms`: a Gaussian process with derivatives, on
+  Cartesian coordinates or inverse distances, alone or on top of a cheap potential, and a
+  search for a saddle on it, a band and then a saddle walk, that computes one structure a
+  round. `atoms.surrogate_transition_state` for ASE structures.
+  `benchmarks/bench_surrogate_ts.py`, `docs/surrogate_ts_report.md`.
+- `surrogate.SurrogateModel`, what every learned surface has, and three linear ones beside the
+  Gaussian process: random Fourier features, splines and products of coordinates, and a
+  correction of the last layer of a cheap network. `surrogate_saddle_search(model=...)`
+  takes any of them. `benchmarks/compare_ts_methods.py`,
+  `docs/surrogate_ts_benchmark_report.md`.
+- `examples/lit_01` to `lit_05`: published counts, buried volumes, mechanisms and barriers
+  beside those of srxnkit, with the source of every expected value
+  (`docs/BENCHMARKS.md`, tier 3).
 - `networks.msdep_handoff`: computed surface steps and the room of surface species as one
   checked JSON file for `msdep` (`srxnkit-msdep-handoff/1.0`).
 - `srxnkit.graphs.roles`: what each atom is there for (`StructureRoles`, `AtomRole`),
@@ -59,6 +72,8 @@
 
 ### Changed
 
+- The search over bond changes counts the electrons that stay unpaired once for each
+  arrangement of bonds: steps with ozone are found in a third of the time.
 - `surfaces.relax_candidates` also takes the arrangements of `coverage_candidates`:
   any `CandidateSet` (a slab, its sites, candidates with what is adsorbed last).
 - The continuous integration lints `examples/` and installs the `plot` extra by name.
@@ -71,6 +86,12 @@
 
 ### Fixed
 
+- `saddles.eigenvector_following` with a Hessian it was given, another potential's in
+  `atoms.refine_barrier_with_calculator`: when that leads away from the saddle, the search
+  goes back to where the force was least before it computes its own. It went on from where
+  it had been led, and could end on the saddle of another step.
+- `transition.saddle_above_ends`: a saddle below one of the ends it is quoted between is a
+  failure. It was reported as trusted, with a warning.
 - `atoms.connected_path`: a highest image with bonds that neither end has is relaxed, and
   where it keeps them it joins the chain as an intermediate. Before, the search was sent to
   a saddle from inside a shallow minimum and did not converge.
