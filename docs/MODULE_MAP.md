@@ -1,7 +1,7 @@
 # Module map
 
-What each module answers and which function to call: 134 modules, 21.8 k lines
-of code (33.5 k with docstrings and comments), and 415 lines of C++.  Look here before writing a helper; change the entry with the code.
+What each module answers and which function to call: 138 modules, 23.2 k lines
+of code (35.4 k with docstrings and comments), and 415 lines of C++.  Look here before writing a helper; change the entry with the code.
 
 ## Where things are
 
@@ -19,7 +19,7 @@ of code (33.5 k with docstrings and comments), and 415 lines of C++.  Look here 
 | `atoms` | 2965 | all of the above on ASE structures, with artifacts; machine-learned potentials by name; are two structures one |
 | `surfaces` | 4186 | slabs, sites, coordination, dangling bonds, placement, candidates, coverage; whether a molecule fits, how much room it takes, what an inhibitor blocks |
 | `networks` | 2527 | a network generated, relaxed, pruned, banded, drawn |
-| `studio`, `studio_ops` | 758 | beside the layers, imported by none: a page in the browser (`studio_ui.html`) that shows and edits structures; its edits on plain structures |
+| `studio`, `studio_ops`, `studio_workflow`, `studio_tasks`, `studio_runner`, `studio_jobs` | 2153 | beside the layers, imported by none: a page in the browser (`studio_ui.html`) that shows and edits structures and runs workflows; its edits on plain structures; what a workflow may hold; what each step calls; a workflow run without a browser (`python -m srxnkit.studio_runner`); runs in the background, one at a time |
 
 ## Scope
 

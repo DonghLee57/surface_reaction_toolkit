@@ -616,7 +616,58 @@ ssh -L 8765:localhost:8765 user@host
 - **Who can reach it.**  Nothing outside the folder is read or written, and only this
   computer is answered.  Others with an account on it can reach the port: `--token` asks
   for a secret that is in the address it prints.  `--host` opens it to the network,
-  unencrypted; prefer `ssh`.
+  unencrypted; prefer `ssh`.  `--read-only` saves nothing and runs nothing.
+
+**Run: steps one after another, in the background.**  Under *Run*, choose a kind of step and
+*Add Step*, fill in what is marked with `*`, name the folder `runs/<name>` and press *Run
+Workflow*.  One run goes at a time and the others wait; each can be canceled, with every
+process it started.  *Open Result* shows its verdicts, table and structures.
+
+| Step | What it calls | Structures for later steps |
+|---|---|---|
+| `generate_slabs` | `surfaces.generate_slabs` | `slab`, `slabs` |
+| `surface_sites_and_sterics` | `surfaces.find_adsorption_sites`, `find_dangling_bonds` or `find_groups`; `coordination_numbers`, `buried_volume`, `evaluate_precursor_blocking` | `structure` |
+| `place_adsorbates` | `surfaces.adsorption_candidates`, `bidentate_candidates`, `dissociated_candidates` or `coverage_candidates` | `candidates`, `first` |
+| `reaction_network` | `networks.half_reaction_network`, `coreactant_network`, `decomposition_network` or `gas_phase_network`; `geometry.network_structures` | `structures` |
+| `relax_structures` | `surfaces.relax_candidates` when the clean slab is given, else `atoms.relax_to_minimum` | `relaxed`, `lowest` |
+| `minimum_energy_path` | `atoms.minimum_energy_path`, `atoms.refine_barrier_with_calculator` | `band`, `saddle`, `initial`, `final` |
+| `export_handoff` | `networks.msdep_handoff` | none: `data/handoff.json` |
+
+A workflow is a JSON file, from *Export workflow.json* or written by hand:
+
+```json
+{"schema_version": "srxnkit.workflow.v1", "name": "N on Cu(100)", "out_dir": "runs/my_job",
+ "steps": [
+  {"task": "generate_slabs", "parameters": {"element": "Cu", "crystal": "fcc", "a_A": 3.61,
+    "miller": [1, 0, 0], "repeat": [2, 2], "fixed_layers": 2}},
+  {"task": "place_adsorbates", "parameters": {"slab": "$step.0.slab", "molecule": "$molecule.N"}},
+  {"task": "relax_structures", "parameters": {"structures": "$step.1.candidates",
+    "slab": "$step.0.slab", "calculator": "emt"}}]}
+```
+
+- **Structures** are files below the folder, written with `/` on every system; what an
+  earlier step made, `$step.<number from 0>.<name>`; or a small molecule of ASE,
+  `$molecule.CO`.  `[2]` at the end takes the third frame.
+- **Without a browser**, the same on Windows and Linux:
+
+  ```sh
+  python -m srxnkit.studio_runner runs/my_job/workflow.json
+  python -m srxnkit.studio_runner workflow.json --root my_folder
+  ```
+
+  A `workflow.json` in the folder of its results knows where its paths start; for any other
+  it is the folder you are in, or `--root`.  Running again replaces the files of the last
+  run and no others.  The exit code is 0 when every step ran, 1 when one failed, 2 when the
+  workflow is refused.  Whether to believe the result is `trusted` in `manifest.json`.
+- **What it writes**: `manifest.json`, `workflow.json` with every default filled in,
+  `run.log`, `job_status.json`, `data/results.json`, `data/table.csv` and
+  `structures/step<number>_<name>.extxyz`.
+- **What a workflow cannot do**: name a command, a Python module, a file of weights or a
+  path outside the folder.  Calculators go by name: `emt`, `sevennet:7net-omni`,
+  `mace:medium`, `chgnet`, `mattersim`, those that are installed; the first use of a model
+  can download it.  For your own calculator call the functions from Python.
+- **When the server ends**, its runs end with it.  For days of computing use the command
+  above.
 
 The edits are plain functions in `srxnkit.studio_ops`, for use without a browser:
 

@@ -841,3 +841,11 @@ in `docs/surrogate_ts_report.md`.
 | F121 | Cu exchange, start 4, no prior | not found in 80 evaluations: one image strays where atoms overlap, 2 to 7 eV above the ends, and is computed there again and again | found: that is under the cap of 10 eV, so the image is not taken back | nothing: a remedy chosen on a reported case would not be tested by it; a prior, or inverse distances, avoid it | none; it says `converged=False` | open |
 | F122 | LEPS in space, evaluations spent as the order check refused the point | `TypeError` in place of a result | found: the last structure had taken the place of a known one, and the surface was returned without a new fit | the surface is fitted before it is returned; no round begins with no evaluation left | `test_no_success_is_claimed_without_the_evidence` | fixed |
 | F123 | Muller-Brown in two steps on splines, starts 3 and 4 | not found in 80 evaluations; the misfit had grown to 681 times the noise | found: structures evaluated beyond the knots, where there is no function, could only be taken for misfit | the knots are continued to such a structure and the model is conditioned anew (12 of 12 starts after it, 10 before) | `test_what_a_model_cannot_be` | fixed |
+
+## C29: workflows from the browser
+
+Every task of `srxnkit.studio_runner` on small cells (Cu, Pt, EMT).
+
+| No. | Where | What went wrong | Cause | What was done | Held by | State |
+|---|---|---|---|---|---|---|
+| F124 | `buried_volume` of a top site of Cu(100), 2x2, two layers | `ZeroDivisionError`; at 1e-7 from a half turn no error, but a matrix 0.1 away from a rotation | found: the nearest atom lies below the site but for 1e-9 of round-off; `rotation_onto` took this for no half turn and divided by 1 + cos, which is zero there | near a half turn 1/(1 + cos) is computed as (1 - cos)/sin^2, and within 1e-8 of it the turn is taken as a half turn | `test_nearly_opposite_directions_are_no_division_by_zero` | fixed |
