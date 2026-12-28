@@ -30,6 +30,12 @@ def test_connection_is_judged_side_by_side():
     assert g.connects_endpoints(None).severity is Severity.INFO
 
 
+def test_a_saddle_below_an_end_does_not_join_it():
+    assert g.saddle_above_ends(dict(initial=0.4, final=0.0)).severity is Severity.PASS
+    below = g.saddle_above_ends(dict(initial=-0.061, final=0.004))
+    assert below.severity is Severity.FAIL and "initial minimum" in below.interpretation
+
+
 def test_a_mode_without_curvature_beyond_the_rigid_ones_is_a_ridge():
     assert g.no_flat_direction([-45.0, 2e-3, 1.9, 80.0], 1).severity is Severity.PASS
     ridge = g.no_flat_direction([-45.0, -1e-4, 2e-3, 80.0], 1)

@@ -897,6 +897,7 @@ back.
 | `transition.stationary_order`, 2 or more | a symmetric start holds the path on a mirror plane | displace the start, or follow the second mode |
 | `transition.no_flat_direction` | nothing holds the structure along some direction | freeze it, or say with `rigid` what may move |
 | `transition.connects_endpoints` | the saddle belongs to another step | compare the minima it descends to |
+| `transition.saddle_above_ends` | the search slid onto the saddle of another step, below an end | search again from the band with the calculator the barrier is for |
 | `transition.band_intermediate_minima` | more than one step in the band | `connected_path` |
 | `network.relaxed_graph` | a state is not a minimum of this potential | expected for some states; the network is pruned there |
 | `law.atom_balance` | atoms lost or gained | an error in the input or a family; do not use the network |
