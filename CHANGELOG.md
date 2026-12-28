@@ -78,6 +78,10 @@
   and computes the Hessian again when the updates have its sign wrong; after that it follows
   a mode that is unstable where it now is. Before, it could climb a stiff bond by 5 eV.
   `bofill_update` is now in `saddles.tracked_hessian`.
+- `atoms.find_saddle` and `connected_path` leave several soft imaginary modes one after the
+  other, start each search on the Hessian of the analysis, and end it with the dimer where
+  the surface is flat. Before, one push was made, with a new Hessian every 10 steps.
+  `saddles.leave_extra_negative_modes` takes `initial_hessian`.
 - `find_groups` on a slab with an inhibitor on it: the atoms of the inhibitor lifted the
   mean height above the groups, and none was found on the upper side. When the slab
   carries roles, the sides are now those of the solid.

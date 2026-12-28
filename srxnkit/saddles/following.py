@@ -340,6 +340,7 @@ def leave_extra_negative_modes(objective: Callable, x_saddle: np.ndarray,
                                delta_A: float = DEFAULT_SEPARATION_A,
                                curvature_floor_eV_A2: float = 1.0e-4,
                                soft_direction: ArrayLike | None = None,
+                               initial_hessian: np.ndarray | None = None,
                                rigid: str = "none") -> SaddleResult:
     """The first-order saddle beside a higher-order one along its soft modes.
 
@@ -359,7 +360,10 @@ def leave_extra_negative_modes(objective: Callable, x_saddle: np.ndarray,
     it, of the sign given, and eigenvector following from there. A
     mass-weighted vibrational analysis sees a hydrogen torsion's negative
     curvature where the Cartesian Hessian's is below any floor that clears
-    its noise, so the caller that ran one passes the mode it found.
+    its noise, so the caller that ran one passes the mode it found, and its
+    Hessian as ``initial_hessian``: the search starts on it, and computes
+    another when it stops describing the surface, not every
+    ``recompute_every`` steps.
     Without a converged result in a cycle the search stops there, with
     ``reason`` saying so and ``x`` the point it could not leave.
     """
@@ -379,7 +383,9 @@ def leave_extra_negative_modes(objective: Callable, x_saddle: np.ndarray,
         step = displacement_A * soft / max_atom_norm(soft)
         result = eigenvector_following(obj, x + step, order=1, mode_hint=reaction,
                                        fmax=fmax, max_steps=max_steps,
-                                       recompute_every=recompute_every, delta_A=delta_A,
+                                       initial_hessian=initial_hessian,
+                                       recompute_every=recompute_every
+                                       if initial_hessian is None else 0, delta_A=delta_A,
                                        curvature_floor_eV_A2=curvature_floor_eV_A2,
                                        rigid=rigid)
         return replace(result, force_calls=obj.calls - start_calls,
