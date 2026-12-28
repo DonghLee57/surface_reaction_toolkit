@@ -71,7 +71,9 @@ saddle lies H-Al(=CH2)CH3; from there methane leaves over 0.29 eV. The highest p
 
 The exit code is 0 when every check passed. Not every step gives a barrier: the loss of
 propene from Ti(OiPr)3 (`S5`) with 7net-nano-6.0 leads over a point with two imaginary
-modes, whose number is no barrier. The run then says so and exits with 1.
+modes, whose number is no barrier, and an intermediate that 7net-mf-ompa does not have. The
+run then says so and exits with 1. A search by hand with 7net-mf-ompa found one step over
+2.24 eV (`docs/CASE_LOG.md`, F114).
 
 ## Reading the output
 

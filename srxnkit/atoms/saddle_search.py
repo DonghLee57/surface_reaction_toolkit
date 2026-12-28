@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from ..saddles import (
+    DimerSettings,
     SaddleResult,
     artn_search,
     dimer_search,
@@ -53,6 +54,12 @@ __all__ = [
 #: the push along a soft extra mode, and the force the search from it meets
 SOFT_PUSH_A = 0.1
 SOFT_FMAX = 0.002
+#: steps of the search from a push, and of the dimer that ends it where it stalls
+SOFT_STEPS = 100
+#: pushes one after the other, each from the best point so far
+MAX_PUSHES = 3
+#: a point of the same order counts as nearer when it is lower by this
+LOWER_EV = 1.0e-3
 
 
 def run_saddle_search(method: str, counted: CountedObjective, x0: np.ndarray,
@@ -78,48 +85,74 @@ def _classified(objective, x, *, kind, delta_A, floor_meV, label):
     return found, report
 
 
+def _pushed(counted: CountedObjective, saddle: SaddleResult, modes, sign: float,
+            kind: str, fmax: float) -> SaddleResult:
+    """The search from ``saddle`` pushed along its softest extra imaginary mode.
+
+    Eigenvector following starts on the Hessian of the analysis. Where a flat
+    surface keeps it from ``SOFT_FMAX`` but it has come down with its mode still
+    unstable, the dimer goes on from there to ``fmax``."""
+    reaction, soft = (modes.cartesian()[i].ravel()
+                      for i in np.argsort(modes.energies("meV"))[:2])
+    moved = leave_extra_negative_modes(
+        counted, saddle.x, reaction, soft_direction=sign * soft,
+        displacement_A=SOFT_PUSH_A, fmax=min(fmax, SOFT_FMAX), max_steps=SOFT_STEPS,
+        initial_hessian=modes.hessian["hessian_eV_per_A2"], rigid=kind)
+    if moved.converged or moved.curvature_eV_A2 >= 0.0 or \
+            moved.energy_eV > saddle.energy_eV:
+        return moved
+    ended = dimer_search(counted, moved.x, moved.mode,
+                         DimerSettings(fmax=fmax, max_steps=SOFT_STEPS), rigid=kind)
+    return replace(ended, steps=moved.steps + ended.steps,
+                   escaped_modes=int(ended.converged))
+
+
 def first_order_saddle(objective: AtomsObjective, saddle: SaddleResult, kind: str, *,
                        delta_A: float, floor_meV: float, label: str,
                        settings_fmax: float) -> tuple:
-    """``saddle`` verified, and moved off a soft extra imaginary mode.
+    """``saddle`` verified, and moved off its soft extra imaginary modes.
 
     Returns ``(saddle, verification, report)``. When the vibrational
     analysis counts more than one imaginary mode, the softest extra one --
     in Cartesian displacements, as the analysis found it -- is pushed along
     by ``SOFT_PUSH_A`` both ways, and eigenvector following
     (:func:`~srxnkit.saddles.leave_extra_negative_modes`) converges
-    each to ``SOFT_FMAX``. The analysis is repeated at each; the one with the
-    fewest imaginary modes, then the lowest energy, replaces ``saddle`` if it
-    has fewer than it and is no higher. Either way the report says what was
-    tried.
+    each to ``SOFT_FMAX``, or on a flat surface the dimer to
+    ``settings_fmax``. The analysis is repeated at each. The one with the
+    fewest imaginary modes, then the lowest energy, is the next to be pushed
+    if it still has an extra one, ``MAX_PUSHES`` times at most and as long as
+    the order or the energy falls; it replaces ``saddle`` if it has fewer
+    than it and is no higher. Either way the report says what was tried.
     """
-    found, report = _classified(objective, saddle.x, kind=kind, delta_A=delta_A,
-                                floor_meV=floor_meV, label=label)
-    modes = found.pop("modes")
-    if found["order"] <= 1:
-        return saddle, found, report
-    energies = modes.energies("meV")
-    ranked = np.argsort(energies)
-    reaction, soft = (modes.cartesian()[i].ravel() for i in ranked[:2])
+    common = dict(kind=kind, delta_A=delta_A, floor_meV=floor_meV, label=label)
+    first, report = _classified(objective, saddle.x, **common)
+    modes = first.pop("modes")
+    if first["order"] <= 1:
+        return saddle, first, report
     counted = CountedObjective(objective, RigidProjector(kind))
-    trials = []
-    for sign in (1.0, -1.0):
-        moved = leave_extra_negative_modes(
-            counted, saddle.x, reaction, soft_direction=sign * soft,
-            displacement_A=SOFT_PUSH_A, fmax=min(settings_fmax, SOFT_FMAX), rigid=kind)
-        if not moved.converged or moved.energy_eV > saddle.energy_eV + 1.0e-4:
-            continue
-        again, second = _classified(objective, moved.x, kind=kind, delta_A=delta_A,
-                                    floor_meV=floor_meV, label=label)
-        again.pop("modes")
-        trials.append((again["order"], moved.energy_eV, moved, again, second))
-    best = min(trials, key=lambda t: t[:2]) if trials else None
-    kept = best is not None and best[0] < found["order"]
-    detail = (f"{label}: {found['order']} imaginary modes "
-              f"({', '.join(f'{v:.2f}' for v in found['imaginary_meV'])} meV); ")
+    here, found, checked, steps, pushes = saddle, first, report, 0, 0
+    while found["order"] > 1 and pushes < MAX_PUSHES:
+        pushes += 1
+        trials = []
+        for sign in (1.0, -1.0):
+            moved = _pushed(counted, here, modes, sign, kind, settings_fmax)
+            steps += moved.steps
+            if moved.converged and moved.energy_eV <= here.energy_eV + 1.0e-4:
+                trials.append((moved, *_classified(objective, moved.x, **common)))
+        best = min(trials, key=lambda t: (t[1]["order"], t[0].energy_eV), default=None)
+        if best is None or not (
+                best[1]["order"] < found["order"] or
+                best[1]["order"] == found["order"]
+                and best[0].energy_eV < here.energy_eV - LOWER_EV):
+            break
+        here, found, checked = best
+        modes = found.pop("modes")
+    kept = found["order"] < first["order"]
+    detail = (f"{label}: {first['order']} imaginary modes "
+              f"({', '.join(f'{v:.2f}' for v in first['imaginary_meV'])} meV); ")
     if kept:
-        detail += (f"pushed {SOFT_PUSH_A} A along the softest extra one: "
-                   f"{best[0]} at {best[1] - saddle.energy_eV:+.2e} eV")
+        detail += (f"pushed {SOFT_PUSH_A} A along the softest extra one, {pushes} in turn: "
+                   f"{found['order']} at {here.energy_eV - saddle.energy_eV:+.2e} eV")
     else:
         detail += "the pushes along the softest extra one gave no saddle of lower order"
     note = Verdict(
@@ -130,19 +163,21 @@ def first_order_saddle(objective: AtomsObjective, saddle: SaddleResult, kind: st
                        "second imaginary mode of a few meV beside the reaction mode: "
                        "the same transition state in an eclipsed rotamer, a fraction "
                        "of a meV higher. A search started symmetrically, or stopped "
-                       "at a force the torsion never exceeds, does not leave it.",
+                       "at a force the torsion never exceeds, does not leave it. "
+                       "Neither does one on a ridge that falls slowly along the "
+                       "motion of a loose fragment, where the saddle can be lower "
+                       "by 0.1 eV.",
         blind_to="an extra imaginary mode that is a second reaction: the saddle "
                  "the push finds is kept only if it is no higher and has fewer "
                  "imaginary modes")
     if not kept:
         report.add(note)
-        return saddle, found, report
-    _, _, moved, again, second = best
-    second.add(note)
-    saddle = replace(moved, method=saddle.method, steps=saddle.steps + moved.steps,
+        return saddle, first, report
+    checked.add(note)
+    saddle = replace(here, method=saddle.method, steps=saddle.steps + steps,
                      force_calls=saddle.force_calls + counted.calls,
                      history=saddle.history, start_energy_eV=saddle.start_energy_eV)
-    return saddle, again, second
+    return saddle, found, checked
 
 
 def saddle_record(objective: AtomsObjective, saddle: SaddleResult, kind: str,

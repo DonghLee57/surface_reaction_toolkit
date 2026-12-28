@@ -63,6 +63,16 @@ def test_a_saddle_of_higher_order_is_left_or_rejected(k, q, method):
         assert not got["saddle"]["converged"] or got["verification"]["order"] > 1
 
 
+def test_soft_extra_modes_are_left_one_after_the_other():
+    """The reaction along x at the top of two soft double wells: a push leaves one of
+    them only, and what it reaches, still of second order, is pushed again."""
+    got = _search([-2, -0.2, -0.1], [1, 0.1, 0.1], "dimer")
+    x = got["atoms"].positions[0]
+    assert got["trusted"] and got["verification"]["order"] == 1
+    np.testing.assert_allclose(np.abs(x), [0.0, np.sqrt(0.5), 0.5], atol=0.03)
+    assert got["saddle"]["energy_eV"] == pytest.approx(-0.1 / 4 - 0.1 / 16, abs=1e-4)
+
+
 @every("method", METHODS)
 @every("k,q", [([-2, 0, 2], [1, 0, 0]), ([0, 0, 0], [0, 0, 0])],
        ids=["ridge", "plane"])
