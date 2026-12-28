@@ -116,8 +116,8 @@ def numbers(value):
         yield value
 
 
-def test_there_are_seven_numbered_examples_and_five_from_the_literature():
-    assert len(NUMBERED) == 12
+def test_there_are_ten_numbered_examples_and_five_from_the_literature():
+    assert len(NUMBERED) == 15
     assert sum(n.startswith("lit_") for n in NUMBERED) == 5
 
 
