@@ -631,7 +631,7 @@ process it started.  *Open Result* shows its verdicts, table and structures.
 | `reaction_network` | `networks.half_reaction_network`, `coreactant_network`, `decomposition_network` or `gas_phase_network`; `geometry.network_structures` | `structures` |
 | `relax_structures` | `surfaces.relax_candidates` when the clean slab is given, else `atoms.relax_to_minimum` | `relaxed`, `lowest` |
 | `minimum_energy_path` | `atoms.minimum_energy_path`, `atoms.refine_barrier_with_calculator` | `band`, `saddle`, `initial`, `final` |
-| `export_handoff` | `networks.msdep_handoff` | none: `data/handoff.json` |
+| `export_handoff` | `export.msdep_handoff` | none: `data/handoff.json` |
 
 A workflow is a JSON file, from *Export workflow.json* or written by hand:
 
@@ -839,6 +839,7 @@ With real potentials the two lines are `load_umlip("sevennet:7net-nano")` and
 | a barrier, a minimum, a saddle | `atoms` |
 | slabs, sites, adsorbed molecules | `surfaces` |
 | a reaction network, generated, computed and drawn | `networks` |
+| computed steps in a file for a kinetics code | `export` |
 | the structure of a bond graph | `geometry` |
 | the reason a result is not trusted | `validation` |
 
@@ -921,6 +922,22 @@ compares them with each other and with the searches on the surface itself.  Ever
 `update(x, energy, forces)` and `predict(x)`.
 
 ### atoms
+
+`force_bias_walk` moves every atom at once, more often along its force than against it (tfMC),
+and refuses no step; `collect_rearrangements` relaxes a structure of the walk every so often
+and keeps each change of bonds as a pair of minima, which `minimum_energy_path` takes.  It is
+a search: steps of the walk are no time.  It takes the frames of molecular dynamics as well:
+
+<!-- not run: thousands of evaluations; tests/test_tfmc.py runs the same on N on Cu(100) -->
+```python
+from srxnkit.atoms import (
+    ForceBiasSettings, collect_rearrangements, force_bias_walk, minimum_energy_path)
+
+walk = force_bias_walk(atoms, calculator, 4000, ForceBiasSettings(temperature_K=700.0))
+for pair in collect_rearrangements(walk, calculator, check_every=200)["candidates"]:
+    path = minimum_energy_path(pair["initial"], pair["final"], calculator)
+```
+
 `relax_to_minimum`, `minimum_energy_path`, `find_saddle`, `connected_path`,
 `barrier_between`, `modes_from_calculator`, `relaxed_molecule`: the layers above on
 any ASE structure and calculator, each with its checks and its artifact.

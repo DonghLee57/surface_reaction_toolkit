@@ -241,7 +241,12 @@ TASKS: dict[str, dict] = {
             level_of_theory=_text("Level of theory (empty: the calculator)"),
             channel=_choice("Channel", ("a_exchange", "b_clean", "decomp", "impurity_burn",
                                         "adsorption"), "a_exchange"),
-            mechanism_tag=_text("Mechanism of the paths", r"[\w.+-]+", default="path"),
+            precursor=_text("Precursor"), reactant=_text("Co-reactant"),
+            surface_model=_text("Model of the surface"),
+            mechanism_tag=_choice("Mechanism of the paths", (
+                "protonolysis", "beta_h_imine", "gamma_h_alkene", "alpha_h_carbide",
+                "metallaziridine", "cn_co_cleavage", "homolysis", "tfmc_discovered", "other"),
+                "other"),
             count_ways=_yes("Count the equivalent ways of a path (slow on a slab)", False),
             step=_whole("Only this step (empty: all before)")),
         main=("system", "channel"),

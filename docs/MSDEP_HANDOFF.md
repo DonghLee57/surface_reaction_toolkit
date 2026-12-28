@@ -43,12 +43,20 @@ below; when one of these names changes, `msdep` has to follow.
 
 `msdep` can also take computed steps as a file instead of importing anything:
 
-    python -m srxnkit.networks.msdep_handoff request.json -o handoff.json
+    python -m srxnkit.export.msdep_handoff request.json -o handoff.json
 
-`networks.msdep_handoff.build_handoff` adds to a request what the structures and bond graphs
+`export.msdep_handoff.build_handoff` adds to a request what the structures and bond graphs
 say (imaginary modes, the checks a barrier passes, equivalent ways, the room of each
 species); it computes nothing with a potential and fills nothing in.  A step that was not
 computed stays empty and does not converge.  The format is `srxnkit-msdep-handoff/1.0`.
+
+Beside `schema_version` a file has `system`, `precursor`, `reactant`, `surface_model`,
+`level_of_theory`, `provenance`; `steric_primitives`, the room of each species by its name;
+and `reactions`.  `steps` and `species_sterics` hold the same again under the names that the
+loader of `msdep` asks for, and can go once it reads the others.  `converged` of a reaction is
+true only when every check of its `verdict` passed.  `mechanism_tag` is one of
+`export.msdep_handoff.MECHANISMS`; one without a name there is `other`, with its name in
+`mechanism_detail`.  `ts_xyz_path` is relative to the folder the request was read from.
 
 ## What to import
 

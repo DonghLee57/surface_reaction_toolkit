@@ -1,6 +1,6 @@
 # Examples
 
-The first seven show one part of the library each, on small systems with EMT, an
+The first ten show one part of the library each, on small systems with EMT, an
 analytic potential, or no energy at all, and check their own results. They
 and the five from the literature write the same set of files.
 
@@ -13,6 +13,9 @@ and the five from the literature write the same set of files.
 | [05_connected_path_and_matching](05_connected_path_and_matching/README.md) | the lowest way through several minima; when two structures are one | `connected_path`, `match_structures` |
 | [06_acceleration_and_parallelism](06_acceleration_and_parallelism/README.md) | compiled loops, threads, processes, and when none are started | `accelerated`, `set_threads`, `n_workers`, `effective_workers` |
 | [07_intraligand_decomposition](07_intraligand_decomposition/README.md) | how precursors on a surface fall apart, and barriers by two potentials | `decomposition_network`, `step_ends`, `load_umlip`, `refine_barrier_with_calculator` |
+| [08_surrogate_and_force_bias_search](08_surrogate_and_force_bias_search/README.md) | transition states with few evaluations on a GP surrogate; rearrangements found by force-biased walks | `surrogate_transition_state`, `surrogate_saddle_search`, `force_bias_walk`, `collect_rearrangements` |
+| [09_sterics_sites_and_handoff](09_sterics_sites_and_handoff/README.md) | $B_2$ exclusion radii, site spacing $g(r)$, precursor blocking, and one checked kinetics handoff | `pairwise_exclusion_radius`, `site_spacing`, `evaluate_precursor_blocking`, `build_handoff` |
+| [10_declarative_studio_workflows](10_declarative_studio_workflows/README.md) | portable `workflow.json` pipelines executed headlessly across Windows and Linux | `task_catalog`, `validated_workflow`, `run_workflow` |
 
 Coverages at a pressure and deposition cycles are not here: they belong to `msdep`
 ([docs/MSDEP_HANDOFF.md](../docs/MSDEP_HANDOFF.md)).
@@ -42,6 +45,8 @@ Three larger studies have their own output, described in each:
 | [gas_ligand_exchange](gas_ligand_exchange/README.md) | ligand exchange in the gas phase, from networks to structures |
 | [half_reaction_network](half_reaction_network/README.md) | an aminosilane on hydroxylated SiO2: states and their structures |
 | [ligand_images](ligand_images/README.md) | first images of real complexes, three ways |
+| [tfmc_tma_al2o3_poc.py](tfmc_tma_al2o3_poc.py) | Al(CH3)3 on hydroxylated alumina: steps found by a force-biased walk and by molecular dynamics for the same evaluations; needs `sevennet` |
+| [tma_al2o3_handoff.py](tma_al2o3_handoff.py) | Al(CH3)3 and water on alumina, computed and written as a hand-off file; needs `sevennet` |
 
 ## Run
 
@@ -51,7 +56,7 @@ Three larger studies have their own output, described in each:
 `--quick` takes 2 to 5 s on an idle machine, `--out` defaults to `output/` beside `run.py`.
 The exit code is 0 when every check passed, 1 otherwise.
 
-## What each of the twelve writes
+## What each of the fifteen writes
 
 | File | Holds |
 |---|---|

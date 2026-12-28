@@ -7,12 +7,16 @@ ways a step has, and the room each species takes.  Nothing is computed with a po
 and nothing is filled in: a number that was not given stays ``None``, and its step does
 not converge.
 
-    py -m srxnkit.networks.msdep_handoff request.json -o handoff.json
+    python -m srxnkit.export.msdep_handoff request.json -o handoff.json
 
 A step is **converged** when all of these hold: energies and wavenumbers of the three
 states are there, the transition state has one imaginary mode, its largest force is at
 most :data:`MAX_SADDLE_FORCE_EV_A`, both descents from it reach the two minima, those are
 relaxed, and the barrier back is above :data:`MIN_REVERSE_EV`.
+
+The steps are listed twice, as ``reactions`` and under their older name ``steps``, and the
+room of the species as ``steric_primitives``, by name, and as the list ``species_sterics``:
+readers of either are served, and :func:`validate_handoff` holds the two together.
 
 Times, temperatures and pressures do not enter; what is made of these numbers is for the
 reader of the file.
@@ -22,13 +26,14 @@ from __future__ import annotations
 
 import argparse
 import json
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 
 import numpy as np
 from ase import Atoms
 from ase.io import read
 
+from ..atoms.verify import CM1_PER_MEV
 from ..graphs.bonds import bond_graph_isomorphisms, molecule_bonds
 from ..surfaces.steric_fit import Body
 from ..surfaces.sterics import (
@@ -39,11 +44,14 @@ from ..surfaces.sterics import (
 )
 from ..validation.verdicts import Severity, Verdict
 
-__all__ = ["CHANNELS", "SCHEMA_VERSION", "STEP_FIELDS", "build_handoff", "path_degeneracy",
-           "species_room", "step_record", "validate_handoff", "write_handoff"]
+__all__ = ["CHANNELS", "MECHANISMS", "SCHEMA_VERSION", "STEP_FIELDS", "build_handoff",
+           "mechanism_fields", "path_degeneracy", "path_fields", "species_room", "step_record", "validate_handoff", "write_handoff"]
 
 SCHEMA_VERSION = "srxnkit-msdep-handoff/1.0"
 CHANNELS = ("a_exchange", "b_clean", "decomp", "impurity_burn", "adsorption")
+#: ``other`` is for a mechanism without a name here; ``mechanism_detail`` then says which
+MECHANISMS = ("protonolysis", "beta_h_imine", "gamma_h_alkene", "alpha_h_carbide",
+              "metallaziridine", "cn_co_cleavage", "homolysis", "tfmc_discovered", "other")
 IMPURITY_ELEMENTS = ("C", "N", "H", "Cl")
 #: wavenumbers below minus this are imaginary modes; above it, noise of soft motions
 IMAGINARY_CM_INV = 50.0
@@ -55,9 +63,17 @@ _LISTS = ("reactant_species", "product_species", "gas_byproducts")
 _NUMBERS = ("E_elec_is_eV", "E_elec_ts_eV", "E_elec_fs_eV", "dZPE_eV")
 _VIBRATIONS = ("vib_is_cm_inv", "vib_ts_cm_inv", "vib_fs_cm_inv")
 #: every field of a step record
-STEP_FIELDS = (*_TEXT, *_LISTS, "surface_bond_state", "impurity_atoms", *_NUMBERS,
+STEP_FIELDS = (*_TEXT, "mechanism_detail", *_LISTS, "surface_bond_state", "impurity_atoms", *_NUMBERS,
                "Ea_fwd_eV", "Ea_rev_eV", *_VIBRATIONS, "n_imag_ts", "degeneracy_sigma",
-               "ts_xyz", "verdict")
+               "ts_xyz_path", "verdict", "converged")
+#: what a file says of the system as a whole; ``None`` where a request left it out
+HEADER = ("system", "precursor", "reactant", "surface_model", "level_of_theory", "provenance")
+
+
+def mechanism_fields(name: str) -> dict:
+    """``mechanism_tag`` and ``mechanism_detail`` of a mechanism of any name, such as that of
+    a reaction family: the tag is ``other`` for one that is not in :data:`MECHANISMS`."""
+    return dict(mechanism_tag=name if name in MECHANISMS else "other", mechanism_detail=name)
 
 
 def path_degeneracy(reactant: Atoms, changed_bonds: Iterable) -> int:
@@ -102,6 +118,42 @@ def path_degeneracy(reactant: Atoms, changed_bonds: Iterable) -> int:
     return len(images)
 
 
+def _wavenumbers(verification: Mapping | None) -> list | None:
+    """Every mode in cm^-1, imaginary ones negative; the rigid motions left out."""
+    if verification is None:
+        return None
+    modes = sorted((float(v) for v in verification["mode_energies_meV"]), key=abs)
+    return sorted(v * CM1_PER_MEV for v in modes[verification["expected_zero_modes"]:])
+
+
+def _zero_point_eV(wavenumbers: list) -> float:
+    return sum(v for v in wavenumbers if v > 0) / CM1_PER_MEV / 2000.0
+
+
+def path_fields(path: Mapping, initial: Mapping, final: Mapping) -> dict:
+    """What a request takes from :func:`srxnkit.atoms.minimum_energy_path` or
+    :func:`~srxnkit.atoms.refine_barrier_with_calculator` and the two relaxed ends
+    (:func:`~srxnkit.atoms.relax_to_minimum`), all of one potential.  What was not computed,
+    as with ``verify=False``, is ``None``."""
+    waves = [_wavenumbers(run["verification"]) for run in (initial, path, final)]
+    known = waves[0] is not None and waves[1] is not None
+    sides = [side["reached"] for side in (path["descent"] or {}).values()]
+    start, end = initial["atoms"], final["atoms"]
+    changed = sorted(molecule_bonds(start) ^ molecule_bonds(end))
+    return dict(
+        reactant_species=[start.get_chemical_formula()], gas_byproducts=[],
+        product_species=[end.get_chemical_formula()],
+        E_elec_is_eV=path["endpoint_energies_eV"]["initial"],
+        E_elec_ts_eV=path["saddle"]["energy_eV"],
+        E_elec_fs_eV=path["endpoint_energies_eV"]["final"],
+        dZPE_eV=_zero_point_eV(waves[1]) - _zero_point_eV(waves[0]) if known else None,
+        vib_is_cm_inv=waves[0], vib_ts_cm_inv=waves[1], vib_fs_cm_inv=waves[2],
+        saddle_fmax_eV_A=path["saddle"]["fmax"],
+        connectivity_ok=sorted(map(str, sides)) == ["final", "initial"],
+        endpoint_relaxed=bool(initial["converged"] and final["converged"]),
+        changed_bonds=[list(map(int, b)) for b in changed] or None)
+
+
 def _check(name: str, ok: bool, summary: str, value=None, expected: str = "") -> Verdict:
     return Verdict(f"handoff.{name}", Severity.PASS if ok else Severity.FAIL, summary,
                    None if value is None else float(value), expected)
@@ -114,7 +166,11 @@ def step_record(given: dict, base: str | Path = ".") -> dict:
             raise ValueError(f"a step needs {name}")
     if given["channel"] not in CHANNELS:
         raise ValueError(f"channel is one of {CHANNELS}, not {given['channel']!r}")
+    if given["mechanism_tag"] not in MECHANISMS:
+        raise ValueError(f"mechanism_tag is one of {MECHANISMS}, not {given['mechanism_tag']!r}; "
+                         "mechanism_fields gives it for any name")
     out = {name: given.get(name) for name in STEP_FIELDS}
+    out["ts_xyz_path"] = given.get("ts_xyz_path") or given.get("ts_xyz")
     for name in _LISTS:
         out[name] = list(given.get(name) or [])
     impurity = given.get("impurity_atoms") or {}
@@ -148,6 +204,7 @@ def step_record(given: dict, base: str | Path = ".") -> dict:
                    "not_computed" if out["E_elec_ts_eV"] is None else "failed"),
         "checks": [{"id": v.id, "passed": v.severity is Severity.PASS, "summary": v.summary,
                     "value": v.value, "expected": v.expected} for v in checks]}
+    out["converged"] = converged
     changed = given.get("changed_bonds")
     if changed and given.get("reactant_xyz"):
         out["degeneracy_sigma"] = path_degeneracy(read(Path(base) / given["reactant_xyz"]),
@@ -184,7 +241,8 @@ def species_room(name: str, atoms: Atoms, binding: int = 0, *, n_orientations: i
 
 def build_handoff(request: dict, base: str | Path = ".") -> dict:
     """The hand-off of a request: ``system``, ``level_of_theory``, ``provenance``,
-    ``steps`` and ``species``; files are looked for under ``base``."""
+    ``steps`` and ``species``, and if given ``precursor``, ``reactant`` and
+    ``surface_model``; files are looked for under ``base``."""
     base = Path(base)
     steps = [step_record({"level_of_theory": request.get("level_of_theory"), **s}, base)
              for s in request["steps"]]
@@ -194,8 +252,11 @@ def build_handoff(request: dict, base: str | Path = ".") -> dict:
         if one.get("atoms") is not None:
             atoms = atoms[[int(i) for i in one["atoms"]]]
         species.append(species_room(one["name"], atoms, int(one.get("binding", 0))))
-    out = {"schema_version": SCHEMA_VERSION, "system": request["system"],
-           "level_of_theory": request["level_of_theory"], "provenance": request["provenance"],
+    for name in ("system", "level_of_theory", "provenance"):
+        if not request.get(name):
+            raise ValueError(f"a request needs {name}")
+    out = {"schema_version": SCHEMA_VERSION, **{name: request.get(name) for name in HEADER},
+           "steric_primitives": {one["name"]: one for one in species}, "reactions": steps,
            "steps": steps, "species_sterics": species}
     problems = validate_handoff(out)
     if problems:
@@ -208,11 +269,15 @@ def validate_handoff(handoff: dict) -> list:
     out = []
     if handoff.get("schema_version") != SCHEMA_VERSION:
         out.append(f"schema_version is not {SCHEMA_VERSION}")
-    for name in ("system", "level_of_theory", "provenance", "steps", "species_sterics"):
+    for name in (*HEADER, "steric_primitives", "reactions", "steps", "species_sterics"):
         if name not in handoff:
             out.append(f"{name} is missing")
+    if handoff.get("steps") != handoff.get("reactions"):
+        out.append("steps and reactions differ")
+    if handoff.get("species_sterics") != list((handoff.get("steric_primitives") or {}).values()):
+        out.append("species_sterics and steric_primitives differ")
     seen = set()
-    for step in handoff.get("steps", ()):
+    for step in handoff.get("reactions", ()):
         key = step.get("step_id")
         missing = [n for n in STEP_FIELDS if n not in step]
         if missing:
@@ -223,6 +288,12 @@ def validate_handoff(handoff: dict) -> list:
         seen.add(key)
         if step["channel"] not in CHANNELS:
             out.append(f"{key}: unknown channel {step['channel']!r}")
+        if step["mechanism_tag"] not in MECHANISMS:
+            out.append(f"{key}: unknown mechanism {step['mechanism_tag']!r}")
+        if step["converged"] is not step["verdict"]["converged"]:
+            out.append(f"{key}: converged is not what its verdict says")
+        if step["converged"] and not all(c["passed"] for c in step["verdict"]["checks"]):
+            out.append(f"{key}: converged with a check that failed")
         if step["verdict"]["converged"]:
             if step["n_imag_ts"] != 1:
                 out.append(f"{key}: converged with n_imag_ts {step['n_imag_ts']}")
@@ -238,6 +309,7 @@ def write_handoff(request_path: str | Path, out_path: str | Path,
     request_path = Path(request_path)
     request = json.loads(request_path.read_text(encoding="utf-8"))
     handoff = build_handoff(request, request_path.parent if base is None else base)
+    Path(out_path).parent.mkdir(parents=True, exist_ok=True)
     Path(out_path).write_text(json.dumps(handoff, indent=1, allow_nan=False), encoding="utf-8")
     return handoff
 
@@ -250,8 +322,8 @@ def main(argv: list | None = None) -> None:
     parser.add_argument("--base", help="folder the files of the request are relative to")
     args = parser.parse_args(argv)
     handoff = write_handoff(args.request, args.out, args.base)
-    done = sum(s["verdict"]["converged"] for s in handoff["steps"])
-    print(f"{args.out}: {done} of {len(handoff['steps'])} steps converged")
+    done = sum(s["converged"] for s in handoff["reactions"])
+    print(f"{Path(args.out).resolve()}: {done} of {len(handoff['reactions'])} steps converged")
 
 
 if __name__ == "__main__":

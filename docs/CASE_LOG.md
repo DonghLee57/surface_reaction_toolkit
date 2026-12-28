@@ -849,3 +849,20 @@ Every task of `srxnkit.studio_runner` on small cells (Cu, Pt, EMT).
 | No. | Where | What went wrong | Cause | What was done | Held by | State |
 |---|---|---|---|---|---|---|
 | F124 | `buried_volume` of a top site of Cu(100), 2x2, two layers | `ZeroDivisionError`; at 1e-7 from a half turn no error, but a matrix 0.1 away from a rotation | found: the nearest atom lies below the site but for 1e-9 of round-off; `rotation_onto` took this for no half turn and divided by 1 + cos, which is zero there | near a half turn 1/(1 + cos) is computed as (1 - cos)/sin^2, and within 1e-8 of it the turn is taken as a half turn | `test_nearly_opposite_directions_are_no_division_by_zero` | fixed |
+
+## C30: Al(CH3)3 on hydroxylated alumina, hand-off and force-biased walks
+
+Clusters of 24 atoms; walks and bands with 7net-nano, saddles with 7net-omni
+(`examples/tma_al2o3_handoff.py`, `examples/tfmc_tma_al2o3_poc.py`).
+
+| No. | Where | What went wrong | Cause | What was done | Held by | State |
+|---|---|---|---|---|---|---|
+| F125 | the step from Al(CH3)3 beside the OH to the adduct | a "barrier" of -1.14 eV | found: with the accurate potential the reactant relaxes into the adduct, so there is no saddle to find, and the search went to one elsewhere | the example drops a saddle below a minimum, and one whose ends relax to the same bonds; the step says why and stays `converged: false` | the check `handoff.data`; no test of the example | fixed |
+
+- **A force-biased walk found fewer changes of bonds than molecular dynamics** for the same
+  4000 evaluations a walk.  Walks with at least one change, Langevin, exponential form, tent
+  form: 4, 1 and 2 of 6 from the free molecule (550 and 700 K); 3, 0 and 0 of 4 from the
+  adduct (700 K).  No method moved a proton.  Assumed, not checked: atoms that move
+  independently carry a whole methyl slowly.
+- **The candidates are not saddles**: the ends of most, minima with 7net-nano, relax to the same
+  bonds with 7net-omni.  A search should run on the potential that verifies it.
