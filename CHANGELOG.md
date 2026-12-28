@@ -4,6 +4,11 @@
 
 ### Added
 
+- `surrogate`, a layer between `paths` and `atoms`: a Gaussian process with derivatives, on
+  Cartesian coordinates or inverse distances, alone or on top of a cheap potential, and a
+  search for a saddle on it, a band and then a saddle walk, that computes one structure a
+  round. `atoms.surrogate_transition_state` for ASE structures.
+  `benchmarks/bench_surrogate_ts.py`, `docs/surrogate_ts_report.md`.
 - `networks.msdep_handoff`: computed surface steps and the room of surface species as one
   checked JSON file for `msdep` (`srxnkit-msdep-handoff/1.0`).
 - `srxnkit.graphs.roles`: what each atom is there for (`StructureRoles`, `AtomRole`),

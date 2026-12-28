@@ -817,3 +817,16 @@ Zr(NEtMe)3, Al(CH3)2 and Ti(OiPr)3 on the oxygen of (HO)3Si-O-, the cluster held
   an eV is what the force asked for leaves open.
 - **L-BFGS of ASE from that ridge** went up and down by 0.08 eV for 335 steps; FIRE came down in
   122.  The descents of the package use FIRE.
+
+## C28: saddles on a Gaussian process
+
+Model surfaces and metal adatoms (EMT), `benchmarks/bench_surrogate_ts.py`; the numbers are
+in `docs/surrogate_ts_report.md`.
+
+| No. | Where | What went wrong | Cause | What was done | Held by | State |
+|---|---|---|---|---|---|---|
+| F118 | first round, only the two ends known | the search stopped at an end: force zero, no negative curvature | found: with no data between the ends the highest image was the one beside the higher end | the band is done only when every image is near data and none could be higher by two standard deviations | none; the Hessian refuses the point | fixed |
+| F119 | LEPS in space, band only, start 1 | converged 2.6 A from the saddle, in the exit valley: 0.0077 eV/A, one negative curvature | found: the valley is so flat that its force is under the limit all along | by the oracle's Hessian the stationary point must be within 0.1 A, and the energy above both ends | `test_a_flat_valley_is_no_saddle` | fixed |
+| F120 | LEPS from images with atoms at 0.12 A | one image stayed in the wall for 25 evaluations, up to 2e4 eV | found: energies over the cap enter with a large noise, so the surrogate hardly pushes back | such an image goes back between its neighbors, and along the true force if the wall is there too | `test_a_start_through_a_wall_comes_back` | fixed |
+| F121 | Cu exchange, start 4, no prior | not found in 80 evaluations: one image strays where atoms overlap, 2 to 7 eV above the ends, and is computed there again and again | found: that is under the cap of 10 eV, so the image is not taken back | nothing: a remedy chosen on a reported case would not be tested by it; a prior, or inverse distances, avoid it | none; it says `converged=False` | open |
+| F122 | LEPS in space, evaluations spent as the order check refused the point | `TypeError` in place of a result | found: the last structure had taken the place of a known one, and the surface was returned without a new fit | the surface is fitted before it is returned; no round begins with no evaluation left | `test_no_success_is_claimed_without_the_evidence` | fixed |
