@@ -1,4 +1,4 @@
-"""An energy surface learned from energies and forces, with its uncertainty.
+"""A Gaussian process learned from energies and forces, with its uncertainty.
 
 Physics:
     The surface is ``E(x) = E_prior(x) + m + f(x)``: a cheap surface that is known, a
@@ -33,22 +33,22 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from ..numerics import check_settings
-from ..saddles.curvature import finite_difference_hessian
-from ..saddles.objective import max_atom_norm
-from .coordinates import CartesianCoordinates, CoordinateMap
 from .kernels import KERNELS
+from .model import ObservationSettings, SurrogateModel
 
 if TYPE_CHECKING:
     from numpy.typing import ArrayLike
 
     from ..saddles.objective import Objective
+    from .coordinates import CoordinateMap
 
-__all__ = ["Observation", "RegressionSettings", "SurrogateSurface", "Uncertainty"]
+__all__ = ["RegressionSettings", "SurrogateSurface"]
 
 
 @dataclass(frozen=True)
-class RegressionSettings:
-    """What is assumed of the surface before anything is known.
+class RegressionSettings(ObservationSettings):
+    """What is assumed of the surface before anything is known, beside how structures
+    are entered (:class:`~srxnkit.surrogate.model.ObservationSettings`).
 
     Attributes:
         kernel: ``"rbf"`` or ``"matern52"``.
@@ -59,14 +59,6 @@ class RegressionSettings:
         length_log_sd: its standard deviation, of the logarithm.
         amplitude_eV: median of the prior of the standard deviation of ``f``, eV.
         amplitude_log_sd: its standard deviation, of the logarithm.
-        noise_energy_eV: standard deviation of an energy observed, eV.
-        noise_force_eV_A: of a force component observed, eV/A.
-        min_separation_A: a structure with no atom farther than this from one known
-            takes its place.
-        energy_cap_eV: an energy more than this above the first one observed is
-            entered as this much, with half of it as its noise.
-        force_cap_eV_A: a force on an atom above this is scaled down to it, the noise
-            of the structure half of it.
     """
 
     kernel: str = "rbf"
@@ -75,48 +67,13 @@ class RegressionSettings:
     length_log_sd: float = 0.5
     amplitude_eV: float = 1.0
     amplitude_log_sd: float = 1.0
-    noise_energy_eV: float = 1.0e-4
-    noise_force_eV_A: float = 1.0e-3
-    min_separation_A: float = 1.0e-3
-    energy_cap_eV: float = 10.0
-    force_cap_eV_A: float = 30.0
 
     def __post_init__(self) -> None:
         if self.kernel not in KERNELS:
             raise ValueError(f"kernel must be one of {sorted(KERNELS)}")
+        super().__post_init__()
         check_settings(positive={name: getattr(self, name) for name in (
-            "length_A", "length_log_sd", "amplitude_eV", "amplitude_log_sd",
-            "noise_energy_eV", "noise_force_eV_A", "energy_cap_eV", "force_cap_eV_A")},
-            not_negative=dict(min_separation_A=self.min_separation_A))
-
-
-@dataclass
-class Observation:
-    """One evaluated structure: ``x`` (A), the energy (eV) and forces (eV/A) as
-    entered, their noise, and whether they were ``capped``."""
-
-    x: np.ndarray
-    energy_eV: float
-    forces: np.ndarray
-    noise_energy_eV: float
-    noise_force_eV_A: float
-    capped: bool = False
-
-
-@dataclass(frozen=True)
-class Uncertainty:
-    """Of the surrogate at one structure.
-
-    Attributes:
-        energy_eV: standard deviation of the energy.
-        force_trace: trace of the covariance of the forces, (eV/A)^2.
-        force_eV_A: the largest over the atoms of the square root of the trace over
-            its three components: on the scale of ``fmax``.
-    """
-
-    energy_eV: float
-    force_trace: float
-    force_eV_A: float
+            "length_A", "length_log_sd", "amplitude_eV", "amplitude_log_sd")})
 
 
 def _covariance(kernel, geometry, length: float, with_slope: bool = False) -> tuple:
@@ -160,14 +117,12 @@ def _cholesky(matrix: np.ndarray) -> tuple[np.ndarray, float]:
                                 "of 1e-3 of its diagonal")
 
 
-class SurrogateSurface:
-    """The posterior surface; called as an objective it returns energy and forces.
+class SurrogateSurface(SurrogateModel):
+    """The posterior surface of a Gaussian process; an objective as every model is.
 
     Args:
         coordinates: the features; the Cartesian coordinates by default.
-        prior: a cheap objective ``x -> (energy eV, forces eV/A)`` over the same
-            coordinates.  An attribute ``hessian(x)``, eV/A^2, is used if it has one,
-            else its forces are differenced.  ``prior_calls`` counts its calls.
+        prior: a cheap objective whose difference to the true one is learned.
         settings: what is assumed.
 
     A surface with observations is ready after :meth:`fit`.
@@ -176,80 +131,16 @@ class SurrogateSurface:
     def __init__(self, coordinates: CoordinateMap | None = None,
                  prior: Objective | None = None,
                  settings: RegressionSettings = RegressionSettings()):
-        self.coordinates = coordinates or CartesianCoordinates()
-        self.settings = settings
+        super().__init__(coordinates, prior, settings)
         self.kernel = KERNELS[settings.kernel]
-        self.observations: list[Observation] = []
         self.jitter = 0.0
-        self.prior_calls = 0
-        self._prior = prior
         self._length_median = None
         self.amplitude_eV = settings.amplitude_eV
         self.length = np.nan
         self._reset()
 
-    # ---- observations
-
     def _reset(self):
         self._q = self._j = self._prior_values = self._factor = None
-
-    def prior(self, x: np.ndarray) -> tuple[float, np.ndarray]:
-        """Energy (eV) and forces (eV/A) of the prior surface alone."""
-        if self._prior is None:
-            return 0.0, np.zeros(np.size(x))
-        self.prior_calls += 1
-        energy, forces = self._prior(np.asarray(x, float).ravel())
-        return float(energy), np.asarray(forces, float).ravel()
-
-    def prior_hessian(self, x: np.ndarray) -> np.ndarray:
-        """The Hessian of the prior surface, eV/A^2."""
-        if self._prior is None:
-            return np.zeros((np.size(x), np.size(x)))
-        own = getattr(self._prior, "hessian", None)
-        return np.asarray(own(x), float) if own else finite_difference_hessian(
-            self.prior, x, 1.0e-3)[0]
-
-    def add(self, x: ArrayLike, energy: float, forces: ArrayLike) -> str:
-        """Enter an evaluated structure; :meth:`fit` is needed after it.
-
-        Returns:
-            ``"added"``; ``"replaced"`` where a structure nearer than
-            ``min_separation_A`` was known, whose place it takes; ``"capped"`` where
-            the energy or a force was above its cap, or no number, and was entered as
-            the cap with a noise as large as half of it.
-        """
-        s = self.settings
-        x = np.asarray(x, float).ravel().copy()
-        f = np.asarray(forces, float).ravel().copy()
-        entry = Observation(x, float(energy), f, s.noise_energy_eV, s.noise_force_eV_A)
-        base = self.observations[0].energy_eV if self.observations else None
-        numbers = np.isfinite(energy) and np.isfinite(f).all()
-        if not numbers and base is None:
-            raise ValueError("the first structure entered has no finite energy and forces")
-        if not numbers or (base is not None and energy - base > s.energy_cap_eV) or (
-                max_atom_norm(f) > s.force_cap_eV_A):
-            entry.capped = True
-            over = max_atom_norm(f) if numbers else np.inf
-            entry.forces = f * min(1.0, s.force_cap_eV_A / over) if numbers else np.zeros(x.size)
-            entry.noise_force_eV_A = (0.5 if numbers else 10.0) * s.force_cap_eV_A
-            if base is not None:
-                entry.energy_eV = base + min(energy - base if numbers else np.inf,
-                                             s.energy_cap_eV)
-            entry.noise_energy_eV = 0.5 * s.energy_cap_eV
-        near = self.nearest(x) if self.observations else (None, np.inf)
-        if near[1] < s.min_separation_A:
-            self.observations[near[0]] = entry
-            self._reset()
-            return "replaced"
-        self.observations.append(entry)
-        return "capped" if entry.capped else "added"
-
-    def nearest(self, x: np.ndarray) -> tuple[int, float]:
-        """The index of the nearest structure known and the largest move of an atom
-        from it, A."""
-        gaps = [max_atom_norm(np.ravel(x) - o.x) for o in self.observations]
-        k = int(np.argmin(gaps))
-        return k, gaps[k]
 
     # ---- the regression
 
@@ -281,9 +172,7 @@ class SurrogateSurface:
         if new:
             q = self.coordinates.features(np.array([o.x for o in new]))
             j = np.array([self.coordinates.jacobian(o.x) for o in new])
-            prior = [self.prior(o.x) for o in new]
-            values = np.array([[o.energy_eV - e, *(f - o.forces)]
-                               for o, (e, f) in zip(new, prior)])
+            values = self._to_learn(new)
             if known:
                 q, j = np.concatenate([self._q, q]), np.concatenate([self._j, j])
                 values = np.concatenate([self._prior_values, values])
@@ -390,17 +279,9 @@ class SurrogateSurface:
 
     # ---- the posterior
 
-    def evaluate(self, x: ArrayLike) -> tuple[np.ndarray, np.ndarray]:
-        """Energies ``(I,)``, eV, and forces ``(I, D)``, eV/A, of ``(I, D)`` structures."""
-        x = np.atleast_2d(np.asarray(x, float))
+    def _residual(self, x):
         energy, slope = self._in_features(self.coordinates.features(x))
-        forces = -self.coordinates.pullback(x, slope)
-        if self._prior is not None:
-            for k, point in enumerate(x):
-                e, f = self.prior(point)
-                energy[k] += e
-                forces[k] += f
-        return energy, forces
+        return energy, -self.coordinates.pullback(x, slope)
 
     def _in_features(self, q):
         """Mean of the residual surface and its gradient by the features."""
@@ -413,19 +294,7 @@ class SurrogateSurface:
         slope = np.einsum("im,imq->iq", radial, d) - 2.0 * g1 @ v
         return energy, slope / self.length
 
-    def __call__(self, x: np.ndarray) -> tuple[float, np.ndarray]:
-        """``(energy eV, forces eV/A)`` at one structure."""
-        energy, forces = self.evaluate(x)
-        return float(energy[0]), forces[0]
-
-    def hessian(self, x: ArrayLike, prior_hessian: np.ndarray | None = None) -> np.ndarray:
-        """The Hessian of the posterior mean, ``(D, D)``, eV/A^2.
-
-        Args:
-            x: ``(D,)`` coordinates, A.
-            prior_hessian: that of the prior at ``x`` if it is known; computed if not.
-        """
-        x = np.asarray(x, float).ravel()
+    def _residual_hessian(self, x):
         q = self.coordinates.features(x)
         d = (q - self._q) / self.length
         v = self._pushed / self.length
@@ -441,12 +310,10 @@ class SurrogateSurface:
                  - dj.T @ ((8.0 * rg3 * b)[:, None] * ej) - mixed.T @ dj - dj.T @ mixed
                  + float((2.0 * self._alpha * g1 - 4.0 * g2 * b).sum()) * (j.T @ j))
         _, slope = self._in_features(q)
-        inner = inner + self.coordinates.weighted_curvature(x, slope[0])
-        inner = inner + (self.prior_hessian(x) if prior_hessian is None else prior_hessian)
-        return 0.5 * (inner + inner.T)
+        return inner + self.coordinates.weighted_curvature(x, slope[0])
 
-    def uncertainty(self, x: ArrayLike) -> Uncertainty:
-        """How well energy and forces are known at one structure."""
+    def variances(self, x: ArrayLike) -> tuple[float, np.ndarray]:
+        """Of the energy, eV^2, and of each force component, (eV/A)^2, at one point."""
         from scipy.linalg import solve_triangular
         x = np.asarray(x, float).ravel()
         q, j = self.coordinates.features(x), self.coordinates.jacobian(x)[None]
@@ -462,6 +329,4 @@ class SurrogateSurface:
             left[0] += 1.0
             variance += left**2 / self._precision
         variance = np.maximum(variance, 0.0)
-        atoms = variance[1:].reshape(-1, 3).sum(axis=1)
-        return Uncertainty(float(np.sqrt(variance[0])), float(variance[1:].sum()),
-                           float(np.sqrt(atoms.max())))
+        return float(variance[0]), variance[1:]

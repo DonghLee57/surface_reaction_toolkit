@@ -183,7 +183,7 @@ flowchart TB
 | `geometry` | structures from bond graphs |
 | `saddles` | dimer, ARTn, eigenvector following, minimization |
 | `paths` | first images, elastic bands, strings, numbering of ligands |
-| `surrogate` | saddles with few evaluations of a costly potential, on a Gaussian process of its energies and forces |
+| `surrogate` | saddles with few evaluations of a costly potential, on a Gaussian process or a linear model of its energies and forces |
 | `atoms` | minima, saddles and paths of ASE structures, with their checks; comparison |
 | `surfaces` | slabs, sites, coordination, dangling bonds, reactive groups, placements, coverages, steric access |
 | `networks` | reaction networks: generated, relaxed, pruned, given barriers, drawn |

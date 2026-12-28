@@ -11,7 +11,7 @@ import numpy as np
 
 from ..paths.neb import NEBSettings, interpolate
 from ..surrogate.coordinates import CartesianCoordinates, InverseDistances
-from ..surrogate.regression import RegressionSettings
+from ..surrogate.derivative_gp import RegressionSettings
 from ..surrogate.two_stage_search import (
     SurrogateSearchSettings,
     surrogate_saddle_search,

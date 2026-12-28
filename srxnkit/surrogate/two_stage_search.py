@@ -43,10 +43,10 @@ import numpy as np
 from ..numerics import check_settings
 from ..paths.neb import NEBSettings, interpolate
 from ..saddles.curvature import DEFAULT_SEPARATION_A
-from ..saddles.objective import CountedObjective, as_counted, max_atom_norm
+from ..saddles.objective import as_counted, max_atom_norm
 from ..saddles.results import SaddleResult
 from .band_relaxation import SurrogateBand, distances_to_known, relax_band
-from .regression import RegressionSettings, SurrogateSurface
+from .derivative_gp import RegressionSettings, SurrogateSurface
 from .saddle_walk import WALKS, walk_to_saddle
 
 if TYPE_CHECKING:
@@ -56,6 +56,7 @@ if TYPE_CHECKING:
 
     from ..saddles.objective import Objective
     from .coordinates import CoordinateMap
+    from .model import SurrogateModel
 
 __all__ = ["SurrogateSearchResult", "SurrogateSearchSettings", "surrogate_saddle_search"]
 
@@ -151,7 +152,7 @@ class SurrogateSearchResult:
     curvatures_eV_A2: np.ndarray | None
     hessian_eV_A2: np.ndarray | None
     band: SurrogateBand | None
-    surface: SurrogateSurface
+    surface: SurrogateModel
     search_calls: int
     verification_calls: int
     prior_calls: int
@@ -386,6 +387,7 @@ def surrogate_saddle_search(objective: Callable, x_initial: ArrayLike, x_final: 
                             coordinates: CoordinateMap | None = None,
                             prior: Objective | None = None,
                             regression: RegressionSettings = RegressionSettings(),
+                            model: SurrogateModel | None = None,
                             rigid: str = "none") -> SurrogateSearchResult:
     """The saddle on the way from ``x_initial`` to ``x_final``, with few evaluations.
 
@@ -401,6 +403,8 @@ def surrogate_saddle_search(objective: Callable, x_initial: ArrayLike, x_final: 
         coordinates: the features of the surrogate; Cartesian by default.
         prior: a cheap objective whose difference to the oracle is learned.
         regression: what the surrogate assumes.
+        model: any other surrogate with nothing observed yet, in place of the Gaussian
+            process that ``coordinates``, ``prior`` and ``regression`` describe.
         rigid: rigid motion that costs nothing, ``"none"``, ``"translations"`` or
             ``"all"``; projected out of all forces, the prior's too.
 
@@ -413,12 +417,12 @@ def surrogate_saddle_search(objective: Callable, x_initial: ArrayLike, x_final: 
             else interpolate(x_initial, x_final, band.n_images))
     if len(path) < 3:
         raise ValueError("a band needs at least one movable image")
-    cheap = None
-    if prior is not None:
-        cheap = CountedObjective(prior, oracle.projector)
-        if hasattr(prior, "hessian"):
-            cheap.hessian = prior.hessian
-    surface = SurrogateSurface(coordinates, cheap, regression)
+    if model is None:
+        model = SurrogateSurface(coordinates, prior, regression)
+    elif model.observations or coordinates is not None or prior is not None:
+        raise ValueError("a model comes with its own coordinates and prior, and empty")
+    surface = model
+    surface.project_prior(oracle.projector)
     search = _Search(oracle, surface, settings, band)
     for x, known in zip((path[0], path[-1]), ends or (None, None)):
         search.enter(x, *(known if known is not None else oracle(x)))
@@ -443,7 +447,7 @@ def surrogate_saddle_search(objective: Callable, x_initial: ArrayLike, x_final: 
         curvatures_eV_A2=None if order is None else order.values,
         hessian_eV_A2=None if order is None else order.h, band=search.band,
         surface=surface, search_calls=search.spent, verification_calls=search.checked,
-        prior_calls=0 if cheap is None else cheap.calls, rounds=search.rounds,
+        prior_calls=surface.prior_calls, rounds=search.rounds,
         capped=search.capped)
 
 

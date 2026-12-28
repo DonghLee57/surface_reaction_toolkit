@@ -456,7 +456,7 @@ the right to make links.  `python -m ruff check srxnkit tests benchmarks`: clean
 
 | What | Held by |
 |---|---|
-| each derivative of a kernel, the chain rule, forces and Hessian against differences *of the analytic order below*, 1e-7 of the largest element and the rounding of the sum | `tests/surrogate/test_regression.py` |
+| each derivative of a kernel, the chain rule, forces and Hessian against differences *of the analytic order below*, 1e-7 of the largest element and the rounding of the sum | `tests/surrogate/test_derivative_gp.py` |
 | features under rigid motion to 1e-12 A^-1; energy and forces to 1e-12 of the sum of the weights, not of the value, which rounding does not allow | the same |
 | variance against its definition; gradient for the hyperparameters | the same |
 | saddles, a wall, a flat valley, a point of order two, evaluations that run out | `tests/surrogate/test_surrogate_ts.py` |

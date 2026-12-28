@@ -861,6 +861,14 @@ alone: its force, and its Hessian (two calls for each free coordinate).  For ASE
 where one energy takes longer than about a tenth of a second; what was measured, and where
 it gains little, is in `docs/surrogate_ts_report.md`.
 
+The surface is a Gaussian process unless `model=` names another `SurrogateModel`:
+`RandomFourierRegression`, `SplineRegression` or `LastLayerCorrection`, which corrects a cheap
+potential through its own features.  Their cost does not grow with the structures known, but
+they follow only as many numbers as they have functions.  Take the Gaussian process where
+tens of structures are enough, which was every case tried; `docs/surrogate_ts_benchmark_report.md`
+compares them with each other and with the searches on the surface itself.  Every model has
+`update(x, energy, forces)` and `predict(x)`.
+
 ### atoms
 `relax_to_minimum`, `minimum_energy_path`, `find_saddle`, `connected_path`,
 `barrier_between`, `modes_from_calculator`, `relaxed_molecule`: the layers above on
@@ -1058,7 +1066,7 @@ The records of the methods go inside these:
 | dimer | `saddles.DimerSettings` | `refine_settings`; `settings` of `SaddleSearchSettings` |
 | eigenvector following | `saddles.EigenvectorFollowingSettings` | the same, with `refine` or `method="eigenvector"` |
 | ARTn | `saddles.ARTnSettings` | the same, with `"artn"`; `explore_settings` |
-| search on a surrogate, and what it assumes | `surrogate.SurrogateSearchSettings`, `surrogate.RegressionSettings` | `settings`, `regression` of `atoms.surrogate_transition_state` |
+| search on a surrogate, and what it assumes | `surrogate.SurrogateSearchSettings`, `surrogate.RegressionSettings` (`FourierSettings`, `LinearSettings`) | `settings`, `regression` of `atoms.surrogate_transition_state` |
 
 ```python
 from dataclasses import replace

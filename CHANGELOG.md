@@ -9,6 +9,11 @@
   search for a saddle on it, a band and then a saddle walk, that computes one structure a
   round. `atoms.surrogate_transition_state` for ASE structures.
   `benchmarks/bench_surrogate_ts.py`, `docs/surrogate_ts_report.md`.
+- `surrogate.SurrogateModel`, what every learned surface has, and three linear ones beside the
+  Gaussian process: random Fourier features, splines and products of coordinates, and a
+  correction of the last layer of a cheap network. `surrogate_saddle_search(model=...)`
+  takes any of them. `benchmarks/compare_ts_methods.py`,
+  `docs/surrogate_ts_benchmark_report.md`.
 - `examples/lit_01` to `lit_05`: published counts, buried volumes, mechanisms and barriers
   beside those of srxnkit, with the source of every expected value
   (`docs/BENCHMARKS.md`, tier 3).

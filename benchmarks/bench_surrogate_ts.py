@@ -381,17 +381,18 @@ def error_from(x, saddles, rigid):
     return min(max_atom_norm(x - s) for s in saddles)
 
 
-def run(task):
-    """One method on one case: a flat record."""
+def run(task, build=built, search=None):
+    """One method on one case: a flat record.  ``build`` makes the case of a name and a
+    start, ``search`` calls the method by its name."""
     name, seed, method = task
-    case = built(name, seed)
+    case = build(name, seed)
     traced = Traced(case["surface"])
     obj = CountedObjective(traced, RigidProjector(case["rigid"]))
     begun = time.perf_counter()
-    surrogate = method in VARIANTS
+    search = search or (on_the_surrogate if method in VARIANTS else on_the_surface)
     with np.errstate(all="ignore"):
         try:
-            got = (on_the_surrogate if surrogate else on_the_surface)(method, obj, case)
+            got = search(method, obj, case)
         except (ValueError, np.linalg.LinAlgError, FloatingPointError) as error:
             return dict(case=name, seed=seed, method=method, success=False,
                         failure=f"{type(error).__name__}: {error}", calls=obj.calls)
@@ -420,7 +421,8 @@ def run(task):
                 climbing_only=climbing_only(trace, len(case["images"]) - 2)
                 if method == "CI-NEB" else None,
                 success=bool(got["converged"] and order == 1 and error < 0.05),
-                order=order, error_A=error,
+                order=order, error_A=error, distance_A=error if case["rigid"] == "all"
+                else float(np.linalg.norm(x - top)),
                 energy_error_eV=abs(energy - plain(top)[0]),
                 fmax=max_atom_norm(forces), ends_eV=ends, seconds=seconds,
                 oracle_s=oracle_s, coordinates=int(x.size), **got)
