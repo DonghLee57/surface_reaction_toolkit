@@ -126,7 +126,9 @@ class SlabNetworkSettings:
     distance, angstrom, are one step apart for ``reach``
     (:func:`~.from_structures.proximity_pairs`); ``None`` counts bonds only.
     ``symmetry=False`` skips the layer operations (every placement its own
-    state).  ``scale`` is the bond rule's; ``beam``, ``score`` and
+    state).  ``fit_sites`` leaves out the states with an atom bonded to several atoms of
+    the lattice that no one place reaches (``network.placeable``); ``False`` keeps to the
+    graph.  ``scale`` is the bond rule's; ``beam``, ``score`` and
     ``max_states`` as in :class:`EnumerationSettings`, and ``reactive_roles``,
     which says nothing of a slab without roles.
     """
@@ -141,6 +143,7 @@ class SlabNetworkSettings:
     score: Callable | None = None
     max_states: int = 5000
     scale: float = BOND_SCALE
+    fit_sites: bool = True
     reach_A: float | None = None
     bimolecular: bool = False
     reactive_roles: tuple = REACTIVE_ROLES

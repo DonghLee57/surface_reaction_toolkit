@@ -358,6 +358,19 @@ chlorides.  With `families="bond_change"` the steps come from valence alone,
 every way to break and form up to two bonds, instead of from templates.
 Molecules alone are given to `gas_phase_network`.
 
+Three things are left out of a network from a slab: a proton that moves between two groups
+no adsorbate touches (give `HydrogenTransfer()` in `families` to have it), a molecule
+or ligand on a cation with six or more non-metal neighbors and none of its element with
+more, and an atom bonded to several lattice atoms that no one place reaches.  The verdict
+`network.placeable` names the last; `fit_sites=False` keeps them, which a surface that
+rearranges needs.
+
+A ligand that may leave takes no site: water reacts with a chloride on five-fold Ti.
+Without `roles`, `coreactant_network` knows such a ligand by its one center; name those
+between two centers as ligands in `roles`.  Neighbors are counted once each, so in a cell
+so small that an atom is bonded to two images of one neighbor a full cation looks open:
+repeat the cell (TiO2(110) needs 2x2).
+
 Silicon and germanium also react through molecules in which they have two bonds
 and a lone pair, such as SiH2.  Name such elements in `divalent`; without it
 silane has no reaction:

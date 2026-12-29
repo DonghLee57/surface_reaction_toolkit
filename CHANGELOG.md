@@ -34,6 +34,12 @@
   `lift_step_A`, and `lift_A` and `lift_tries` in `explore_network`.
 - `networks.refine_network_bands`: the elementary bands of a network converged again with an
   accurate calculator; `networks.read_bands` reads them from a `workdir`.
+- Networks from a slab have fewer states than before with the same settings: no proton moves
+  between groups that no adsorbate touches (`HydrogenTransfer(adsorbate_only=True)` in the
+  default families of a precursor), no molecule or ligand goes to a cation whose sites are
+  all taken (`saturated_cations`; ligands that may leave take none), and with `fit_sites`,
+  the default, no atom is bonded to lattice atoms that no one place reaches
+  (`network.placeable`).
 - `srxnkit.graphs.roles`: what each atom is there for (`StructureRoles`, `AtomRole`),
   with groups and frozen atoms, kept in `Atoms.info` and through a file. Networks,
   embedding, ligand matching and first images take `roles` and read them from the
