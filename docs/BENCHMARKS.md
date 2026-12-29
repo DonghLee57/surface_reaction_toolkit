@@ -318,6 +318,21 @@ every source what was read of it: the paper, its abstract, or a document that qu
 | groups and gases of the same | infrared and mass spectra | all but C2H4, seen in small amounts |
 | decomposition of -Ti(NMe2)3 and -Zr(NEtMe)3 | Rodriguez-Reyes and Teplyakov 2008; study of TEMAT 2006 | both close the ring; both can lose an imine, only the second MeN=CHMe |
 
+### Steps without templates
+
+Published structures of CH3SiCl3 and NH3 on silicon nitride (Zenodo record 25610231), asked of
+`families="bond_change"` with `touching` and `displace_groups`, one step from each; a step
+counts when it is made with the atoms of the record.  Bonds only, no energy.
+
+| Rules | Steps made |
+|---|---|
+| as they were before this system was looked at | 6 of 12 |
+| after `touching` was mended on this system | 9 of 12 |
+
+The first number says what to expect of a system the rules have not seen; the second is no
+test, since the rule was changed with the answers known.  What is missing and why:
+[CASE_LOG.md](CASE_LOG.md), C33.
+
 ### Barriers
 
 | Set | Published | Example |
@@ -343,6 +358,12 @@ Computed on a workstation with 7net (`computed.json` of each example), in eV:
 Every saddle here has one imaginary mode and leads to the whole molecule on one side and to
 the broken bond on the other. The differences measure the potential and the model together,
 not the search. The saddle found for Si2H6 leads to the product both ways and is left out.
+
+**Three barriers of this table are not trusted** by the rule that both descents reach the two
+ends given: CH4 + Ni(111) and the loss of the amine reach one, N2 + Ru(0001) none. They were
+stored as `trusted: true`, when a missed end was only a warning; `computed.json` now has what
+the `reached` stored with them says, and its energies are as they were. The READMEs of `lit_04`
+and `lit_05` say where the descents went.
 
 The tests run only the first stage of these two: the ends, the first images and the
 published saddles as structures. The barriers need a potential that CI does not have.

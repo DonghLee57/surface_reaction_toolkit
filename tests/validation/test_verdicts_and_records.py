@@ -24,6 +24,15 @@ def test_a_failing_verdict_makes_the_report_untrusted_and_nothing_is_lost():
     assert len(report.verdicts) == 3 and report.exit_code() == 1
 
 
+def test_a_report_without_a_check_is_not_one_that_passed():
+    empty = GuardReport("run")
+    assert not empty.checked and not empty.trusted and empty.exit_code() == 1
+    said = empty.to_dict()
+    assert said["trusted"] is False and said["worst"] is None and said["n_checks"] == 0
+    assert "nothing was checked" in empty.format() and "pass" not in empty.format()
+    assert empty.add(_v(Severity.PASS)).checked and empty.trusted
+
+
 def test_the_report_ranks_by_severity_then_kelvin():
     report = GuardReport("run").extend([_v(Severity.WARN, 1.0), _v(Severity.LAW),
                                         _v(Severity.WARN, 5.0)])

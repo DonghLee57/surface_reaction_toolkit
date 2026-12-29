@@ -283,7 +283,8 @@ def saddle_of(step: str, ends: tuple, fast, fine, bundle: Bundle) -> tuple:
     saddle = path["atoms"]
     held = {i for c in saddle.constraints for i in c.index}
     modes = modes_from_calculator(saddle.copy(), (fine or fast).calculator,
-                                  active=[i for i in range(len(saddle)) if i not in held])
+                                  active=[i for i in range(len(saddle)) if i not in held],
+                                  expected_order=1)
     bundle.report.absorb(path["guards"], source=step)
     bundle.structure(f"{step}_saddle", [path["images"][0], saddle, path["images"][-1]])
     reached = sorted(str(s.get("reached")) for s in (path["descent"] or {}).values())

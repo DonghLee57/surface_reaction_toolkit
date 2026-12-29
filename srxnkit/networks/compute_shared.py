@@ -172,6 +172,12 @@ def _computed_band(states, ends, calculator, band, rate, tag, name, e, move) -> 
     step = barrier_between(two.initial, two.final, calculator, tag=f"{tag} {name}", **band)
     report.absorb(step["path"], name)
     if step["connected"]:
+        # the barrier is the chain's, whose own verdicts say that it joins the ends
+        for v in report.verdicts:
+            if v.id == "transition.connects_endpoints" and not v.ok:
+                v.severity, v.interpretation = Severity.INFO, (
+                    "The band alone did not join the ends; the barrier is that of the chain "
+                    "of steps that does.")
         report.absorb(step["chain"], f"{name} connected")
     barrier = step["barrier_eV"]
     record = dict(edge=name, family=e.family, label=move[1], computed=True,

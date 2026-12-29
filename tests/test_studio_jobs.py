@@ -19,7 +19,7 @@ from ase.constraints import FixAtoms
 from ase.io import read, write
 from every_case import every
 
-from srxnkit import studio, studio_jobs, studio_runner
+from srxnkit import studio, studio_jobs, studio_runner, studio_tasks
 from srxnkit.atoms.mlip import BACKENDS
 from srxnkit.export.msdep_handoff import CHANNELS, MECHANISMS, validate_handoff
 from srxnkit.studio_ops import RequestError
@@ -194,6 +194,27 @@ def test_steps_run_one_after_another_and_again(root, capsys, monkeypatch):
         "step0_slab.extxyz", "step0_slabs.extxyz"]
     assert (out / "note.txt").read_text() == "mine"
     assert "1 steps in" in capsys.readouterr().out
+
+
+def test_the_lowest_structure_has_to_be_a_minimum(root, monkeypatch):
+    rows = [dict(index=k, energy_eV=e, converged=k > 0, minimum=None, same_as=None,
+                 atoms=read(root / "o1.extxyz")) for k, e in enumerate((0.0, 1.0))]
+    monkeypatch.setattr(studio_tasks, "_relaxed_each", lambda *_: rows)
+    out, step = root / "runs/made", _relax(structures="o1.extxyz")
+    for lowest, severity in ((0.0, "FAIL"), (2.0, "WARN")):
+        rows[0]["energy_eV"] = lowest
+        assert studio_runner.run_workflow(workflow(step), root)
+        said, = json.loads((out / "data/results.json").read_text(encoding="utf-8"))["verdicts"]
+        assert (said["id"], said["severity"]) == ("relaxation.minima", severity)
+        assert studio.read_bundle(root, "runs/made")["status"] == severity
+
+
+def test_a_run_that_checked_nothing_did_not_pass(root, monkeypatch):
+    monkeypatch.setitem(studio_tasks.RUNS, "relax_structures", lambda *_: {})
+    assert studio_runner.run_workflow(workflow(_relax(structures="o1.extxyz")), root)
+    shown = studio.read_bundle(root, "runs/made")
+    assert shown["manifest"]["trusted"] is False and shown["status"] == "UNKNOWN"
+    assert "nothing was checked" in (root / "runs/made/run.log").read_text(encoding="utf-8")
 
 
 def test_a_step_that_fails_keeps_those_before_it(root, capsys):

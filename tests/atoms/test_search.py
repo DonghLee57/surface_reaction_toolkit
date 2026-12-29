@@ -28,6 +28,7 @@ from ase.constraints import FixAtoms
 from srxnkit.atoms import (
     find_saddle,
     minimum_energy_path,
+    modes_from_calculator,
     relax_to_minimum,
 )
 
@@ -105,6 +106,20 @@ def test_every_single_ended_method_reaches_the_same_saddle(method, hop, endpoint
                       final=final["atoms"], tag=method)
     assert out["trusted"], out["guards"]
     assert out["initial_barrier_eV"] == pytest.approx(HOP_BARRIER_EV, abs=3e-3)
+
+
+def test_only_a_minimum_is_failed_for_an_imaginary_mode(hop, endpoints, caplog):
+    """The log of a sound saddle has no failure in it; that of a saddle taken for a minimum
+    has.  And ends with the same bonds are told apart by where the atoms are."""
+    initial, final = (e["atoms"] for e in endpoints)
+    with caplog.at_level("ERROR", logger="srxnkit.validation"):
+        out = find_saddle(hop["atoms"], EMT(), method="eigenvector", initial=initial,
+                          final=final, identity="bond_graph")
+        assert out["trusted"] and out["verification"]["order"] == 1
+        assert not caplog.records
+        modes_from_calculator(hop["atoms"].copy(), EMT(), active=hop["active"])
+    assert [r.levelname for r in caplog.records] == ["ERROR"]
+    assert "vib.imaginary_modes" in caplog.text
 
 
 @pytest.mark.parametrize("interpolation", ["fsm", "gsm"])

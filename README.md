@@ -16,7 +16,9 @@ other:
 * **Reaction & decomposition networks**: reaction families, thermal intraligand
   decomposition rules ($\beta$-H, metallaziridine, $\alpha$-H, six-center, C–X
   cleavage, homolysis), or valence alone generate the states and steps on a
-  slab or in the gas, collapsed by surface symmetry.
+  slab or in the gas, collapsed by surface symmetry. Steps from valence alone are
+  not complete: of 12 published steps of a system the rules had not seen, 6 were
+  made ([benchmarks](docs/BENCHMARKS.md#steps-without-templates)).
 * **Chemical roles & structures**: each atom may declare its role (substrate,
   reactive group, precursor, ligand, inhibitor) so no step tears an inhibitor
   apart and ligands move whole; each state's graph is embedded into 3D
@@ -26,12 +28,19 @@ other:
   dragged through it.
 * **Paths, saddles & open-ended discovery**: climbing-image NEB with jump
   refinement, growing and freezing strings, dimer, ARTn, P-RFO eigenvector
-  following, multi-intermediate connected paths, force-biased walks (`tfMC`)
-  that uncover unexpected rearrangements, and two-stage uMLIP barrier
-  refinement (`load_umlip`, `refine_barrier_with_calculator`).
-* **Surrogate-accelerated saddles**: Gaussian-process and Bayesian linear
-  surrogates learned from energies and forces find the true first-order saddle
-  in a fraction of a costly calculator's evaluations.
+  following, multi-intermediate connected paths, and two-stage uMLIP barrier
+  refinement (`load_umlip`, `refine_barrier_with_calculator`). Force-biased walks
+  (`tfMC`) look for rearrangements nobody named; in the one comparison made, on
+  Al(CH3)3 and hydroxylated alumina, they found fewer than molecular dynamics
+  for the same evaluations.
+* **Saddles on a surrogate**: a Gaussian process learned from energies and forces
+  finds saddles with fewer evaluations of a costly calculator: for metal adatoms
+  3.3 to 4.5 times fewer than CI-NEB, with the check of the saddle's order counted
+  for both ([report](docs/surrogate_ts_report.md)). With a cheap potential it takes
+  longer than the usual search. Linear surrogates, at the size that makes them
+  cheap, fail beyond a few coordinates: 72 of 75 saddles found in 3 and 9, but none
+  with products of splines from 10 on, and none with Fourier features in 30 and 60
+  ([report](docs/surrogate_ts_benchmark_report.md)).
 * **Surfaces & quantitative sterics**: slabs of any plane with polarity
   verdicts, symmetry-reduced adsorption sites, dangling bonds, reactive groups,
   generalized coordination numbers ($\overline{\text{CN}}$), monodentate,
@@ -44,7 +53,8 @@ other:
   degeneracies and steric primitives to kinetics packages such as `msdep`.
 * **Acceleration & guardrailed parallelism**: C++17/OpenMP inner kernels and
   `n_workers` process pools with automatic spawn-overhead and GPU safety
-  guardrails, leaving results bit-for-bit unchanged.
+  guardrails. Several processes give the result of one; the compiled kernels
+  agree with the Python they replace to 1e-11.
 * **SR Studio & portable workflows**: a zero-dependency browser viewer/editor
   and declarative `workflow.json` pipelines that run identically from the GUI
   or CLI across Windows and Linux.
@@ -70,12 +80,14 @@ imports it. The names meant for it are in the
 
 Python 3.10 or later:
 
+    git clone https://github.com/DonghLee57/surface_reaction_toolkit.git
+    cd surface_reaction_toolkit
     python -m pip install -e .              # numpy, scipy, ase, spglib, networkx
     python -m pip install -e ".[dev]"       # also the tests and ruff
 
 The `plot` extra adds pictures of structures, and `draw` structural formulas. The
 `accel` extra (pybind11) and a C++17 compiler build the optional kernels, 6 to 18
-times faster than the Python they stand in for and equal to it:
+times faster than the Python they stand in for and equal to it to 1e-11:
 
     python -m srxnkit.numerics.build_kernels
 
@@ -219,7 +231,8 @@ therefore checked apart from the search that found it: its modes are computed
 and the imaginary ones counted, and it is descended to both sides to see which
 minima it joins. Every check leaves a verdict that says what was measured, what
 was expected and what the check cannot see. A result built on another inherits
-its verdicts, and `trusted` is false as soon as one has failed. Nothing is
+its verdicts, and `trusted` is false as soon as one has failed, a saddle that does
+not join the two ends among them, and where nothing was checked. Nothing is
 hidden: a failed calculation is still returned, with the reason.
 
 ## Benchmarks
@@ -243,7 +256,7 @@ independently converged reference, never from the output of the code
 | Hessian from fewer displacements by symmetry | clusters (T<sub>d</sub>, O<sub>h</sub>, D<sub>3h</sub>), adatoms on fcc(111), (100) | modes within 1e-4 meV of the full one |
 | what is no transition state | saddles of order 2 and 3, a ridge, a plane; three search methods | none accepted |
 | lowest chain of saddles | 20 random networks | the best of every chain written out, the same from either end |
-| first images of a molecule that turned | 2 complexes | 9 force calls to converge; IDPP 555 and 632 |
+| first images of a molecule that turned | 2 complexes turned by 150°, a path without a barrier; a force field made from the same bond graph as the images | 9 force calls to converge; IDPP 555 and 632 |
 
 [docs/CASE_LOG.md](docs/CASE_LOG.md) records the failures found and how each
 was fixed.

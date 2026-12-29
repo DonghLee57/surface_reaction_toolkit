@@ -240,7 +240,7 @@ def realize_gas_network(network: ReactionNetwork, molecules: Sequence[Atoms],
     atoms0, e0, ok0 = realize(network.root, root_state, root_atoms, root_ids)
     if not ok0:
         report.add(Verdict(
-            "network.reactants", Severity.WARN, "the reactants are minima of the "
+            "network.reactants", Severity.FAIL, "the reactants are minima of the "
             "calculator", None, "every reactant keeps its graph on relaxation",
             "a reactant relaxed to another graph",
             interpretation="Every level is relative to reactants this calculator "

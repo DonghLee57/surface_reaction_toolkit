@@ -207,14 +207,14 @@ def load_umlip(spec: str, *, device: str = "auto", dispersion: str | None = None
 
 def spin_coverage(calculator: Calculator | MLIPHandle, open_shell: Iterable[str]) -> Verdict:
     """``mlip.spin_coverage``: whether ``calculator`` knows the unpaired electrons of the
-    steps or molecules named in ``open_shell`` -- radicals, or O2, a triplet.  ``WARN`` when
+    steps or molecules named in ``open_shell`` -- radicals, or O2, a triplet.  ``FAIL`` when
     it has none to give, ``INFO`` when it does not say (only one from :func:`load_umlip`
     does)."""
     steps = list(open_shell)
     record = getattr(getattr(calculator, "calculator", calculator), MODEL_RECORD, None) or {}
     known = record.get("spin_polarized")
     severity = (Severity.PASS if known or not steps else
-                Severity.INFO if known is None else Severity.WARN)
+                Severity.INFO if known is None else Severity.FAIL)
     said = {True: "with spin", False: "without spin", None: "that does not say"}[known]
     return Verdict(
         "mlip.spin_coverage", severity, "open shells are computed with spin",
