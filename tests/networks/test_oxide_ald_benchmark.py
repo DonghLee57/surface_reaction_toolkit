@@ -361,6 +361,66 @@ def test_which_cations_have_a_free_site():
     # an atom of a metal, whatever is on it
     assert saturated_cations(_slab_of(["Al"] + ["O"] * 6 + ["Al"],
                                       [(0, k) for k in range(1, 8)])) == set()
+    # five oxygens and a ligand that may leave, beside an ion with six
+    one, two = ion("Ti", 6), ion("Ti", 6, first=7)
+    slab = _slab_of(one[0] + two[0], one[1] + two[1])
+    assert saturated_cations(slab) == {0, 7}
+    assert saturated_cations(slab, leaving=[13]) == {0}
+
+
+def _chloride_on_titania():
+    """TiO2(110), 2x2, with a Cl on one five-fold Ti; and the ids of the six-fold ones."""
+    from ase import Atoms
+    from ase.spacegroup import crystal
+
+    from srxnkit.graphs.bonds import graph_data
+    from srxnkit.surfaces import generate_slabs
+    rutile = crystal(["Ti", "O"], [(0, 0, 0), (0.3053, 0.3053, 0)], spacegroup=136,
+                     cellpar=[4.594, 4.594, 2.959, 90, 90, 90])
+    for cut in generate_slabs(rutile, (1, 1, 0), min_thickness_A=5, vacuum_A=14):
+        slab = cut.atoms.repeat((2, 2, 1))
+        g = graph_data(slab)
+        near = NetworkState.from_graph(g["symbols"], g["bonds"]).neighbors
+        z = slab.positions[:, 2]
+        top = [i for i in range(len(slab)) if slab.symbols[i] == "Ti"
+               and z[i] > z[slab.symbols == "Ti"].max() - 0.3]
+        if sorted(len(near[i]) for i in top) == [5] * 4 + [6] * 4:
+            five = next(i for i in top if len(near[i]) == 5)
+            return (slab + Atoms("Cl", [slab.positions[five] + [0, 0, 2.28]]),
+                    [i for i in top if len(near[i]) == 6])
+    raise AssertionError("no cut of rutile has five-fold and six-fold Ti on top")
+
+
+def _cyclopentadienyl_zirconium():
+    """O-Zr(C5H5)Cl2 on a silicon, and what its atoms are there for."""
+    from ase import Atoms
+
+    from srxnkit.graphs import AtomRole, StructureRoles
+    turn = 2 * np.pi * np.arange(5) / 5
+    ring = [np.c_[r * np.cos(turn), r * np.sin(turn), np.full(5, 2.2)] for r in (1.21, 2.29)]
+    x = np.vstack([[[0, 0, -3.6], [0, 0, -1.95], [0, 0, 0]], *ring,
+                   [[2.21, 0, -0.99], [-2.21, 0, -0.99]]])
+    slab = Atoms("SiOZrC5H5Cl2", positions=x, cell=[14, 14, 20], pbc=(True, True, False))
+    slab.center()
+    return slab, StructureRoles.from_atoms({
+        AtomRole.SUBSTRATE: [0, 1], AtomRole.PRECURSOR: [2], AtomRole.LIGAND: range(3, 15)})
+
+
+def test_water_takes_off_a_ligand_that_fills_the_last_site():
+    """Six neighbors with the chloride, eight with the ring: neither holds water off."""
+    pytest.importorskip("ase")
+    from ase.build import molecule
+
+    from srxnkit.networks import coreactant_network
+    slab, six_fold = _chloride_on_titania()
+    n = len(slab)
+    net = coreactant_network(slab, molecule("H2O"), center="Ti", max_depth=2, reach_A=4.0)
+    assert any(s.gas_dict.get("ClH") for s in net.states.values())
+    assert not any(j >= n for s in net.states.values() for i in six_fold for j in s.neighbors[i])
+
+    slab, roles = _cyclopentadienyl_zirconium()
+    net = coreactant_network(slab, molecule("H2O"), center="Zr", max_depth=2, roles=roles)
+    assert {"ClH", "C5H6"} <= {gas for s in net.states.values() for gas in s.gas_dict}
 
 
 def test_atoms_that_turn_about_one_bond_are_not_held_against_a_place():

@@ -237,18 +237,33 @@ def roles_and_symmetry(slab: Atoms, roles: StructureRoles | None, symmetry: bool
 FULL_COORDINATION = 6
 
 
-def saturated_cations(root: NetworkState) -> set:
+def saturated_cations(root: NetworkState, leaving: Iterable = ()) -> set:
     """The metal atoms of ``root`` with every site taken by non-metals: at least
     :data:`FULL_COORDINATION` of them, and no fewer than any atom of the element has.  One
-    beside another metal atom is part of a metal, and is not among them."""
+    beside another metal atom is part of a metal, and is not among them.
+
+    ``leaving`` -- the atoms of ligands that a reaction may take off.  They take no site, and
+    a cation that holds one is not among those returned: its site comes free."""
+    leaving = set(leaving)
     count, most = {}, {}
     for i, s in root.atoms:
         near = root.neighbors[i]
         if is_metal(s) and not any(is_metal(root.symbols[j]) for j in near):
-            count[i] = len(near)
-            most[s] = max(most.get(s, 0), len(near))
+            count[i] = len(near - leaving)
+            most[s] = max(most.get(s, 0), count[i])
     return {i for i, n in count.items()
-            if n >= FULL_COORDINATION and n >= most[root.symbols[i]]}
+            if n >= FULL_COORDINATION and n >= most[root.symbols[i]]
+            and not root.neighbors[i] & leaving}
+
+
+def _leaving(root: NetworkState, ligands: dict) -> set:
+    """The atoms of those ``ligands`` (:func:`surface_ligands`) that one center holds.  A
+    piece between two centers may as well be an oxygen of the lattice."""
+    pieces = {tuple(piece) for of_one in ligands.values() for piece in of_one}
+    centers = {root.symbols[m] for m in ligands}
+    return {i for piece in pieces for i in piece
+            if len({j for k in piece for j in root.neighbors[k]
+                    if root.symbols[j] in centers} - set(piece)) == 1}
 
 
 class _Placeable:
@@ -300,10 +315,10 @@ class _Placeable:
             blind_to="a surface that reconstructs: the lattice atoms are where the slab has them")
 
 
-def _acceptors(root: NetworkState, cations: set, parent: str) -> tuple:
-    """The elements a precursor's ligand may go to: those of ``cations`` with a free site,
-    none when all are full, and the ``parent`` element on a surface without cations."""
-    free = cations - saturated_cations(root)
+def _acceptors(root: NetworkState, cations: set, free: set, parent: str) -> tuple:
+    """The elements a precursor's ligand may go to: those of the ``free`` ones among the
+    ``cations``, none when all are full, and the ``parent`` element on a surface without
+    cations."""
     return tuple(sorted({root.symbols[j] for j in free})) if cations else (parent,)
 
 
@@ -387,7 +402,8 @@ def half_reaction_network(slab: Atoms | None, precursor: Atoms | None, *,
     roles, perms = roles_and_symmetry(slab, roles, opt.symmetry)
     root, framework, parent_atoms, terminals, cations, loose = _group_surface(
         slab, opt.group, opt.side, opt.scale, roles, opt.reactive_roles)
-    reactive = parent_atoms | terminals | (cations - saturated_cations(root)) | loose
+    free = cations - saturated_cations(root, loose)
+    reactive = parent_atoms | terminals | free | loose
     k = int(molecule_center(precursor, center))
     molecule = Molecule.from_graph(graph_data(precursor, scale=opt.scale), k)
     if families == BOND_CHANGE:
@@ -397,7 +413,7 @@ def half_reaction_network(slab: Atoms | None, precursor: Atoms | None, *,
         families = organic_families(molecule, parent=parent_el, terminal=terminal_el,
                                     reach=opt.reach, max_doses=opt.max_doses)
     elif families is None:
-        acceptors = _acceptors(root, cations, parent_el)
+        acceptors = _acceptors(root, cations, free, parent_el)
         families = default_families(molecule, parent=parent_el, terminal=terminal_el,
                                     acceptors=acceptors, reach=opt.reach,
                                     max_doses=opt.max_doses)
@@ -494,12 +510,13 @@ def coreactant_network(slab: Atoms | None, coreactant: Atoms | None, *,
                        options: CoreactantSettings | None = None) -> ReactionNetwork:
     """The network of ``coreactant`` (ASE ``Atoms``, H2O) on a slab whose
     ``center`` atoms carry ligands (:func:`surface_ligands`) and have a free
-    site (:func:`saturated_cations`): framework = the
+    site, or one that a ligand leaves (:func:`saturated_cations`): framework = the
     slab without the ligands, reactive = the ligand-bearing centers and their
     ligands.  ``roles`` -- what the slab's atoms are there for (default: those
     kept with it): the ligands are then the atoms called so and any other that
     may react, on whichever side and of whatever size, and their centers what
-    they are bonded to, the substrate excepted.  The keywords are those of
+    they are bonded to, the substrate excepted.  Without roles, a ligand between two
+    centers counts as part of the lattice.  The keywords are those of
     :class:`~.network_settings.CoreactantSettings`, which says what each does; given as
     ``options``, they are not given here."""
     opt = settings_from(CoreactantSettings, options, dict(
@@ -514,7 +531,8 @@ def coreactant_network(slab: Atoms | None, coreactant: Atoms | None, *,
                _ligands_by_role(slab, opt.center, roles, opt.reactive_roles, opt.scale))
     g = graph_data(slab, scale=opt.scale)
     root = NetworkState.from_graph(g["symbols"], g["bonds"], roles=roles)
-    full = saturated_cations(root)
+    full = saturated_cations(root, _leaving(root, ligands) if roles is None else
+                             {i for pieces in ligands.values() for p in pieces for i in p})
     ligands = {m: pieces for m, pieces in ligands.items() if m not in full}
     if not ligands:
         raise ValueError(f"no ligands on the {opt.center} atoms of the {opt.side} side that "
@@ -645,7 +663,8 @@ def coadsorbed_network(slab: Atoms | None, molecules: Sequence[Atoms] | None, *,
     roles, perms = roles_and_symmetry(slab, roles, opt.symmetry)
     root, framework, parent_atoms, terminals, cations, loose = _group_surface(
         slab, opt.group, opt.side, opt.scale, roles, opt.reactive_roles)
-    reactive = parent_atoms | terminals | (cations - saturated_cations(root)) | loose
+    free = cations - saturated_cations(root, loose)
+    reactive = parent_atoms | terminals | free | loose
     mols = []
     for idx, m in enumerate(mols_in):
         c_arg = None if centers is None else centers[idx]
@@ -656,7 +675,7 @@ def coadsorbed_network(slab: Atoms | None, molecules: Sequence[Atoms] | None, *,
                                  bimolecular=opt.bimolecular,
                                  allow_radicals=opt.allow_radicals)
     elif families is None:
-        acceptors = _acceptors(root, cations, parent_el)
+        acceptors = _acceptors(root, cations, free, parent_el)
         families = coadsorbed_families(
             mols, parent=parent_el, terminal=terminal_el, acceptors=acceptors,
             reach=opt.reach, max_doses=opt.max_doses,
