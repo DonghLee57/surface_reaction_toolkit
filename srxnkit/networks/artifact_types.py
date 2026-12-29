@@ -6,6 +6,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, TypedDict
 
 if TYPE_CHECKING:
+    from ase import Atoms
+
     from ..validation.verdicts import GuardReport
     from .enumeration import ReactionNetwork
 
@@ -20,8 +22,11 @@ class _Edge(TypedDict):
 
 class BandRecord(_Edge, total=False):
     """The band of one edge.  Where ``computed`` is false the ends could not be
-    made, and there is no more, but perhaps what they ``relaxed_into``."""
+    made, or an ``error`` stopped it, and there is no more, but perhaps what the ends
+    ``relaxed_into``."""
 
+    #: what was raised, where nothing could be computed
+    error: str
     label: str
     barrier_eV: float
     reaction_energy_eV: float
@@ -41,6 +46,22 @@ class BandRecord(_Edge, total=False):
     connected: bool
     steps: list[dict[str, Any]]
     intermediates_below_endpoints: list
+    #: the relaxed ends, and the structure the barrier is that of: a saddle where
+    #: ``elementary`` or ``connected``, otherwise the band's highest image
+    initial: Atoms
+    saddle: Atoms
+    final: Atoms
+    #: the band's images; where ``connected``, the chain's minima and saddles in turn
+    images: list[Atoms]
+    #: on a surface: the atoms of these structures that are not of the slab's framework
+    adsorbate_atoms: list[int]
+    #: on a surface: how far off a by-product was lifted at the band's end
+    lifted_A: float
+    #: of :func:`~srxnkit.networks.refine_network_bands`: the barrier it began with, how far
+    #: the saddle moved, and whether both ends kept the adsorbate's bonds
+    fast_barrier_eV: float
+    saddle_moved_A: float
+    ends_kept: bool
 
 
 class _Realized(TypedDict):

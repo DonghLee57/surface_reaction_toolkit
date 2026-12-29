@@ -96,7 +96,8 @@ What `msdep` imports is in section 8.2 of `docs/USER_GUIDE.md` and in
 | a band on each edge of a network | `networks.compute_shared.edge_bands`, given how an edge's two ends are built | |
 | a path through intermediates | `atoms.connected_path`, `barrier_between` | |
 | a machine-learned potential as a calculator | `atoms.load_umlip` | an import of its package in a script |
-| a barrier of a fast potential by an accurate one | `atoms.refine_barrier_with_calculator` | a second band |
+| a barrier of a fast potential by an accurate one | `atoms.refine_barrier_with_calculator`; for every band of a network `networks.refine_network_bands` | a second band |
+| what a long run leaves, and taking it up again | `workdir` and `resume` of `networks.explore_network`; `networks.read_bands`; `networks.checkpoints.Checkpoints` | |
 | may a calculator be trusted with radicals | `atoms.spin_coverage` | |
 | modes of a structure | `atoms.modes_from_calculator` | |
 | steps with templates | `networks.enumerate_network`, `enumerate_gas_network` | |

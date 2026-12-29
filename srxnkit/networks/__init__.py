@@ -81,6 +81,7 @@ from ..loading import on_demand
 if TYPE_CHECKING:
     from . import (
         artifact_types,
+        checkpoints,
         compute_gas,
         compute_shared,
         compute_surface,
@@ -90,6 +91,7 @@ if TYPE_CHECKING:
         from_structures,
         keys,
         network_settings,
+        refined_bands,
     )
     from .artifact_types import (
         BandRecord,
@@ -97,6 +99,7 @@ if TYPE_CHECKING:
         NetworkArtifact,
         RealizedNetworkArtifact,
     )
+    from .checkpoints import RealizedState, read_bands
     from .compute_gas import (
         band_complexes,
         explore_gas_network,
@@ -104,7 +107,6 @@ if TYPE_CHECKING:
         gas_network_bands,
         realize_gas_network,
     )
-    from .compute_shared import RealizedState
     from .compute_surface import (
         artn_exploration,
         explore_network,
@@ -142,13 +144,15 @@ if TYPE_CHECKING:
         SurfaceBandSettings,
         SurfaceExplorationSettings,
     )
+    from .refined_bands import refine_network_bands
 
 __getattr__, __dir__ = on_demand(__name__, {
     "artifact_types": ("BandRecord", "BandsArtifact", "NetworkArtifact",
                        "RealizedNetworkArtifact"),
+    "checkpoints": ("RealizedState", "read_bands"),
     "compute_gas": ("band_complexes", "explore_gas_network", "gas_artn_exploration",
                     "gas_network_bands", "realize_gas_network"),
-    "compute_shared": ("RealizedState",),
+    "compute_shared": (),
     "compute_surface": ("artn_exploration", "explore_network", "network_bands",
                         "realize_network"),
     "decomposition": ("StepCoverage", "compare_with_bond_changes",
@@ -163,6 +167,7 @@ __getattr__, __dir__ = on_demand(__name__, {
                          "EnumerationSettings", "GasBandSettings",
                          "GasExplorationSettings", "HalfReactionSettings",
                          "SurfaceBandSettings", "SurfaceExplorationSettings"),
+    "refined_bands": ("refine_network_bands",),
 })
 
 __all__ = [
@@ -187,6 +192,7 @@ __all__ = [
     "atom_balance",
     "band_complexes",
     "canonical_key",
+    "checkpoints",
     "coadsorbed_network",
     "compare_with_bond_changes",
     "compute_gas",
@@ -210,7 +216,10 @@ __all__ = [
     "network_bands",
     "network_settings",
     "prune",
+    "read_bands",
     "realize_gas_network",
     "realize_network",
+    "refine_network_bands",
+    "refined_bands",
     "step_ends",
 ]

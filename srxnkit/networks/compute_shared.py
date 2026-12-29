@@ -20,6 +20,7 @@ from ..atoms import relax_to_minimum, spin_coverage
 from ..numerics import calculator_parallel_safe, calculator_workers, parallel_map
 from ..validation.verdicts import GuardReport, Severity, Verdict
 from .artifact_types import BandsArtifact, NetworkArtifact
+from .checkpoints import Checkpoints, failure_verdict, resume_verdict
 from .enumeration import prune
 
 if TYPE_CHECKING:
@@ -35,7 +36,6 @@ if TYPE_CHECKING:
 
 __all__ = [
     "BandEnds",
-    "RealizedState",
     "artn_coverage",
     "artn_saddles",
     "edge_bands",
@@ -43,19 +43,6 @@ __all__ = [
     "relaxed_copy",
     "spin_verdicts",
 ]
-
-
-@dataclass
-class RealizedState:
-    """A network state with its relaxed structure and energy."""
-
-    key: str
-    atoms: object            # relaxed ASE Atoms, atoms in the order of ``ids``
-    ids: list
-    energy_eV: float
-    survived: bool           # the relaxed graph is the state's graph
-    relaxed_to: str | None   # the key it relaxed into, when not
-    mismatch: int            # bonds the embedded guess got wrong
 
 
 @dataclass
@@ -111,7 +98,9 @@ def edge_bands(network: ReactionNetwork, states: dict, ends: Callable,
                calculator: Calculator, *, edges: Iterable | None = None,
                families: Iterable[str] | None = None,
                neb_settings: NEBSettings | None = None, refine: str | None = "dimer",
-               connect_intermediates: bool = False, rate: Callable | None = None,
+               connect_intermediates: bool = False, identity: str = "positions",
+               rate: Callable | None = None, inputs: object = None,
+               saved: Checkpoints = Checkpoints(),
                tag: str = "network", n_workers: int = 1) -> BandsArtifact:
     """A band on each of ``edges`` (default: all of ``network``) of
     ``families`` (default: all) whose two states survived relaxation; an edge
@@ -120,9 +109,11 @@ def edge_bands(network: ReactionNetwork, states: dict, ends: Callable,
     ``ends(edge, source, move, name, report)`` builds and relaxes the two
     ends -- ``source`` the :class:`RealizedState`, ``move`` one of
     ``network.moves`` -- as :class:`BandEnds`, or returns a dict saying why
-    there are none.  ``connect_intermediates`` and ``rate`` are as in
-    :func:`.compute_surface.network_bands`.  ``n_workers`` processes share out
-    the edges (:mod:`srxnkit.numerics.parallel`), each with a copy of the
+    there are none.  ``connect_intermediates``, ``identity`` and ``rate`` are as in
+    :func:`.compute_surface.network_bands`.  ``saved`` keeps each band when it is done
+    (:mod:`.checkpoints`), ``inputs`` being what the ends depend on beside the source's
+    structure.  An edge that raises has no band but its ``error``, and the others go on.
+    ``n_workers`` processes share out the edges (:mod:`srxnkit.numerics.parallel`), each with a copy of the
     calculator, or one if it cannot be copied to them
     (:func:`~srxnkit.numerics.calculator_workers`).  Returns ``bands`` by ``(source, target)`` and the guards.
     """
@@ -137,26 +128,47 @@ def edge_bands(network: ReactionNetwork, states: dict, ends: Callable,
     wanted = {pair: e for pair, e in wanted.items()
               if all(k in states and states[k].survived for k in pair)}
     band = dict(settings=neb_settings or NEBSettings(), refine=refine,
-                connect=connect_intermediates)
+                connect=connect_intermediates, identity=identity)
     found = parallel_map(_edge_band, list(wanted.values()), network, states, ends, calculator,
-                         band, rate, tag, n_workers=calculator_workers(calculator, n_workers))
+                         band, rate, inputs, saved, tag,
+                         n_workers=calculator_workers(calculator, n_workers))
     report = GuardReport(f"{tag} bands")
     report.extend(spin_verdicts(network, calculator, wanted.values()))
-    for _, verdicts in found:
-        report.verdicts += verdicts
-    return dict(bands={pair: record for pair, (record, _) in zip(wanted, found)},
-                guards=report)
+    for one in found:
+        report.verdicts += one["verdicts"]
+    records = [one["record"] for one in found]
+    report.add(failure_verdict({r["edge"]: r["error"] for r in records if "error" in r},
+                               len(records), "bands"))
+    if saved.resume:
+        report.add(resume_verdict([(r["edge"], one) for r, one in zip(records, found)],
+                                  "bands"))
+    return dict(bands=dict(zip(wanted, records)), guards=report)
 
 
-def _edge_band(network, states, ends, calculator, band, rate, tag, e) -> tuple[dict, list]:
-    """The record of one edge in :func:`edge_bands`, and its verdicts."""
-    from ..atoms import barrier_between
-    report = GuardReport(f"{tag} bands")
+def _edge_band(network, states, ends, calculator, band, rate, inputs, saved, tag, e) -> dict:
+    """The ``record`` of one edge in :func:`edge_bands` and its ``verdicts``."""
     name = f"{network.names[e.source]}->{network.names[e.target]}"
     move = network.moves(e.source, e.target)[0]
+    got = saved.computed(
+        "bands", (e.source, e.target), name, calculator,
+        [states[e.source].atoms, e.family, *(sorted(s.bonds) for s in move[2:4]), band, rate,
+         inputs],
+        lambda: _computed_band(states, ends, calculator, band, rate, tag, name, e, move),
+        structures=lambda result: {k: result["record"][k] for k in ("images", "saddle")
+                                   if k in result["record"]})
+    if "error" in got:
+        return dict(got, verdicts=[], record=dict(edge=name, family=e.family, computed=False,
+                                                  error=got["error"]))
+    return got
+
+
+def _computed_band(states, ends, calculator, band, rate, tag, name, e, move) -> dict:
+    from ..atoms import barrier_between
+    report = GuardReport(f"{tag} bands")
     two = ends(e, states[e.source], move, name, report)
     if not isinstance(two, BandEnds):
-        return dict(edge=name, family=e.family, computed=False, **two), report.verdicts
+        return dict(record=dict(edge=name, family=e.family, computed=False, **two),
+                    verdicts=report.verdicts)
     step = barrier_between(two.initial, two.final, calculator, tag=f"{tag} {name}", **band)
     report.absorb(step["path"], name)
     if step["connected"]:
@@ -166,7 +178,10 @@ def _edge_band(network, states, ends, calculator, band, rate, tag, e) -> tuple[d
                   barrier_eV=barrier,
                   reaction_energy_eV=two.final_energy_eV - two.initial_energy_eV,
                   elementary=step["elementary"], converged=step["converged"],
-                  paths=e.paths, **two.record)
+                  paths=e.paths, initial=two.initial.copy(), saddle=step["ts_atoms"].copy(),
+                  final=two.final.copy(),
+                  images=[a.copy() for a in (step["chain"]["atoms"] if step["connected"]
+                                             else step["path"]["images"])], **two.record)
     if two.separated_eV is not None:
         binding = two.initial_energy_eV - two.separated_eV
         record.update(barrier_from_separated_eV=barrier + binding,
@@ -187,7 +202,7 @@ def _edge_band(network, states, ends, calculator, band, rate, tag, e) -> tuple[d
     if step["chain"] is not None:
         record.update(connected=step["connected"], steps=step["steps"],
                       intermediates_below_endpoints=step["intermediates_below_endpoints"])
-    return record, report.verdicts
+    return dict(record=record, verdicts=report.verdicts)
 
 
 def explored(network: ReactionNetwork, realize: Callable, bands: Callable | None,
@@ -195,8 +210,8 @@ def explored(network: ReactionNetwork, realize: Callable, bands: Callable | None
              artn_states: Iterable[str] = (), tag: str = "network") -> NetworkArtifact:
     """The stages in order: ``realize()``, pruning on its levels,
     ``bands(kept, realized)`` on the kept edges (``None``: none), and
-    ``artn(realized, key)`` from each of ``artn_states``.  Every intermediate
-    result and one guard report."""
+    ``artn(realized, key)`` from each of ``artn_states``; one that raises leaves its
+    ``error``.  Every intermediate result and one guard report."""
     report = GuardReport(f"{tag} reaction network")
     report.extend(network.verdicts)
     real = realize()
@@ -210,10 +225,17 @@ def explored(network: ReactionNetwork, realize: Callable, bands: Callable | None
         got = bands(kept, real)
         report.extend(got["guards"].verdicts)
         out["bands"] = got["bands"]
-    for key in artn_states:
-        got = artn(real, key)
+    errors, looked = {}, list(artn_states)
+    for key in looked:
+        try:
+            got = artn(real, key)
+        except Exception as err:  # noqa: BLE001 -- whatever a calculator raises; the bands are done
+            errors[network.names.get(key, key)] = said = f"{type(err).__name__}: {err}"
+            got = dict(minima=[], converged=0, error=said, guards=GuardReport(f"{tag} ARTn"))
         report.extend(got["guards"].verdicts)
         out["artn"].append(got)
+    if looked:
+        report.add(failure_verdict(errors, len(looked), "ARTn audits"))
     return out
 
 

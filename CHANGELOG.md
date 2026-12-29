@@ -28,6 +28,12 @@
   `examples/tfmc_tma_al2o3_poc.py` compares it with molecular dynamics.
 - `examples/08` to `10`: saddles on a surrogate and force-biased walks, sterics with the
   hand-off file, and workflows without a browser.
+- `explore_network`, `explore_gas_network` and their stages go on past a state or band that
+  raises (`network.computed`), keep each in `workdir` as it is done, and take a run up again
+  with `resume`. Bands keep their ends, saddle and images. New settings `identity`,
+  `lift_step_A`, and `lift_A` and `lift_tries` in `explore_network`.
+- `networks.refine_network_bands`: the elementary bands of a network converged again with an
+  accurate calculator; `networks.read_bands` reads them from a `workdir`.
 - `srxnkit.graphs.roles`: what each atom is there for (`StructureRoles`, `AtomRole`),
   with groups and frozen atoms, kept in `Atoms.info` and through a file. Networks,
   embedding, ligand matching and first images take `roles` and read them from the

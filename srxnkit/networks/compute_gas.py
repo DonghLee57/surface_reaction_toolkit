@@ -59,9 +59,9 @@ from ..reactions import NetworkState, molecules_of
 from ..saddles import FollowingSettings
 from ..validation.verdicts import GuardReport, Severity, Verdict
 from .artifact_types import BandsArtifact, NetworkArtifact, RealizedNetworkArtifact
+from .checkpoints import Checkpoints, RealizedState, failure_verdict, resume_verdict
 from .compute_shared import (
     BandEnds,
-    RealizedState,
     artn_coverage,
     artn_saddles,
     edge_bands,
@@ -75,6 +75,7 @@ from .network_settings import GasBandSettings, GasExplorationSettings
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Sequence
+    from pathlib import Path
 
     from ase import Atoms
     from ase.calculators.calculator import Calculator
@@ -160,14 +161,19 @@ def _landed(network, source: NetworkState, touched, atoms, ids) -> str:
 def realize_gas_network(network: ReactionNetwork, molecules: Sequence[Atoms],
                         calculator: Calculator, *,
                         settings: FollowingSettings = FollowingSettings(),
-                        spacing_A: float = 8.0,
-                        tag: str = "gas network") -> RealizedNetworkArtifact:
+                        spacing_A: float = 8.0, tag: str = "gas network",
+                        workdir: str | Path | None = None,
+                        resume: bool = False) -> RealizedNetworkArtifact:
     """Relax every molecule of every state alone; levels relative to the
     reactants.
 
     ``molecules`` -- the reactant structures (ASE ``Atoms``) in the order
-    given to :func:`srxnkit.networks.gas_phase_network`.  Returns ``states``
-    (:class:`.compute_shared.RealizedState` by key; ``atoms`` the molecules side
+    given to :func:`srxnkit.networks.gas_phase_network`.  Each molecule is kept in
+    ``workdir`` when it is relaxed, and read from there with ``resume``
+    (:mod:`.checkpoints`).  A state with a molecule whose relaxation raises is left out, with
+    those built from it, and ``network.computed`` says so; an error of a reactant is
+    raised.  Returns ``states``
+    (:class:`.checkpoints.RealizedState` by key; ``atoms`` the molecules side
     by side, ``energy_eV`` the sum of their separate energies),
     ``levels_eV``, ``molecules`` (``{molecule key: {formula, energy_eV,
     atoms, survived}}``) and a :class:`~srxnkit.validation.verdicts.GuardReport`.
@@ -180,16 +186,34 @@ def realize_gas_network(network: ReactionNetwork, molecules: Sequence[Atoms],
     if read.symbols != root_state.symbols or read.bonds != root_state.bonds:
         raise ValueError("the reactant structures do not have the network root's "
                          "bonds: give the molecules in the order of the network")
-    cache = {}
+    cache, failed = {}, {}
+    saved, items = Checkpoints(workdir, resume), []
 
-    def molecule(state, piece, atoms, ids, label):
+    def molecule(state, piece, atoms, ids, label, needed):
         sub_state = _piece_state(state, piece)
         k = canonical_key(sub_state, _NONE)
+        if k in failed:
+            raise _NotComputed(failed[k])
         if k not in cache:
             sub, sub_ids = _subset(atoms, ids, piece)
-            relaxed, e, run = relaxed_copy(sub, calculator, settings, f"{tag} {label}")
-            report.absorb(run, label)
-            cache[k] = dict(formula=sub_state.adsorbate_formula(_NONE), energy_eV=e,
+            formula = sub_state.adsorbate_formula(_NONE)
+
+            def compute():
+                relaxed, e, run = relaxed_copy(sub, calculator, settings, f"{tag} {label}")
+                relaxed.calc = None
+                return dict(atoms=relaxed, energy_eV=e,
+                            verdicts=GuardReport().absorb(run, label).verdicts)
+
+            got = saved.computed("molecules", k, formula, calculator, [sub, settings], compute,
+                                 needed=needed, structures=lambda r: {"structure": r["atoms"]})
+            items.append((formula, got))
+            if "error" in got:
+                failed[k] = f"{formula}: {got['error']}"
+                raise _NotComputed(failed[k])
+            report.verdicts += got["verdicts"]
+            relaxed = got["atoms"]
+            relaxed.calc = calculator
+            cache[k] = dict(formula=formula, energy_eV=got["energy_eV"],
                             atoms=relaxed, ids=sub_ids,
                             survived=_graph_key(relaxed, sub_ids) == k, fresh=True)
         else:
@@ -200,7 +224,8 @@ def realize_gas_network(network: ReactionNetwork, molecules: Sequence[Atoms],
         energy, ok, pos = 0.0, True, atoms.get_positions().copy()
         index = {i: n for n, i in enumerate(ids)}
         for n, piece in enumerate(sorted(state.components(), key=min)):
-            _k, mol = molecule(state, piece, atoms, ids, f"{network.names[key]} m{n}")
+            _k, mol = molecule(state, piece, atoms, ids, f"{network.names[key]} m{n}",
+                               key == network.root)
             energy += mol["energy_eV"]
             ok = ok and mol["survived"]
             if mol["fresh"] and mol["ids"] == sorted(piece):
@@ -222,10 +247,15 @@ def realize_gas_network(network: ReactionNetwork, molecules: Sequence[Atoms],
                            "does not hold together; the levels mean little."))
     out = {network.root: RealizedState(network.root, atoms0, root_ids, e0, ok0,
                                        None, 0)}
+    errors = {}
     for key in network.states:
         if key == network.root:
             continue
         parent = network.parents[key]
+        if network.names[parent] in errors:
+            errors[network.names[key]] = (f"not tried, {network.names[parent]} it is built "
+                                          "from has an error")
+            continue
         moves = network.moves(parent, key) if parent in out else []
         if not moves:
             report.add(Verdict(
@@ -237,10 +267,17 @@ def realize_gas_network(network: ReactionNetwork, molecules: Sequence[Atoms],
         src = network.states[parent]
         _, touched = _taking_part(src, after)
         fixed = [i for i, _ in src.atoms if i not in touched]
-        atoms, ids, mismatch = build_structure(out[parent].atoms, src, after, _NONE,
-                                               fixed_ids=fixed)
-        atoms.set_constraint()
-        relaxed, e, ok = realize(key, after, atoms, ids)
+        try:
+            atoms, ids, mismatch = build_structure(out[parent].atoms, src, after, _NONE,
+                                                   fixed_ids=fixed)
+            atoms.set_constraint()
+            relaxed, e, ok = realize(key, after, atoms, ids)
+        except _NotComputed as err:
+            errors[network.names[key]] = str(err)
+            continue
+        except Exception as err:  # noqa: BLE001 -- whatever a calculator raises
+            errors[network.names[key]] = f"{type(err).__name__}: {err}"
+            continue
         out[key] = RealizedState(key, relaxed, ids, e, ok, None, mismatch)
     levels = {k: math.inf for k in network.states}
     for k, r in out.items():
@@ -258,8 +295,15 @@ def realize_gas_network(network: ReactionNetwork, molecules: Sequence[Atoms],
         float(len(cache)), "each distinct molecule relaxed once"))
     for m in cache.values():
         m.pop("fresh", None)
+    report.add(failure_verdict(errors, len(network.states) - 1, "states"))
+    if resume:
+        report.add(resume_verdict(items, "molecules"))
     report.extend(spin_verdicts(network, calculator))
     return dict(states=out, levels_eV=levels, molecules=cache, guards=report)
+
+
+class _NotComputed(Exception):
+    """A molecule of a state could not be relaxed: its calculation raised."""
 
 
 def _taking_part(source: NetworkState, target: NetworkState) -> tuple:
@@ -382,10 +426,12 @@ def gas_network_bands(network: ReactionNetwork | None, realized: dict,
                       families: Iterable[str] | None = None,
                       neb_settings: NEBSettings | None = None,
                       refine: str | None = "dimer", connect_intermediates: bool = False,
+                      identity: str = "positions",
                       settings: FollowingSettings = FollowingSettings(),
                       rate: Callable | None = None, separation_A: float = 1.5,
                       separation_tries: int = 3, tag: str = "gas network",
-                      n_workers: int = 1,
+                      n_workers: int = 1, workdir: str | Path | None = None,
+                      resume: bool = False,
                       options: GasBandSettings | None = None) -> BandsArtifact:
     """Bands on ``edges`` (default: every edge of ``network``, which should be
     the pruned one) of ``families`` (default: all), between the reactant and
@@ -393,18 +439,22 @@ def gas_network_bands(network: ReactionNetwork | None, realized: dict,
     reverse are one band.  ``realized`` is what :func:`realize_gas_network`
     returned.  The other keywords are those of
     :class:`~.network_settings.GasBandSettings`, which says what each does; given as
-    ``options``, they are not given here.
+    ``options``, they are not given here.  ``workdir`` and ``resume`` are as in
+    :func:`.compute_surface.network_bands`.
     Returns ``bands`` by ``(source, target)`` and the guards."""
     opt = settings_from(GasBandSettings, options, dict(
         families=families, neb_settings=neb_settings, refine=refine,
-        connect_intermediates=connect_intermediates, settings=settings, rate=rate,
+        connect_intermediates=connect_intermediates, identity=identity, settings=settings,
+        rate=rate,
         separation_A=separation_A, separation_tries=separation_tries,
         n_workers=n_workers))
     ends = _GasEnds(network, realized["molecules"], calculator, opt, tag)
     return edge_bands(network, realized["states"], ends, calculator, edges=edges,
                       families=opt.families, neb_settings=opt.neb_settings,
                       refine=opt.refine, connect_intermediates=opt.connect_intermediates,
-                      rate=opt.rate, tag=tag, n_workers=opt.n_workers)
+                      identity=opt.identity, rate=opt.rate,
+                      inputs=[opt.settings, opt.separation_A, opt.separation_tries],
+                      saved=Checkpoints(workdir, resume), tag=tag, n_workers=opt.n_workers)
 
 
 #: fewest descents to new minima before the Good-Turing estimate may pass:
@@ -594,33 +644,38 @@ def explore_gas_network(network: ReactionNetwork | None,
                         neb_settings: NEBSettings | None = None,
                         refine: str | None = "dimer",
                         connect_intermediates: bool = False,
+                        identity: str = "positions",
                         settings: FollowingSettings = FollowingSettings(),
                         tag: str = "gas network", n_workers: int = 1,
+                        workdir: str | Path | None = None, resume: bool = False,
                         options: GasExplorationSettings | None = None) -> NetworkArtifact:
     """All of it: realize, prune on the levels, bands on the kept edges, and
     optional blind ARTn audits from ``artn_states`` (keys).  The other
     keywords are those of :class:`~.network_settings.GasExplorationSettings`,
     which says what each does; given as
-    ``options``, they are not given here.
+    ``options``, they are not given here.  ``workdir`` and ``resume`` are as in
+    :func:`.compute_surface.explore_network`.
     Returns every intermediate result and one guard report."""
     opt = settings_from(GasExplorationSettings, options, dict(
         max_step_eV=max_step_eV, max_level_eV=max_level_eV, bands=bands, rate=rate,
         artn_searches=artn_searches, artn_approach_A=artn_approach_A,
         neb_settings=neb_settings, refine=refine,
-        connect_intermediates=connect_intermediates, settings=settings,
+        connect_intermediates=connect_intermediates, identity=identity, settings=settings,
         n_workers=n_workers))
     def run_bands(kept, real):
         return gas_network_bands(kept, real, calculator, neb_settings=opt.neb_settings,
                                  refine=opt.refine,
                                  connect_intermediates=opt.connect_intermediates,
-                                 settings=opt.settings, rate=opt.rate, tag=tag,
-                                 n_workers=opt.n_workers)
+                                 identity=opt.identity, settings=opt.settings,
+                                 rate=opt.rate, tag=tag, n_workers=opt.n_workers,
+                                 workdir=workdir, resume=resume)
 
     return explored(
         network,
         lambda: realize_gas_network(network, molecules,
                                     own_calculator(calculator, opt.n_workers),
-                                    settings=opt.settings, tag=tag),
+                                    settings=opt.settings, tag=tag, workdir=workdir,
+                                    resume=resume),
         run_bands if opt.bands else None,
         lambda real, key: gas_artn_exploration(
             network, real, key, calculator, searches=opt.artn_searches,
