@@ -61,7 +61,7 @@ if TYPE_CHECKING:
     from ase import Atoms
 
 __all__ = ["EMBEDDING_RESTARTS", "HYDROGEN_BOND_A", "HYDROGEN_BOND_MAX_A",
-           "build_structure", "fixed_ids", "gas_change", "held_ids", "ids_of",
+           "build_structure", "fixed_ids", "gas_change", "has_place", "held_ids", "ids_of",
            "molecule_of", "network_structures", "placement_verdict",
            "reads_metal_surface_bonds",
            "roles_of_state", "species_of", "state_of", "taken_molecule"]
@@ -216,14 +216,16 @@ def held_ids(parent_state: NetworkState, target: NetworkState, framework: Iterab
     return still - set(_yielding(parent_state, target, framework, fixed_ids))
 
 
-#: directions tried around a held atom for a place (:func:`_has_place`)
+#: directions tried around a held atom for a place (:func:`has_place`)
 _DIRECTIONS = 2000
 
 
-def _has_place(x, symbols, atom, partners, others, cell, pbc) -> bool:
+def has_place(x: np.ndarray, symbols: Sequence[str], atom: int, partners: Sequence[int],
+              others: Sequence[int], cell: np.ndarray, pbc: np.ndarray) -> bool:
     """Whether any point is within a bond of every one of ``partners`` and
     beyond one of every one of ``others``, atoms that do not move, for
-    ``atom``: necessary for its bonds, whatever finds the place."""
+    ``atom``: necessary for its bonds, whatever finds the place.  All are rows of the
+    positions ``x``, whose elements are ``symbols``; where ``atom`` is does not matter."""
     k = np.arange(_DIRECTIONS) + 0.5                      # even over the sphere
     polar, turn = np.arccos(1 - 2 * k / _DIRECTIONS), np.pi * (1 + 5**0.5) * k
     sphere = np.column_stack([np.cos(turn) * np.sin(polar), np.sin(turn) * np.sin(polar),
@@ -281,7 +283,7 @@ def placement_verdict(atoms: Atoms, ids: Sequence[int], target: NetworkState,
             continue
         others = [j for j in sorted(held - partners) if allow_metal_surface_bonds
                   or not (is_metal(target.symbols[i]) and is_metal(target.symbols[j]))]
-        if not _has_place(x, symbols, index[i], [index[j] for j in sorted(partners)],
+        if not has_place(x, symbols, index[i], [index[j] for j in sorted(partners)],
                           [index[j] for j in others], cell, pbc):
             nowhere.append(named(i))
     detail = [f"missing: {listed(want - got)}" if want - got else "",

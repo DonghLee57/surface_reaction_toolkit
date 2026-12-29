@@ -18,7 +18,8 @@ and Al(CH3)3 from the gas. No energy is computed.
    both directions: none of the inhibitor's bonds changes, and nothing else is
    lost.
 4. **Families.** `BondChange` lists every step; `half_reaction_network` only
-   known kinds: adsorption, proton transfer, ligand exchange that releases HCl.
+   known kinds: adsorption, proton transfer beside the adsorbate, ligand exchange
+   that releases HCl.
 5. **Build.** Each state's structure is made from its parent's by moving the
    atoms of the step until the bonds are right (`embed_graph`), with protected
    atoms held and in the way. `placement_verdict` says which bonds are still

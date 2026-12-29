@@ -240,8 +240,8 @@ def draw_network(bundle: Bundle, slab, network) -> None:
 def structural_formulas(bundle: Bundle, network) -> bool:
     """A page with the routes as structural formulas; needs RDKit."""
     released = next(k for k, s in network.states.items() if s.gas_dict.get("ClH") == 1)
-    moved = next(k for k in network.states if network.depth[k] == 1
-                 and not network.states[k].gas_dict)
+    moved = next(e.target for e in network.edges if e.family == "hydrogen_transfer"
+                 and network.parents[e.target] == e.source)
     try:
         page = paths_html(network, {"HCl leaves": released, "a proton moves": moved},
                           title="TiCl4 beside an inhibitor")

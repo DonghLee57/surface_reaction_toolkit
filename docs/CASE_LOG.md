@@ -866,3 +866,15 @@ Clusters of 24 atoms; walks and bands with 7net-nano, saddles with 7net-omni
   independently carry a whole methyl slowly.
 - **The candidates are not saddles**: the ends of most, minima with 7net-nano, relax to the same
   bonds with 7net-omni.  A search should run on the potential that verifies it.
+
+## C31: networks of Al(CH3)3 and water on hydroxylated alumina
+
+Al2O3(0001) under an O plane with an H on every O, 2x2, 88 atoms, the default families; bonds
+and starting structures only, no energy.
+
+| No. | Where | What went wrong | Cause | What was done | Held by | State |
+|---|---|---|---|---|---|---|
+| F126 | Al(CH3)3, depth 2 | over 500 states | found: protons moved between hydroxyls without the precursor, 267 states by themselves | `HydrogenTransfer.adsorbate_only`; depth 3 has 210 states | `test_the_default_steps_on_alumina_are_those_of_the_precursor` | fixed |
+| F127 | the same, methyls; water without roles | bonded to Al under the O plane; 102 of 157 states of Al(CH3)3 had no structure with their bonds | found: every cation under a hydroxyl was taken for a free site, with six oxygens too | `saturated_cations` are not reactive | the same, `test_which_cations_have_a_free_site` | fixed |
+| F128 | Al on three oxygens | 9 of 14 states had wrong bonds | found: the three oxygens were not around one hollow | `fit_sites` leaves them out by the slab's own positions, except where an oxygen turns about its one bond | the same, `test_atoms_that_turn_about_one_bond_are_not_held_against_a_place` | fixed |
+| F129 | the same with `families="bond_change"` | one step does not end in 110 s | found: every hydroxyl is tried before the copies are merged, and a metal takes any number of bonds | none | none | open |

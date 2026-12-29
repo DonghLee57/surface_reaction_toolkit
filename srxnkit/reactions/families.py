@@ -261,6 +261,9 @@ class HydrogenTransfer:
     #: only onto acceptors with fewer bonds than their standard valence (the
     #: nitrogen of an imido ligand, M=N-R) -- protonation, not over-protonation
     unsaturated_only: bool = False
+    #: only where the donor, the acceptor or the hydrogen came from the gas, or the donor or
+    #: acceptor is bonded, by a hydrogen bond too, to an atom that did: not between two groups of the bare surface
+    adsorbate_only: bool = False
     name: str = "hydrogen_transfer"
 
     def moves(self, state: NetworkState, ctx: MoveContext) -> Iterator:
@@ -278,6 +281,10 @@ class HydrogenTransfer:
                     valence = STANDARD_VALENCE.get(state.symbols[x], 0)
                     held = state.neighbors[x]
                     if self.unsaturated_only and len(held) >= valence:
+                        continue
+                    if self.adsorbate_only and ctx.root_ids.issuperset(
+                            {t, dn, x} | state.neighbors[dn] | held
+                            | {c for i in (t, dn, x) for c in state.contact_neighbors[i]}):
                         continue
                     if valence and valence <= sum(
                             state.symbols[k] in STANDARD_VALENCE for k in held - {t}):
