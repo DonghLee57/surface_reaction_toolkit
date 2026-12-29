@@ -95,3 +95,29 @@ def test_ligands_meet_in_space_whichever_way_they_point():
     carbon = next(i for i in root.neighbors[oxygen] if root.symbols[i] == "C")
     changed = root.edit(break_=[(oxygen, carbon)])
     assert not any(touch.joined(changed, h, donor) for h in hydrogen)
+
+
+def test_what_hangs_from_an_atom_held_at_several_places_turns():
+    """Two CH3-SiH(OTi)2 side by side, each silicon held through two oxygens: its methyl
+    turns about the carbon, 1.09 A to the H, and the silicon stays where it is."""
+    one = Atoms("SiCH3HO2Ti2", positions=[
+        [0, 0, 0], [0, 0, 1.87], [1.03, 0, 2.23], [-0.51, 0.89, 2.23], [-0.51, -0.89, 2.23],
+        [0, 1.40, -0.49], [1.34, -0.77, -0.55], [-1.34, -0.77, -0.55],
+        [2.70, -0.77, -1.95], [-2.70, -0.77, -1.95]])
+    n = len(one)
+    # to the carbon beside it an H gets 1.09 + 1.20 + 1.70 = 3.99 A, to an H there 4.58 A
+    for apart_A, to_carbon, to_hydrogen in ((3.9, True, True), (4.3, False, True),
+                                            (4.7, False, False)):
+        other = one.copy()
+        other.positions += [0, apart_A, 0]
+        g = graph_data(one + other)
+        root = NetworkState.from_graph(g["symbols"], g["bonds"])
+        assert len(root.bonds) == 2 * (n - 1)
+        touch = touching_atoms(one + other, root, root.symbols)
+        for h in (2, 3, 4):
+            assert touch.joined(root, h, 1 + n) is to_carbon
+            assert all(touch.joined(root, h, k + n) is to_hydrogen for k in (2, 3, 4))
+        assert touch.joined(root, 0, n) is (apart_A <= 4.2)       # two radii of silicon
+        # an atom whose piece has changed is not where it was
+        changed = root.edit(break_=[(0, 5)])
+        assert not touch.joined(changed, 2, 2 + n)

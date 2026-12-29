@@ -891,3 +891,16 @@ one OH or NH2 on every top Si; bonds and unrelaxed structures only, no energy.
 | F131 | NH3 on Si-OH, H2O leaving | the step is not made | found: Si-O is a bond of the framework, Si is substrate by its role, and with both opened the H2O stays, its O being framework | `displace_groups`: the group is no framework, and the Si trades that one bond | `test_a_group_leaves_as_another_takes_its_place` | fixed |
 | F132 | H from a methyl to an amide on the next Ti | the direct step is not made; a relay through a surface NH ends in the same state and hides it | found: the two atoms are 6 or 7 steps apart, the default is 5 | `touching` joins ligands that reach each other in space; a state reached says nothing of the bonds that changed, compare the edge's label too | `test_ligands_meet_in_space_whichever_way_they_point` | fixed where the N are 3.84 A apart |
 | F133 | N2(CH3)4 from two Ti with no N between them | not made with `reach_A=4.0`; with 4.2 cut off at 5000 states | found: the next N is 4.12 and 4.18 A off, not relaxed, and the structure made has the Ti 7.65 A apart, too far for `touching`; on neighboring sites (Ti 5.70 A apart) the two N are still 3.92 A apart and the surface N 4.47 A | none; the thresholds were left as they are | none | open |
+
+## C33: steps of CH3SiCl3 and NH3 on silicon nitride, without templates
+
+Twelve steps between the structures of Zenodo record 25610231 (2x2 cells of 184 to 220 atoms),
+asked of `families="bond_change"` with `touching` and `displace_groups`, one step from each
+given state; bonds only, no energy.  A step counts when it is made with the atoms of the
+record.  Before the change 6 of 12, and that is the score on a system not seen before; 9 of 12
+after it, with the system known.
+
+| No. | Where | What went wrong | Cause | What was done | Held by | State |
+|---|---|---|---|---|---|---|
+| F134 | HCl, CH4 or H2 from a silicon on two or three N and an NH2 near it | six steps not made, with an H 2.0 and 2.4 A from its partner | found: `touching` left out every ligand that several atoms tie to the slab, and with the silicon its Cl and CH3; a metal is no part of a ligand, so titanium amides did not show it | what hangs by one bond from such a ligand turns about its end of the bond, the rest reaches from where it is; no threshold was changed | `test_what_hangs_from_an_atom_held_at_several_places_turns` | fixed for three of the six |
+| F135 | the other three: CH4 from Si on two N, from Si on three N, and from two neighboring Si-CH3 | not made | found: 0.42, 0.50 and 0.81 A beyond the van der Waals radii with the silicon in its place | none; the radii were left as they are | none | open |
