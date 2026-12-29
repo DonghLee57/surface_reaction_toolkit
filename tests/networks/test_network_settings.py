@@ -46,8 +46,8 @@ BOTH = [(enumerate_network, EnumerationSettings),
 #: what belongs to the structures or the network at hand, or to the run
 NO_SETTING = {"root", "templates", "framework", "permutations", "reactive", "proximity",
               "slab", "precursor", "coreactant", "molecules", "centers", "network",
-              "realized", "calculator", "edges", "normal", "artn_states", "tag", "options",
-              "roles"}
+              "touching_atoms", "exchanges", "realized", "calculator", "edges", "normal", "artn_states", "tag", "options",
+              "roles", "workdir", "resume"}
 
 
 @every("function, record", BOTH)

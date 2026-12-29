@@ -7,16 +7,25 @@ on:
 
 jobs:
   test:
+    name: test (${{ matrix.python-version }})      # main asks for the checks by these names
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.10", "3.12"]
+        # one run without RDKit and the compiled loops, one with both:
+        # the rest has to work without them
+        include:
+          - python-version: "3.10"
+            extras: dev,plot
+          - python-version: "3.12"
+            extras: dev,plot,draw,accel
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
-      - run: python -m pip install -e ".[dev,plot]"
+      - run: python -m pip install -e ".[${{ matrix.extras }}]"
+      - if: contains(matrix.extras, 'accel')
+        run: python -m srxnkit.numerics.build_kernels
       - run: python -m ruff check srxnkit tests examples
-      - run: python -m pytest -q -n auto
+      - run: python -m pytest -q -n auto -rs

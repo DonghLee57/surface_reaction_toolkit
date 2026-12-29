@@ -4,6 +4,8 @@
     apply_structure_edit      one change of an ASE ``Atoms`` and its roles
     edit_payload              the same on plain data, and what it looks like then
     save_structure            back into a file, with everything the edit left alone
+    path_below                a path a page gave, held inside the folder that is served
+    replace_text              a file replaced in one step
 
 A structure on its way through the viewer is an ``Atoms`` whose array
 :data:`ORIGIN` says which atom of the file each one was, -1 for an added one.
@@ -19,8 +21,11 @@ The roles may be incomplete here: an atom without one is shown as
 from __future__ import annotations
 
 import io
+import os
+import time
 from collections.abc import Mapping, Sequence
 from functools import lru_cache
+from http import HTTPStatus
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
@@ -47,6 +52,7 @@ __all__ = [
     "ORIGIN",
     "STRUCTURE_SUFFIXES",
     "UNASSIGNED",
+    "RequestError",
     "apply_structure_edit",
     "atoms_from_payload",
     "close_contacts",
@@ -54,6 +60,9 @@ __all__ = [
     "file_version",
     "frame_count",
     "load_structure_payload",
+    "path_below",
+    "read_frames",
+    "replace_text",
     "save_structure",
     "structure_payload",
 ]
@@ -69,8 +78,39 @@ STRUCTURE_SUFFIXES = (".extxyz", ".xyz", ".cif")
 OVERLAP_SCALE = 0.65
 #: how many files have their number of frames remembered
 MANY_FILES = 8192
+#: seconds a file that another program has open is waited for
+REPLACE_PATIENCE_S = 2.0
 #: what :func:`apply_structure_edit` can do
 EDITS = ("add_atom", "move_atoms", "delete_atoms", "assign_role", "infer_roles")
+
+
+class RequestError(Exception):
+    """A request that is not answered, with the HTTP status that says why."""
+
+    def __init__(self, status: HTTPStatus, message: str):
+        super().__init__(message)
+        self.status = status
+
+
+def path_below(root: Path, relative: str) -> Path:
+    """``relative``, a path with ``/`` below ``root``, with its links followed.  One that
+    is absolute, goes up, or ends outside is a :class:`RequestError` 403."""
+    refused = RequestError(HTTPStatus.FORBIDDEN, f"{relative!r} is not below the folder")
+    if not isinstance(relative, str) or not relative or "\0" in relative:
+        raise RequestError(HTTPStatus.BAD_REQUEST, "a path is needed")
+    # before the disk is asked: a name such as //host/share makes Windows log in there,
+    # and one with a colon is a drive or a hidden stream of a file
+    parts = relative.replace("\\", "/").split("/")
+    if parts[0] == "" or ".." in parts or (os.name == "nt" and ":" in relative):
+        raise refused
+    root = root.resolve()
+    try:
+        path = (root / relative).resolve()
+    except (OSError, RuntimeError):                      # a circle of links
+        raise refused from None
+    if not path.is_relative_to(root):
+        raise refused
+    return path
 
 
 def _numbers(value: Any, what: str) -> np.ndarray:
@@ -391,13 +431,23 @@ def _frames(path: Path, version: str) -> list:
     return read(path, index=":", format=form)
 
 
-def _read_frame(path: Path, frame: int) -> tuple:
-    """``(atoms, frames)``: a copy of one frame, its calculator with it, and all."""
-    version = file_version(path)
+def _all_frames(path: Path) -> list:
+    """Every frame as it was read: not to be changed."""
     try:
-        frames = _frames(path, version)
+        return _frames(path, file_version(path))
     except Exception as error:                # each format fails in its own way
         raise ValueError(f"{path.name} cannot be read: {error}") from error
+
+
+def read_frames(path: str | Path) -> list:
+    """A copy of every frame of a structure file, with its ``info`` and constraints and
+    without its calculator."""
+    return [atoms.copy() for atoms in _all_frames(Path(path))]
+
+
+def _read_frame(path: Path, frame: int) -> tuple:
+    """``(atoms, frames)``: a copy of one frame, its calculator with it, and all."""
+    frames = _all_frames(path)
     if isinstance(frame, bool) or not isinstance(frame, int) or not 0 <= frame < len(frames):
         raise ValueError(f"no frame {frame!r}: {path.name} has {len(frames)}")
     atoms = frames[frame].copy()
@@ -506,15 +556,25 @@ def _edited(source: Atoms, atoms: Atoms, roles: StructureRoles) -> Atoms:
     return attach_roles(out, None)
 
 
-def _write_text(path: Path, text: str) -> None:
-    """Replace ``path`` in one step: a reader sees the old file or the new one."""
+def replace_text(path: Path, text: str) -> None:
+    """Replace ``path`` in one step: a reader sees the old file or the new one.  Windows
+    refuses while another program has the file open, as a virus scanner does for a moment:
+    it is tried for :data:`REPLACE_PATIENCE_S`."""
     temporary = path.with_name(f".{path.stem}.{uuid4().hex}.tmp")
     try:
         with temporary.open("x", encoding="utf-8", newline="") as file:
             file.write(text)
         if path.exists():
             temporary.chmod(path.stat().st_mode & 0o777)
-        temporary.replace(path)
+        until = time.monotonic() + REPLACE_PATIENCE_S
+        while True:
+            try:
+                temporary.replace(path)
+                break
+            except PermissionError:
+                if time.monotonic() > until:
+                    raise
+                time.sleep(0.02)
     finally:
         temporary.unlink(missing_ok=True)
 
@@ -538,7 +598,7 @@ def save_structure(source: str | Path, frame: int, atoms: Atoms,
     text = io.StringIO()
     if source.suffix.lower() == ".cif":
         write(text, [new if k == frame else a for k, a in enumerate(frames)], format="extxyz")
-        _write_text(target, text.getvalue())
+        replace_text(target, text.getvalue())
         return target
     write(text, new, format="extxyz")
     with source.open(encoding="utf-8", newline="") as file:
@@ -547,5 +607,5 @@ def save_structure(source: str | Path, frame: int, atoms: Atoms,
         raise ValueError(f"{source.name}: {len(blocks)} frames by their lines, "
                          f"{len(frames)} read")
     blocks[frame] = text.getvalue()
-    _write_text(target, "".join(blocks))
+    replace_text(target, "".join(blocks))
     return target

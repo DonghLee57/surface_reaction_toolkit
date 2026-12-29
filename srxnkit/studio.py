@@ -1,10 +1,12 @@
-"""A viewer and editor of structures and results in the web browser.
+"""A viewer and editor of structures and results, and a runner of workflows, in the web
+browser.
 
     python -m srxnkit.studio [folder] [--host 127.0.0.1] [--port 8765] [--no-browser]
+                             [--token] [--read-only]
 
 Lists the structures below a folder (``.extxyz``, ``.xyz``, ``.cif``) and the result
-folders with a ``manifest.json``, draws them, and edits atoms and their roles.  The
-server is the one of the standard library and the page a single file that loads nothing
+folders with a ``manifest.json``, draws them, edits atoms and their roles, and runs
+workflows (:mod:`srxnkit.studio_workflow`) in the background.  The server is the one of the standard library and the page a single file that loads nothing
 from elsewhere.  On a computer without a screen::
 
     python -m srxnkit.studio runs/ --no-browser          # there
@@ -13,7 +15,9 @@ from elsewhere.  On a computer without a screen::
 What it lets through:
 
 * files below the folder only, links that lead out of it included; anything else is 403;
-* it writes ``.extxyz`` files only, and only when asked to save;
+* it writes ``.extxyz`` files when asked to save, and the results of a workflow into a new
+  folder.  A workflow is made of the tasks of this package and nothing else: no command,
+  module or program can be named in one.  ``--read-only`` turns both off;
 * requests that name another host, or come from the page of another site, are refused, so
   that a page open in the same browser cannot use the server;
 * on a computer that others are logged in to, they reach the port too: ``--token`` lets in
@@ -31,10 +35,12 @@ import math
 import os
 import re
 import secrets
+import signal
 import socket
 import socketserver
 import webbrowser
 from collections.abc import Mapping, Sequence
+from contextlib import suppress
 from http import HTTPStatus
 from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -42,18 +48,21 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlsplit
 
+from .studio_jobs import JobManager
 from .studio_ops import (
     STRUCTURE_SUFFIXES,
+    RequestError,
     atoms_from_payload,
     edit_payload,
     file_version,
     frame_count,
     load_structure_payload,
+    path_below,
     save_structure,
 )
+from .studio_workflow import task_catalog
 
-__all__ = ["RequestError", "StudioServer", "main", "path_below", "read_bundle",
-           "scan_workspace"]
+__all__ = ["StudioServer", "main", "read_bundle", "scan_workspace"]
 
 logger = logging.getLogger("srxnkit.studio")
 
@@ -68,35 +77,6 @@ MAX_LISTED = 5000
 #: rows of a table that are sent at most
 MAX_ROWS = 2000
 COOKIE = "srxnkit_studio"
-
-
-class RequestError(Exception):
-    """A request that is not answered, with the HTTP status that says why."""
-
-    def __init__(self, status: HTTPStatus, message: str):
-        super().__init__(message)
-        self.status = status
-
-
-def path_below(root: Path, relative: str) -> Path:
-    """``relative``, a path with ``/`` below ``root``, with its links followed.  One that
-    is absolute, goes up, or ends outside is a :class:`RequestError` 403."""
-    refused = RequestError(HTTPStatus.FORBIDDEN, f"{relative!r} is not below the folder")
-    if not isinstance(relative, str) or not relative or "\0" in relative:
-        raise RequestError(HTTPStatus.BAD_REQUEST, "a path is needed")
-    # before the disk is asked: a name such as //host/share makes Windows log in there,
-    # and one with a colon is a drive or a hidden stream of a file
-    parts = relative.replace("\\", "/").split("/")
-    if parts[0] == "" or ".." in parts or (os.name == "nt" and ":" in relative):
-        raise refused
-    root = root.resolve()
-    try:
-        path = (root / relative).resolve()
-    except (OSError, RuntimeError):                      # a circle of links
-        raise refused from None
-    if not path.is_relative_to(root):
-        raise refused
-    return path
 
 
 def _plain(value: Any) -> Any:
@@ -165,7 +145,8 @@ def scan_workspace(root: Path) -> dict:
             verdicts = _verdicts(_json_of(root, here / "data" / "results.json"))
             if manifest:
                 bundles.append(dict(
-                    path=where, name=str(manifest.get("example") or here.name or root.name),
+                    path=where, name=str(manifest.get("name") or manifest.get("example")
+                                         or here.name or root.name),
                     trusted=manifest.get("trusted"), status=_status(manifest, verdicts),
                     verdicts=len(verdicts), problems=[
                         str(v.get("id")) for v in verdicts
@@ -251,20 +232,30 @@ def _save(root: Path, body: Mapping) -> dict:
                 structure=load_structure_payload(target, frame))
 
 
+def _whole(text: str, what: str) -> int:
+    """The number a query gives."""
+    if not re.fullmatch("[0-9]{1,15}", text):
+        raise RequestError(HTTPStatus.BAD_REQUEST, f"{what} is a whole number")
+    return int(text)
+
+
 class StudioServer(ThreadingHTTPServer):
     """The server of one folder, ``root``; port 0 takes any that is free.  With ``token``
-    it answers only a browser that came by the address :attr:`url` first."""
+    it answers only a browser that came by the address :attr:`url` first; with
+    ``read_only`` it saves nothing and runs nothing.  Its workflows, :attr:`jobs`, end with
+    it."""
 
     daemon_threads = True
     # on Windows the option would let a second server take the port of the first
     allow_reuse_address = os.name != "nt"
 
     def __init__(self, root: str | Path, host: str = "127.0.0.1", port: int = 0,
-                 token: str = ""):
+                 token: str = "", read_only: bool = False):
         self.root = Path(root).resolve()
         if not self.root.is_dir():
             raise NotADirectoryError(f"{root} is no folder")
-        self.host, self.token = host, token
+        self.host, self.token, self.read_only = host, token, read_only
+        self.jobs = JobManager(self.root)
         self.address_family = socket.AF_INET6 if ":" in host else socket.AF_INET
         super().__init__((host, port), _Handler)
 
@@ -272,6 +263,11 @@ class StudioServer(ThreadingHTTPServer):
         """Take the port, without asking the network for a name of this computer."""
         socketserver.TCPServer.server_bind(self)
         self.server_name, self.server_port = self.server_address[:2]
+
+    def server_close(self) -> None:
+        """Give the port back, and end every workflow."""
+        super().server_close()
+        self.jobs.shutdown()
 
     @property
     def url(self) -> str:
@@ -381,6 +377,14 @@ class _Handler(BaseHTTPRequestHandler):
                 "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"})
         elif path == "/api/workspace":
             self._json(scan_workspace(root))
+        elif path == "/api/tasks/catalog":
+            from ase.collections import g2
+            self._json(dict(task_catalog(), read_only=self.server.read_only, molecules=g2.names))
+        elif path == "/api/jobs":
+            self._json(dict(jobs=self.server.jobs.jobs(), read_only=self.server.read_only))
+        elif path.startswith("/api/jobs/"):
+            self._json(self.server.jobs.job(path.removeprefix("/api/jobs/"),
+                                            _whole(query.get("offset", "0"), "an offset")))
         elif path == "/api/bundle":
             self._json(read_bundle(root, query.get("path", "")))
         elif path == "/api/file":
@@ -390,12 +394,10 @@ class _Handler(BaseHTTPRequestHandler):
                 "Content-Security-Policy":
                     "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox"})
         elif path == "/api/structure":
-            frame = query.get("frame", "0")
-            if not frame.isdecimal():
-                raise RequestError(HTTPStatus.BAD_REQUEST, "a frame is a whole number")
+            frame = _whole(query.get("frame", "0"), "a frame")
             relative = query.get("path", "")
             file = _file(root, relative, STRUCTURE_SUFFIXES)
-            self._json(dict(load_structure_payload(file, int(frame)), path=relative))
+            self._json(dict(load_structure_payload(file, frame), path=relative))
         else:
             raise RequestError(HTTPStatus.NOT_FOUND, f"there is no {path}")
 
@@ -418,11 +420,13 @@ class _Handler(BaseHTTPRequestHandler):
         return body
 
     def do_POST(self) -> None:
-        """An edit, which writes nothing, and a save."""
+        """An edit, which writes nothing, a save, and the start and the end of a workflow."""
         self._answer(self._post)
 
     def _post(self) -> None:
         path, body = urlsplit(self.path).path, self._body()
+        if self.server.read_only and path != "/api/structure/edit":
+            raise RequestError(HTTPStatus.FORBIDDEN, "the server was started with --read-only")
         if path == "/api/structure/edit":
             structure, edit = body.get("structure"), body.get("edit")
             if structure is None and body.get("path"):
@@ -434,6 +438,12 @@ class _Handler(BaseHTTPRequestHandler):
             self._json(edit_payload(structure, edit))
         elif path == "/api/structure/save":
             self._json(_save(self.server.root, body))
+        elif path == "/api/jobs":
+            if set(body) != {"workflow"}:
+                raise RequestError(HTTPStatus.BAD_REQUEST, "a job has a workflow, nothing else")
+            self._json(self.server.jobs.submit(body["workflow"]), HTTPStatus.CREATED)
+        elif found := re.fullmatch(r"/api/jobs/(\w+)/cancel", path):
+            self._json(self.server.jobs.cancel(found[1]))
         else:
             raise RequestError(HTTPStatus.NOT_FOUND, f"there is no {path}")
 
@@ -452,20 +462,27 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--token", action="store_true",
                         help="let in only who has the printed address, for a computer "
                              "that others use too")
+    parser.add_argument("--read-only", action="store_true",
+                        help="save no file and run no workflow")
     args = parser.parse_args(argv)
     token = secrets.token_urlsafe(24) if args.token else ""
     try:
-        server = StudioServer(args.root, args.host, args.port, token)
+        server = StudioServer(args.root, args.host, args.port, token, args.read_only)
     except (OSError, OverflowError) as error:
         parser.exit(1, f"cannot start at {args.host}:{args.port} for {args.root}: {error}\n"
                        "Another port: --port 0\n")
     with server:
         print(f"{server.root}\n{server.url}\nCtrl-C ends it.", flush=True)
         if args.host not in ("127.0.0.1", "localhost", "::1") and not token:
-            print("Everyone who reaches this computer can read and change these files: "
-                  "add --token.", flush=True)
+            can = "read" if args.read_only else "read and change these files, and run workflows"
+            print(f"Everyone who reaches this computer can {can} here: add --token.", flush=True)
         if not args.no_browser:
             webbrowser.open(server.url)
+        for name in ("SIGTERM", "SIGHUP"):            # so that the workflows end with it
+            number = getattr(signal, name, None)
+            if number is not None and signal.getsignal(number) == signal.SIG_DFL:
+                with suppress(ValueError):                 # not in the main thread
+                    signal.signal(number, signal.default_int_handler)
         try:
             server.serve_forever()
         except KeyboardInterrupt:

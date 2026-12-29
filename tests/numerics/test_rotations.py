@@ -27,6 +27,15 @@ def test_rotation_onto_is_proper_and_lands_on_the_target(a, b):
     assert np.allclose(r @ a / np.linalg.norm(a), b / np.linalg.norm(b))
 
 
+@every("tilt", [0.0, 1e-13, 1e-11, 1e-9, 3e-9, 1e-7, 1e-4])
+def test_nearly_opposite_directions_are_no_division_by_zero(tilt):
+    for a in ((tilt, 0, -1), (tilt, -tilt, -1), (0.3 + tilt, 0.4, -1)):
+        r = rotation_onto(a, (0, 0, 1) if a[1] != 0.4 else (-0.3, -0.4, 1))
+        assert np.allclose(r @ r.T, np.eye(3), atol=1e-7)
+        target = np.array((0, 0, 1) if a[1] != 0.4 else (-0.3, -0.4, 1))
+        assert np.allclose(r @ a / np.linalg.norm(a), target / np.linalg.norm(target), atol=2e-8)
+
+
 def test_opposite_directions_turn_a_molecule_without_mirroring_it():
     """``-points`` would be the inversion, which turns an unsymmetric
     molecule into its mirror image."""

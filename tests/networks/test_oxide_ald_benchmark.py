@@ -299,6 +299,144 @@ def test_the_metal_half_as_structures_on_alumina(precursor, by_product):
     assert set(on) == {1, 2}
 
 
+def _flat_tma():
+    """Al(CH3)3 with its Al and C in one plane, as it is in the gas."""
+    from ase import Atoms
+    methyl = np.array([[1.97, 0, 0], [2.34, 1.03, 0], [2.34, -0.51, 0.89], [2.34, -0.51, -0.89]])
+    turns = [np.array([[np.cos(a), -np.sin(a), 0], [np.sin(a), np.cos(a), 0], [0, 0, 1]])
+             for a in 2 * np.pi * np.arange(3) / 3]
+    return Atoms("Al" + "CH3" * 3, np.vstack([np.zeros(3), *(methyl @ t.T for t in turns)]))
+
+
+def test_the_default_steps_on_alumina_are_those_of_the_precursor():
+    """Three rules of the networks from a slab: no proton moves between hydroxyls that touch
+    no adsorbate, no methyl goes to an aluminum with six oxygens under the surface, and the
+    metal is on three oxygens only where one place reaches them all."""
+    pytest.importorskip("ase")
+    from srxnkit.geometry import network_structures
+    from srxnkit.networks import half_reaction_network
+    slab, gas = _hydroxylated_alumina(), _flat_tma()
+    n = len(slab)
+    net = half_reaction_network(slab, gas, max_depth=2, reach=4)
+    assert {e.family for e in net.edges} == {"molecular_adsorption", "ligand_exchange",
+                                             "hydrogen_transfer"}
+    assert sum(not any(i >= n for i in s.symbols) for s in net.states.values()) == 1
+    for state in net.states.values():
+        for m in state.symbols:
+            if m >= n and state.symbols[m] == "C":
+                assert all(j >= n for j in state.neighbors[m])
+    built = network_structures(net, slab, {"C3H9Al": gas})
+    assert not any(s["mismatched"] for s in built.values())
+
+    families = [MolecularAdsorption(tma()), LigandExchange(centers=("Al",), reach=4)]
+    given = dict(max_depth=3, reach=4, families=families)
+    fits = half_reaction_network(slab, gas, **given)
+    every_one = half_reaction_network(slab, gas, fit_sites=False, **given)
+    wrong = {k for k, s in network_structures(every_one, slab, {"C3H9Al": gas}).items()
+             if s["mismatched"]}
+    assert wrong and set(fits.states) == set(every_one.states) - wrong
+    said = fits.verdicts[-1]
+    assert said.id == "network.placeable" and said.value > 0 and "Al on O" in said.detail
+
+
+def _slab_of(symbols, bonds):
+    return NetworkState.from_graph(dict(enumerate(symbols)), bonds)
+
+
+def test_which_cations_have_a_free_site():
+    from srxnkit.networks.from_structures import saturated_cations
+
+    def ion(metal, n, first=0):
+        """``metal`` with ``n`` oxygens, numbered from ``first``."""
+        return [metal] + ["O"] * n, [(first, first + 1 + k) for k in range(n)]
+
+    def both(a, b):
+        one, two = ion(*a), ion(*b, first=a[1] + 1)
+        return saturated_cations(_slab_of(one[0] + two[0], one[1] + two[1]))
+
+    assert both(("Al", 6), ("Al", 4)) == {0}
+    assert both(("Ti", 6), ("Ti", 5)) == {0}
+    assert both(("Hf", 7), ("Hf", 6)) == {0}           # six is not all it has elsewhere
+    assert both(("Si", 4), ("Al", 3)) == set()
+    # an atom of a metal, whatever is on it
+    assert saturated_cations(_slab_of(["Al"] + ["O"] * 6 + ["Al"],
+                                      [(0, k) for k in range(1, 8)])) == set()
+    # five oxygens and a ligand that may leave, beside an ion with six
+    one, two = ion("Ti", 6), ion("Ti", 6, first=7)
+    slab = _slab_of(one[0] + two[0], one[1] + two[1])
+    assert saturated_cations(slab) == {0, 7}
+    assert saturated_cations(slab, leaving=[13]) == {0}
+
+
+def _chloride_on_titania():
+    """TiO2(110), 2x2, with a Cl on one five-fold Ti; and the ids of the six-fold ones."""
+    from ase import Atoms
+    from ase.spacegroup import crystal
+
+    from srxnkit.graphs.bonds import graph_data
+    from srxnkit.surfaces import generate_slabs
+    rutile = crystal(["Ti", "O"], [(0, 0, 0), (0.3053, 0.3053, 0)], spacegroup=136,
+                     cellpar=[4.594, 4.594, 2.959, 90, 90, 90])
+    for cut in generate_slabs(rutile, (1, 1, 0), min_thickness_A=5, vacuum_A=14):
+        slab = cut.atoms.repeat((2, 2, 1))
+        g = graph_data(slab)
+        near = NetworkState.from_graph(g["symbols"], g["bonds"]).neighbors
+        z = slab.positions[:, 2]
+        top = [i for i in range(len(slab)) if slab.symbols[i] == "Ti"
+               and z[i] > z[slab.symbols == "Ti"].max() - 0.3]
+        if sorted(len(near[i]) for i in top) == [5] * 4 + [6] * 4:
+            five = next(i for i in top if len(near[i]) == 5)
+            return (slab + Atoms("Cl", [slab.positions[five] + [0, 0, 2.28]]),
+                    [i for i in top if len(near[i]) == 6])
+    raise AssertionError("no cut of rutile has five-fold and six-fold Ti on top")
+
+
+def _cyclopentadienyl_zirconium():
+    """O-Zr(C5H5)Cl2 on a silicon, and what its atoms are there for."""
+    from ase import Atoms
+
+    from srxnkit.graphs import AtomRole, StructureRoles
+    turn = 2 * np.pi * np.arange(5) / 5
+    ring = [np.c_[r * np.cos(turn), r * np.sin(turn), np.full(5, 2.2)] for r in (1.21, 2.29)]
+    x = np.vstack([[[0, 0, -3.6], [0, 0, -1.95], [0, 0, 0]], *ring,
+                   [[2.21, 0, -0.99], [-2.21, 0, -0.99]]])
+    slab = Atoms("SiOZrC5H5Cl2", positions=x, cell=[14, 14, 20], pbc=(True, True, False))
+    slab.center()
+    return slab, StructureRoles.from_atoms({
+        AtomRole.SUBSTRATE: [0, 1], AtomRole.PRECURSOR: [2], AtomRole.LIGAND: range(3, 15)})
+
+
+def test_water_takes_off_a_ligand_that_fills_the_last_site():
+    """Six neighbors with the chloride, eight with the ring: neither holds water off."""
+    pytest.importorskip("ase")
+    from ase.build import molecule
+
+    from srxnkit.networks import coreactant_network
+    slab, six_fold = _chloride_on_titania()
+    n = len(slab)
+    net = coreactant_network(slab, molecule("H2O"), center="Ti", max_depth=2, reach_A=4.0)
+    assert any(s.gas_dict.get("ClH") for s in net.states.values())
+    assert not any(j >= n for s in net.states.values() for i in six_fold for j in s.neighbors[i])
+
+    slab, roles = _cyclopentadienyl_zirconium()
+    net = coreactant_network(slab, molecule("H2O"), center="Zr", max_depth=2, roles=roles)
+    assert {"ClH", "C5H6"} <= {gas for s in net.states.values() for gas in s.gas_dict}
+
+
+def test_atoms_that_turn_about_one_bond_are_not_held_against_a_place():
+    """Two silanols 5 A apart may turn toward a metal; two oxygens of the lattice may not."""
+    pytest.importorskip("ase")
+    from ase import Atoms
+
+    from srxnkit.networks.from_structures import _Placeable
+    x = [[0, 0, 0], [5, 0, 0], [-1, 0, -1.3], [1, 0, -1.3], [4, 0, -1.3], [6, 0, -1.3]]
+    slab = Atoms("O2Si4", positions=x)
+    for bonds, fits in (([(0, 2), (1, 4)], True), ([(0, 2), (0, 3), (1, 4), (1, 5)], False)):
+        root = _slab_of(slab.get_chemical_symbols(), bonds)
+        bridging = root.edit(add_atoms={6: "Al"}, form=[(6, 0), (6, 1)])
+        assert _Placeable(slab, root, range(6))(bridging) is fits
+
+
 @pytest.mark.parametrize("oxidant", ["O3", "N2O"])
 def test_from_structures_to_structures(oxidant):
     pytest.importorskip("ase")

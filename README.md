@@ -13,30 +13,41 @@ Hessian has exactly one negative eigenvalue, and from which the two downhill
 paths end in the two minima. srxnkit goes from the one description to the
 other:
 
-* **Networks**: reaction families, or valence alone, generate the states
-  and steps from a slab and its molecules, or in the gas. States that the
-  symmetry of the surface makes equal are one state.
-* **Structures**: each graph is turned into a structure with exactly its bonds.
-* **Bands that start well**: the ends are renumbered without breaking a bond,
-  and the ligands turn about the metal that holds them instead of being
+* **Reaction & decomposition networks**: reaction families, thermal intraligand
+  decomposition rules ($\beta$-H, metallaziridine, $\alpha$-H, six-center, C–X
+  cleavage, homolysis), or valence alone generate the states and steps on a
+  slab or in the gas, collapsed by surface symmetry.
+* **Chemical roles & structures**: each atom may declare its role (substrate,
+  reactive group, precursor, ligand, inhibitor) so no step tears an inhibitor
+  apart and ligands move whole; each state's graph is embedded into 3D
+  coordinates with its placement judged.
+* **Bands that start well**: endpoints are renumbered without breaking a bond,
+  and ligands turn rigidly and torsionally about their metal instead of being
   dragged through it.
-* **Paths and saddles**: nudged elastic bands with a climbing image, growing
-  and freezing strings, dimer, ARTn, eigenvector following, and paths connected
-  through intermediates.
-* **Surfaces**: slabs of any plane with every termination, adsorption sites,
-  dangling bonds and reactive groups, coordination numbers, the distinct
-  placements of a molecule by one atom or two and of several molecules at a given
-  coverage, and slab sizes that are measured.
-* **Roles**: each atom may say what it is there for (substrate, reactive group,
-  precursor, ligand, inhibitor), and then no step takes the inhibitor apart and
-  ligands move whole.
-* **Speed**: `n_workers` shares out states, bands and placements over processes, and
-  neighbor searches run compiled where the kernels are built. Neither changes a result.
-* **Comparison**: whether two structures are the same one, moved, turned and
-  renumbered, and if not, why.
-
-* **Steric access**: whether a rigid molecule has room on a site, and which sites
-  an inhibitor leaves to a precursor.
+* **Paths, saddles & open-ended discovery**: climbing-image NEB with jump
+  refinement, growing and freezing strings, dimer, ARTn, P-RFO eigenvector
+  following, multi-intermediate connected paths, force-biased walks (`tfMC`)
+  that uncover unexpected rearrangements, and two-stage uMLIP barrier
+  refinement (`load_umlip`, `refine_barrier_with_calculator`).
+* **Surrogate-accelerated saddles**: Gaussian-process and Bayesian linear
+  surrogates learned from energies and forces find the true first-order saddle
+  in a fraction of a costly calculator's evaluations.
+* **Surfaces & quantitative sterics**: slabs of any plane with polarity
+  verdicts, symmetry-reduced adsorption sites, dangling bonds, reactive groups,
+  generalized coordination numbers ($\overline{\text{CN}}$), monodentate,
+  bidentate and coverage placements, site-spacing pair correlations $g(r)$,
+  $B_2$ exclusion radii $R_{\text{eff}}$, buried volumes $\%V_{\text{bur}}$,
+  and precursor blocking maps.
+* **Structure matching & verified handoff**: symmetry-, wrapping- and
+  permutation-invariant structure comparison (`match_structures`), and one
+  checked JSON handoff (`srxnkit.export`) carrying barriers, modes,
+  degeneracies and steric primitives to kinetics packages such as `msdep`.
+* **Acceleration & guardrailed parallelism**: C++17/OpenMP inner kernels and
+  `n_workers` process pools with automatic spawn-overhead and GPU safety
+  guardrails, leaving results bit-for-bit unchanged.
+* **SR Studio & portable workflows**: a zero-dependency browser viewer/editor
+  and declarative `workflow.json` pipelines that run identically from the GUI
+  or CLI across Windows and Linux.
 
 Any ASE calculator can be used.
 
@@ -150,7 +161,19 @@ python -m srxnkit.studio runs/ --no-browser --port 8765
 ssh -L 8765:localhost:8765 user@host
 ```
 
-Others on that server can reach the port too: add `--token` there. The
+Others on that server can reach the port too: add `--token` there, and `--read-only` where
+nothing is to be saved or run.
+
+Its **Run** tab puts steps together (slabs, sites, adsorbates, networks, relaxation, minimum
+energy paths, a file for `msdep`), runs them in the background, shows the log and opens the
+result. What ran is in the folder of the result as `workflow.json`, and runs again without a
+browser, on Windows and Linux:
+
+```sh
+python -m srxnkit.studio_runner runs/my_job/workflow.json
+```
+
+The
 [user guide](docs/USER_GUIDE.md#48-interactive-viewer--editor-srxnkitstudio) says what it
 can do.
 
@@ -168,7 +191,7 @@ flowchart TB
         reactions --> geometry --> saddles --> paths --> surrogate
     end
     subgraph structures["ASE structures and calculators"]
-        atoms --> surfaces --> networks
+        atoms --> surfaces --> networks --> export
     end
     surrogate --> atoms
 ```
@@ -187,6 +210,7 @@ flowchart TB
 | `atoms` | minima, saddles and paths of ASE structures, with their checks; comparison |
 | `surfaces` | slabs, sites, coordination, dangling bonds, reactive groups, placements, coverages, steric access |
 | `networks` | reaction networks: generated, relaxed, pruned, given barriers, drawn |
+| `export` | what was computed as one checked file for another program |
 
 ## Validation
 

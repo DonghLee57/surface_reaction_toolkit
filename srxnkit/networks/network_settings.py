@@ -29,6 +29,7 @@ from ..saddles import FollowingSettings
 
 __all__ = [
     "DEFAULT_ACTIVATED_FAMILIES",
+    "ByproductLift",
     "CoadsorptionSettings",
     "CoreactantSettings",
     "EnumerationSettings",
@@ -124,8 +125,14 @@ class SlabNetworkSettings:
     ``max_doses`` molecules taken from the gas.  ``reach_A`` -- groups within that
     distance, angstrom, are one step apart for ``reach``
     (:func:`~.from_structures.proximity_pairs`); ``None`` counts bonds only.
+    ``touching`` -- with steps that have no template, atoms of two ligands or groups that
+    reach each other in space may bond, however far apart they are through bonds
+    (:func:`~.from_structures.touching_atoms`; where the slab has them, until their own
+    bonds change).
     ``symmetry=False`` skips the layer operations (every placement its own
-    state).  ``scale`` is the bond rule's; ``beam``, ``score`` and
+    state).  ``fit_sites`` leaves out the states with an atom bonded to several atoms of
+    the lattice that no one place reaches (``network.placeable``); ``False`` keeps to the
+    graph.  ``scale`` is the bond rule's; ``beam``, ``score`` and
     ``max_states`` as in :class:`EnumerationSettings`, and ``reactive_roles``,
     which says nothing of a slab without roles.
     """
@@ -140,7 +147,9 @@ class SlabNetworkSettings:
     score: Callable | None = None
     max_states: int = 5000
     scale: float = BOND_SCALE
+    fit_sites: bool = True
     reach_A: float | None = None
+    touching: bool = False
     bimolecular: bool = False
     reactive_roles: tuple = REACTIVE_ROLES
 
@@ -152,10 +161,13 @@ class SlabNetworkSettings:
 @dataclass(frozen=True)
 class HalfReactionSettings(SlabNetworkSettings):
     """Settings of :func:`~.from_structures.half_reaction_network`: the
-    ``group`` that reacts, ``"parent-terminal"``, and those
+    ``group`` that reacts, ``"parent-terminal"``; ``displace_groups``, with which, in
+    steps that have no template, a group held by one atom of the slab may leave as that atom
+    bonds to something else, the substrate too, which keeps its other bonds; and those
     of :class:`SlabNetworkSettings`."""
 
     group: str = "O-H"
+    displace_groups: bool = False
 
 
 @dataclass(frozen=True)
@@ -171,7 +183,8 @@ class CoreactantSettings(SlabNetworkSettings):
 @dataclass(frozen=True)
 class CoadsorptionSettings(SlabNetworkSettings):
     """Settings of :func:`~.from_structures.coadsorbed_network`: the ``group``
-    the molecules adsorb on, ``"parent-terminal"``; whether they decompose
+    the molecules adsorb on, ``"parent-terminal"``; ``displace_groups`` as in
+    :class:`HalfReactionSettings`; whether they decompose
     (``include_decomposition``) and react with each other
     (``include_coadsorbate_reactions``); ``allow_radicals`` lets pieces go to
     the gas that are not closed shell; ``verify_keys`` and
@@ -182,6 +195,7 @@ class CoadsorptionSettings(SlabNetworkSettings):
     reach: int = 4
     reach_A: float | None = 4.0
     group: str = "O-H"
+    displace_groups: bool = False
     include_decomposition: bool = True
     include_coadsorbate_reactions: bool = True
     allow_radicals: bool = False
@@ -198,7 +212,11 @@ class NetworkBandSettings:
     the relaxations.  ``connect_intermediates`` joins an edge whose band is not one
     elementary step through its intermediates
     (:func:`~srxnkit.atoms.barrier_between`); its barrier is then the chain's
-    highest saddle and its record has the ``steps``.  ``rate`` is how a step's
+    highest saddle and its record has the ``steps``.  ``identity`` is how the minima on
+    both sides of a saddle are compared with the ends
+    (:func:`~srxnkit.atoms.barrier_between`): with ``"positions"`` a by-product that
+    drifted or a ligand that turned makes another minimum, and the band is not one
+    elementary step; with ``"bond_graph"`` the bonds decide.  ``rate`` is how a step's
     rate is computed from its relaxed endpoints and saddle: a function
     ``rate(initial, saddle, final, calculator, tag=...)`` returning an artifact
     with a ``model`` and verdicts (a harmonic transition-state rate, its
@@ -211,6 +229,7 @@ class NetworkBandSettings:
     neb_settings: Any = None
     refine: str | None = "dimer"
     connect_intermediates: bool = False
+    identity: str = "positions"
     settings: FollowingSettings = FollowingSettings()
     rate: Callable | None = None
     n_workers: int = 1
@@ -220,18 +239,44 @@ class NetworkBandSettings:
             raise ValueError(f"n_workers must be above 0, not {self.n_workers}")
         if self.refine not in (None, "dimer", "eigenvector"):
             raise ValueError("refine must be None, dimer or eigenvector")
+        if self.identity not in ("positions", "bond_graph"):
+            raise ValueError(f"identity must be positions or bond_graph, not {self.identity!r}")
 
 
 @dataclass(frozen=True)
-class SurfaceBandSettings(NetworkBandSettings):
+class ByproductLift:
+    """How far off the surface a molecule stands at the end of a band that takes or
+    releases it: ``lift_A``, and ``lift_step_A`` more on each of ``lift_tries`` when it
+    comes back (``None``: ``lift_A`` more, or 1 angstrom where that is 0).  A molecule
+    lifted far leaves before the atom that makes it whole has come, and the band climbs over
+    a broken bond; with 0 it begins beside the group it reacts with."""
+
+    lift_A: float = LIFT_A
+    lift_step_A: float | None = None
+    lift_tries: int = 3
+
+    def __post_init__(self) -> None:
+        beside = getattr(super(), "__post_init__", None)     # of the record it is part of
+        if beside is not None:
+            beside()
+        if self.lift_A < 0 or (self.lift_step_A is not None and self.lift_step_A <= 0):
+            raise ValueError("lift_A must not be negative, nor lift_step_A 0 or less")
+        if self.lift_tries < 1:
+            raise ValueError(f"lift_tries must be above 0, not {self.lift_tries}")
+
+    def lifts(self) -> list:
+        """The heights to try, in order."""
+        step = self.lift_step_A if self.lift_step_A is not None else self.lift_A or 1.0
+        return [self.lift_A + step * n for n in range(self.lift_tries)]
+
+
+@dataclass(frozen=True)
+class SurfaceBandSettings(ByproductLift, NetworkBandSettings):
     """Settings of :func:`~.compute_surface.network_bands`: bands are run for
-    steps of the activated ``families``; a by-product is lifted ``lift_A`` off
-    the surface at the band's end, up to ``lift_tries`` times further when it
-    re-adsorbs; and those of :class:`NetworkBandSettings`."""
+    steps of the activated ``families``; and those of :class:`ByproductLift` and
+    :class:`NetworkBandSettings`."""
 
     families: Any = DEFAULT_ACTIVATED_FAMILIES
-    lift_A: float = LIFT_A
-    lift_tries: int = 3
 
 
 @dataclass(frozen=True)
@@ -264,9 +309,9 @@ class NetworkExplorationSettings(NetworkBandSettings):
 
 
 @dataclass(frozen=True)
-class SurfaceExplorationSettings(NetworkExplorationSettings):
+class SurfaceExplorationSettings(ByproductLift, NetworkExplorationSettings):
     """Settings of :func:`~.compute_surface.explore_network`: those of
-    :class:`NetworkExplorationSettings`."""
+    :class:`ByproductLift` and :class:`NetworkExplorationSettings`."""
 
 
 @dataclass(frozen=True)

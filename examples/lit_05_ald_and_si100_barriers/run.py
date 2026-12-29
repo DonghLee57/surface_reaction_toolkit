@@ -24,7 +24,16 @@ from ase.constraints import FixAtoms
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from _common.bundle import Bundle, arguments, markdown_table
-from _common.clusters import ALUMINA, ISOPROPYL, METHYL, free_molecule, on_silica
+from _common.clusters import (
+    ALUMINA,
+    ISOPROPYL,
+    METHYL,
+    NoPairError,
+    ends_of,
+    free_molecule,
+    joined,
+    on_silica,
+)
 from _common.literature import KCAL, cited
 from _common.plotting import INK, MUTED, SERIES, bar_values, formula, panels
 
@@ -36,7 +45,6 @@ from srxnkit.atoms import (
     relax_to_minimum,
 )
 from srxnkit.atoms.band_start import idpp_images, start_report
-from srxnkit.geometry import reaction_pairs
 from srxnkit.geometry.state_structures import placement_verdict
 from srxnkit.graphs.bonds import molecule_bonds
 from srxnkit.numerics import minimum_image
@@ -81,10 +89,6 @@ STEPS = {
     "SiH4_one_dimer": ("SiH4 on one dimer", 4, ("SiH4, one dimer",)),
     "SiH4_two_dimers": ("SiH4 across two dimers", 0, ("SiH4, two dimers",)),
     "Si2H6_one_dimer": ("Si2H6 on one dimer", 4, ())}
-
-
-class NoPairError(RuntimeError):
-    """No orientation gave two sound ends."""
 
 
 def silicon(layers: int = 6) -> tuple:
@@ -134,33 +138,6 @@ def silicon(layers: int = 6) -> tuple:
     for low, high, cell in dimers:
         rows.setdefault(cell[0], []).append((cell[1], low, high))
     return slab, [(low, high) for _, low, high in sorted(next(iter(rows.values())))]
-
-
-def joined(surface: Atoms, molecule: Atoms, over: int) -> Atoms:
-    """``molecule`` behind the atoms of ``surface``, 5 A over its atom ``over``."""
-    molecule = molecule.copy()
-    molecule.positions += surface.positions[over] + [0, 0, 5.0] - molecule.positions.mean(axis=0)
-    out = surface + molecule
-    out.set_constraint(surface.constraints)
-    return out
-
-
-def ends_of(atoms: Atoms, broken: list, formed: list, starts: int) -> tuple:
-    """The two ends of the step, the pair whose ends are nearest each other."""
-    held = {i for c in atoms.constraints for i in c.index}
-    if any(atoms.pbc):                    # of a slab, only what reacts moves to begin with
-        held |= {i for i in range(len(atoms)) if atoms.positions[i, 2] < 0.0} \
-            | set(atoms.info["surface"])
-    pairs = reaction_pairs(atoms.positions, atoms.get_chemical_symbols(), molecule_bonds(atoms),
-                           broken, formed, held, cell=atoms.cell[:], pbc=atoms.pbc,
-                           starts=starts)
-    if not pairs:
-        raise NoPairError("no sound pair of ends")
-    out = []
-    for end in (pairs[0].reactant, pairs[0].product):
-        out.append(atoms.copy())
-        out[-1].set_positions(end.positions, apply_constraint=False)
-    return tuple(out)
 
 
 def held_by(atoms: Atoms, center: int, element: str) -> list:

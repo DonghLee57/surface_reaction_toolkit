@@ -358,6 +358,35 @@ chlorides.  With `families="bond_change"` the steps come from valence alone,
 every way to break and form up to two bonds, instead of from templates.
 Molecules alone are given to `gas_phase_network`.
 
+Three things are left out of a network from a slab: a proton that moves between two groups
+no adsorbate touches (give `HydrogenTransfer()` in `families` to have it), a molecule
+or ligand on a cation with six or more non-metal neighbors and none of its element with
+more, and an atom bonded to several lattice atoms that no one place reaches.  The verdict
+`network.placeable` names the last; `fit_sites=False` keeps them, which a surface that
+rearranges needs.
+
+A ligand that may leave takes no site: water reacts with a chloride on five-fold Ti.
+Without `roles`, `coreactant_network` knows such a ligand by its one center; name those
+between two centers as ligands in `roles`.  Neighbors are counted once each, so in a cell
+so small that an atom is bonded to two images of one neighbor a full cation looks open:
+repeat the cell (TiO2(110) needs 2x2).
+
+Two settings add steps to those of `families="bond_change"`, which otherwise joins atoms
+only within `reach` and leaves every bond of the slab alone:
+
+- `touching=True`: atoms of two ligands or groups may bond when they reach each other as
+  each turns about the atom that holds it, by their van der Waals radii.  Where several
+  atoms tie one to the slab, as a silicon on two N, it stays, and what hangs from it by one
+  bond turns: the H of its methyl about the carbon, while a Cl stays in place.  The places are
+  those of the slab given, so an atom reaches nothing in this way once its own ligand has
+  changed.
+- `displace_groups=True`: a group held by one atom of the slab may leave as that atom bonds
+  to something else, as in `Si-OH + NH3 -> Si-NH2 + H2O`, also where roles call the atom
+  substrate.  It keeps its other bonds.
+
+With only end states to compare, look at the edge's `label` too: a proton passed on through
+a surface group ends in the same state as one that moves directly.
+
 Silicon and germanium also react through molecules in which they have two bonds
 and a lone pair, such as SiH2.  Name such elements in `divalent`; without it
 silane has no reaction:
@@ -391,6 +420,37 @@ result["pruned"]                    # the network that is left
 result["bands"]                     # the steps that were computed
 result["guards"].trusted
 ```
+
+A state or a band whose calculation raises does not stop the others: it is left out,
+its record has the `error`, and the verdict `network.computed` fails.  Only an error of the
+clean surface or of a gas molecule is raised, because every level needs them.  A long run is
+kept as it goes, and taken up again where it stopped:
+
+<!-- not run: needs a reactive potential -->
+```python
+result = explore_network(network, surface, {"Cl4Ti": ticl4, "ClH": hcl}, calculator,
+                         workdir="run", resume=True,
+                         identity="bond_graph",     # a by-product that drifted is no other state
+                         lift_A=0.0)                # the band ends with it beside the surface
+```
+
+`resume` reads what is in `workdir` from the same structures, settings, calculator class and
+parameters, and computes the rest, with what raised before.  Two models that say nothing of
+themselves look the same: give each a folder of its own.  A band's record has the structures
+`initial`, `saddle`, `final` and `images`, also written as extended XYZ.  The barriers to
+report come from a better calculator, which begins at those saddles:
+
+<!-- not run: needs a reactive potential -->
+```python
+from srxnkit.networks import read_bands, refine_network_bands
+
+refined = refine_network_bands(read_bands("run"), accurate, fast_calculator=calculator,
+                               workdir="run", resume=True)
+```
+
+Each refined record has `ends_kept`: where it is false, a state of the fast calculator is no
+minimum of the accurate one, and the barrier is of another step.  Levels stay those of the
+fast calculator.
 
 ### 4.4 First images that keep the ligands whole
 
@@ -616,7 +676,58 @@ ssh -L 8765:localhost:8765 user@host
 - **Who can reach it.**  Nothing outside the folder is read or written, and only this
   computer is answered.  Others with an account on it can reach the port: `--token` asks
   for a secret that is in the address it prints.  `--host` opens it to the network,
-  unencrypted; prefer `ssh`.
+  unencrypted; prefer `ssh`.  `--read-only` saves nothing and runs nothing.
+
+**Run: steps one after another, in the background.**  Under *Run*, choose a kind of step and
+*Add Step*, fill in what is marked with `*`, name the folder `runs/<name>` and press *Run
+Workflow*.  One run goes at a time and the others wait; each can be canceled, with every
+process it started.  *Open Result* shows its verdicts, table and structures.
+
+| Step | What it calls | Structures for later steps |
+|---|---|---|
+| `generate_slabs` | `surfaces.generate_slabs` | `slab`, `slabs` |
+| `surface_sites_and_sterics` | `surfaces.find_adsorption_sites`, `find_dangling_bonds` or `find_groups`; `coordination_numbers`, `buried_volume`, `evaluate_precursor_blocking` | `structure` |
+| `place_adsorbates` | `surfaces.adsorption_candidates`, `bidentate_candidates`, `dissociated_candidates` or `coverage_candidates` | `candidates`, `first` |
+| `reaction_network` | `networks.half_reaction_network`, `coreactant_network`, `decomposition_network` or `gas_phase_network`; `geometry.network_structures` | `structures` |
+| `relax_structures` | `surfaces.relax_candidates` when the clean slab is given, else `atoms.relax_to_minimum` | `relaxed`, `lowest` |
+| `minimum_energy_path` | `atoms.minimum_energy_path`, `atoms.refine_barrier_with_calculator` | `band`, `saddle`, `initial`, `final` |
+| `export_handoff` | `export.msdep_handoff` | none: `data/handoff.json` |
+
+A workflow is a JSON file, from *Export workflow.json* or written by hand:
+
+```json
+{"schema_version": "srxnkit.workflow.v1", "name": "N on Cu(100)", "out_dir": "runs/my_job",
+ "steps": [
+  {"task": "generate_slabs", "parameters": {"element": "Cu", "crystal": "fcc", "a_A": 3.61,
+    "miller": [1, 0, 0], "repeat": [2, 2], "fixed_layers": 2}},
+  {"task": "place_adsorbates", "parameters": {"slab": "$step.0.slab", "molecule": "$molecule.N"}},
+  {"task": "relax_structures", "parameters": {"structures": "$step.1.candidates",
+    "slab": "$step.0.slab", "calculator": "emt"}}]}
+```
+
+- **Structures** are files below the folder, written with `/` on every system; what an
+  earlier step made, `$step.<number from 0>.<name>`; or a small molecule of ASE,
+  `$molecule.CO`.  `[2]` at the end takes the third frame.
+- **Without a browser**, the same on Windows and Linux:
+
+  ```sh
+  python -m srxnkit.studio_runner runs/my_job/workflow.json
+  python -m srxnkit.studio_runner workflow.json --root my_folder
+  ```
+
+  A `workflow.json` in the folder of its results knows where its paths start; for any other
+  it is the folder you are in, or `--root`.  Running again replaces the files of the last
+  run and no others.  The exit code is 0 when every step ran, 1 when one failed, 2 when the
+  workflow is refused.  Whether to believe the result is `trusted` in `manifest.json`.
+- **What it writes**: `manifest.json`, `workflow.json` with every default filled in,
+  `run.log`, `job_status.json`, `data/results.json`, `data/table.csv` and
+  `structures/step<number>_<name>.extxyz`.
+- **What a workflow cannot do**: name a command, a Python module, a file of weights or a
+  path outside the folder.  Calculators go by name: `emt`, `sevennet:7net-omni`,
+  `mace:medium`, `chgnet`, `mattersim`, those that are installed; the first use of a model
+  can download it.  For your own calculator call the functions from Python.
+- **When the server ends**, its runs end with it.  For days of computing use the command
+  above.
 
 The edits are plain functions in `srxnkit.studio_ops`, for use without a browser:
 
@@ -788,6 +899,7 @@ With real potentials the two lines are `load_umlip("sevennet:7net-nano")` and
 | a barrier, a minimum, a saddle | `atoms` |
 | slabs, sites, adsorbed molecules | `surfaces` |
 | a reaction network, generated, computed and drawn | `networks` |
+| computed steps in a file for a kinetics code | `export` |
 | the structure of a bond graph | `geometry` |
 | the reason a result is not trusted | `validation` |
 
@@ -870,6 +982,22 @@ compares them with each other and with the searches on the surface itself.  Ever
 `update(x, energy, forces)` and `predict(x)`.
 
 ### atoms
+
+`force_bias_walk` moves every atom at once, more often along its force than against it (tfMC),
+and refuses no step; `collect_rearrangements` relaxes a structure of the walk every so often
+and keeps each change of bonds as a pair of minima, which `minimum_energy_path` takes.  It is
+a search: steps of the walk are no time.  It takes the frames of molecular dynamics as well:
+
+<!-- not run: thousands of evaluations; tests/test_tfmc.py runs the same on N on Cu(100) -->
+```python
+from srxnkit.atoms import (
+    ForceBiasSettings, collect_rearrangements, force_bias_walk, minimum_energy_path)
+
+walk = force_bias_walk(atoms, calculator, 4000, ForceBiasSettings(temperature_K=700.0))
+for pair in collect_rearrangements(walk, calculator, check_every=200)["candidates"]:
+    path = minimum_energy_path(pair["initial"], pair["final"], calculator)
+```
+
 `relax_to_minimum`, `minimum_energy_path`, `find_saddle`, `connected_path`,
 `barrier_between`, `modes_from_calculator`, `relaxed_molecule`: the layers above on
 any ASE structure and calculator, each with its checks and its artifact.
@@ -1052,7 +1180,7 @@ Every search and network takes its settings as keywords, or as one frozen record
 | co-reactant on what is left | `networks.coreactant_network` | `networks.CoreactantSettings` | `center`, `reach` |
 | two molecules on one surface | `networks.coadsorbed_network` | `networks.CoadsorptionSettings` | `reach_A`, `allow_radicals` |
 | a network from bare graphs | `networks.enumerate_network` | `networks.EnumerationSettings` | `max_states`, `beam`, `score` |
-| bands of a surface network | `networks.network_bands` | `networks.SurfaceBandSettings` | `neb_settings`, `n_workers` |
+| bands of a surface network | `networks.network_bands` | `networks.SurfaceBandSettings` | `neb_settings`, `identity`, `lift_A`, `n_workers` |
 | bands of a gas network | `networks.gas_network_bands` | `networks.GasBandSettings` | `separation_A`, `n_workers` |
 | all of a surface network | `networks.explore_network` | `networks.SurfaceExplorationSettings` | `max_step_eV`, `bands`, `n_workers` |
 | all of a gas network | `networks.explore_gas_network` | `networks.GasExplorationSettings` | `max_step_eV`, `artn_searches`, `n_workers` |

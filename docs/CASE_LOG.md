@@ -841,3 +841,66 @@ in `docs/surrogate_ts_report.md`.
 | F121 | Cu exchange, start 4, no prior | not found in 80 evaluations: one image strays where atoms overlap, 2 to 7 eV above the ends, and is computed there again and again | found: that is under the cap of 10 eV, so the image is not taken back | nothing: a remedy chosen on a reported case would not be tested by it; a prior, or inverse distances, avoid it | none; it says `converged=False` | open |
 | F122 | LEPS in space, evaluations spent as the order check refused the point | `TypeError` in place of a result | found: the last structure had taken the place of a known one, and the surface was returned without a new fit | the surface is fitted before it is returned; no round begins with no evaluation left | `test_no_success_is_claimed_without_the_evidence` | fixed |
 | F123 | Muller-Brown in two steps on splines, starts 3 and 4 | not found in 80 evaluations; the misfit had grown to 681 times the noise | found: structures evaluated beyond the knots, where there is no function, could only be taken for misfit | the knots are continued to such a structure and the model is conditioned anew (12 of 12 starts after it, 10 before) | `test_what_a_model_cannot_be` | fixed |
+
+## C29: workflows from the browser
+
+Every task of `srxnkit.studio_runner` on small cells (Cu, Pt, EMT).
+
+| No. | Where | What went wrong | Cause | What was done | Held by | State |
+|---|---|---|---|---|---|---|
+| F124 | `buried_volume` of a top site of Cu(100), 2x2, two layers | `ZeroDivisionError`; at 1e-7 from a half turn no error, but a matrix 0.1 away from a rotation | found: the nearest atom lies below the site but for 1e-9 of round-off; `rotation_onto` took this for no half turn and divided by 1 + cos, which is zero there | near a half turn 1/(1 + cos) is computed as (1 - cos)/sin^2, and within 1e-8 of it the turn is taken as a half turn | `test_nearly_opposite_directions_are_no_division_by_zero` | fixed |
+
+## C30: Al(CH3)3 on hydroxylated alumina, hand-off and force-biased walks
+
+Clusters of 24 atoms; walks and bands with 7net-nano, saddles with 7net-omni
+(`examples/tma_al2o3_handoff.py`, `examples/tfmc_tma_al2o3_poc.py`).
+
+| No. | Where | What went wrong | Cause | What was done | Held by | State |
+|---|---|---|---|---|---|---|
+| F125 | the step from Al(CH3)3 beside the OH to the adduct | a "barrier" of -1.14 eV | found: with the accurate potential the reactant relaxes into the adduct, so there is no saddle to find, and the search went to one elsewhere | the example drops a saddle below a minimum, and one whose ends relax to the same bonds; the step says why and stays `converged: false` | the check `handoff.data`; no test of the example | fixed |
+
+- **A force-biased walk found fewer changes of bonds than molecular dynamics** for the same
+  4000 evaluations a walk.  Walks with at least one change, Langevin, exponential form, tent
+  form: 4, 1 and 2 of 6 from the free molecule (550 and 700 K); 3, 0 and 0 of 4 from the
+  adduct (700 K).  No method moved a proton.  Assumed, not checked: atoms that move
+  independently carry a whole methyl slowly.
+- **The candidates are not saddles**: the ends of most, minima with 7net-nano, relax to the same
+  bonds with 7net-omni.  A search should run on the potential that verifies it.
+
+## C31: networks of Al(CH3)3 and water on hydroxylated alumina
+
+Al2O3(0001) under an O plane with an H on every O, 2x2, 88 atoms, the default families; bonds
+and starting structures only, no energy.
+
+| No. | Where | What went wrong | Cause | What was done | Held by | State |
+|---|---|---|---|---|---|---|
+| F126 | Al(CH3)3, depth 2 | over 500 states | found: protons moved between hydroxyls without the precursor, 267 states by themselves | `HydrogenTransfer.adsorbate_only`; depth 3 has 210 states | `test_the_default_steps_on_alumina_are_those_of_the_precursor` | fixed |
+| F127 | the same, methyls; water without roles | bonded to Al under the O plane; 102 of 157 states of Al(CH3)3 had no structure with their bonds | found: every cation under a hydroxyl was taken for a free site, with six oxygens too | `saturated_cations` are not reactive | the same, `test_which_cations_have_a_free_site` | fixed |
+| F128 | Al on three oxygens | 9 of 14 states had wrong bonds | found: the three oxygens were not around one hollow | `fit_sites` leaves them out by the slab's own positions, except where an oxygen turns about its one bond | the same, `test_atoms_that_turn_about_one_bond_are_not_held_against_a_place` | fixed |
+| F129 | the same with `families="bond_change"` | one step does not end in 110 s | found: every hydroxyl is tried before the copies are merged, and a metal takes any number of bonds | none | none | open |
+| F130 | water on Ti-Cl of TiO2(110), and on O-Zr(C5H5)Cl2 | no HCl left the Ti, without a word; the Zr raised `ValueError` | found: the first `saturated_cations` counted the ligands that leave: Ti has five oxygens and the Cl, Zr five carbons of the ring | ligands that may leave take no site, and a cation that holds one stays reactive. TiO2(110) has two states without the Cl, not the three of before F127: the third had a hydroxyl on a Ti with six oxygens | `test_water_takes_off_a_ligand_that_fills_the_last_site` | fixed |
+
+## C32: steps of TiN deposition from Ti(N(CH3)2)4 and NH3 on Si(100), without templates
+
+Thirteen steps read from the figures of Jafari and Zimmerman, Phys. Chem. Chem. Phys. 20, 7721
+(2018), asked of `families="bond_change"`, one step from each given state; 4x4 surface cells,
+one OH or NH2 on every top Si; bonds and unrelaxed structures only, no energy.
+
+| No. | Where | What went wrong | Cause | What was done | Held by | State |
+|---|---|---|---|---|---|---|
+| F131 | NH3 on Si-OH, H2O leaving | the step is not made | found: Si-O is a bond of the framework, Si is substrate by its role, and with both opened the H2O stays, its O being framework | `displace_groups`: the group is no framework, and the Si trades that one bond | `test_a_group_leaves_as_another_takes_its_place` | fixed |
+| F132 | H from a methyl to an amide on the next Ti | the direct step is not made; a relay through a surface NH ends in the same state and hides it | found: the two atoms are 6 or 7 steps apart, the default is 5 | `touching` joins ligands that reach each other in space; a state reached says nothing of the bonds that changed, compare the edge's label too | `test_ligands_meet_in_space_whichever_way_they_point` | fixed where the N are 3.84 A apart |
+| F133 | N2(CH3)4 from two Ti with no N between them | not made with `reach_A=4.0`; with 4.2 cut off at 5000 states | found: the next N is 4.12 and 4.18 A off, not relaxed, and the structure made has the Ti 7.65 A apart, too far for `touching`; on neighboring sites (Ti 5.70 A apart) the two N are still 3.92 A apart and the surface N 4.47 A | none; the thresholds were left as they are | none | open |
+
+## C33: steps of CH3SiCl3 and NH3 on silicon nitride, without templates
+
+Twelve steps between the structures of Zenodo record 25610231 (2x2 cells of 184 to 220 atoms),
+asked of `families="bond_change"` with `touching` and `displace_groups`, one step from each
+given state; bonds only, no energy.  A step counts when it is made with the atoms of the
+record.  Before the change 6 of 12, and that is the score on a system not seen before; 9 of 12
+after it, with the system known.
+
+| No. | Where | What went wrong | Cause | What was done | Held by | State |
+|---|---|---|---|---|---|---|
+| F134 | HCl, CH4 or H2 from a silicon on two or three N and an NH2 near it | six steps not made, with an H 2.0 and 2.4 A from its partner | found: `touching` left out every ligand that several atoms tie to the slab, and with the silicon its Cl and CH3; a metal is no part of a ligand, so titanium amides did not show it | what hangs by one bond from such a ligand turns about its end of the bond, the rest reaches from where it is; no threshold was changed | `test_what_hangs_from_an_atom_held_at_several_places_turns` | fixed for three of the six |
+| F135 | the other three: CH4 from Si on two N, from Si on three N, and from two neighboring Si-CH3 | not made | found: 0.42, 0.50 and 0.81 A beyond the van der Waals radii with the silicon in its place | none; the radii were left as they are | none | open |

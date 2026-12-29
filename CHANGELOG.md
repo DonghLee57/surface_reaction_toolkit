@@ -4,6 +4,9 @@
 
 ### Added
 
+- Workflows: steps from slabs to minimum energy paths written as one JSON file
+  (`srxnkit.workflow.v1`), put together and run under *Run* in `srxnkit.studio`, or with
+  `python -m srxnkit.studio_runner`. `srxnkit.studio --read-only` saves and runs nothing.
 - `surrogate`, a layer between `paths` and `atoms`: a Gaussian process with derivatives, on
   Cartesian coordinates or inverse distances, alone or on top of a cheap potential, and a
   search for a saddle on it, a band and then a saddle walk, that computes one structure a
@@ -17,8 +20,32 @@
 - `examples/lit_01` to `lit_05`: published counts, buried volumes, mechanisms and barriers
   beside those of srxnkit, with the source of every expected value
   (`docs/BENCHMARKS.md`, tier 3).
-- `networks.msdep_handoff`: computed surface steps and the room of surface species as one
-  checked JSON file for `msdep` (`srxnkit-msdep-handoff/1.0`).
+- `export.msdep_handoff`: computed surface steps and the room of surface species as one
+  checked JSON file for `msdep` (`srxnkit-msdep-handoff/1.0`), in `export`, a new last layer.
+  `mechanism_tag` is one of `MECHANISMS`; `path_fields` takes a computed band.
+- `atoms.force_bias_walk` (tfMC, two distributions) and `atoms.collect_rearrangements`: a
+  search for steps nobody named, each change of bonds kept as a pair of minima.
+  `examples/tfmc_tma_al2o3_poc.py` compares it with molecular dynamics.
+- `examples/08` to `10`: saddles on a surrogate and force-biased walks, sterics with the
+  hand-off file, and workflows without a browser.
+- `explore_network`, `explore_gas_network` and their stages go on past a state or band that
+  raises (`network.computed`), keep each in `workdir` as it is done, and take a run up again
+  with `resume`. Bands keep their ends, saddle and images. New settings `identity`,
+  `lift_step_A`, and `lift_A` and `lift_tries` in `explore_network`.
+- `networks.refine_network_bands`: the elementary bands of a network converged again with an
+  accurate calculator; `networks.read_bands` reads them from a `workdir`.
+- Networks from a slab have fewer states than before with the same settings: no proton moves
+  between groups that no adsorbate touches (`HydrogenTransfer(adsorbate_only=True)` in the
+  default families of a precursor), no molecule or ligand goes to a cation whose sites are
+  all taken (`saturated_cations`; ligands that may leave take none), and with `fit_sites`,
+  the default, no atom is bonded to lattice atoms that no one place reaches
+  (`network.placeable`).
+- Two settings for the steps without templates (`families="bond_change"`), off by default:
+  `touching`, atoms of ligands and groups that reach each other in space may bond however
+  far apart they are through bonds (`touching_atoms`; what hangs by one bond from an atom
+  held at several places turns too), and `displace_groups`, a group that
+  one atom of the slab holds may leave as another takes its place
+  (`Si-OH + NH3 -> Si-NH2 + H2O`).
 - `srxnkit.graphs.roles`: what each atom is there for (`StructureRoles`, `AtomRole`),
   with groups and frozen atoms, kept in `Atoms.info` and through a file. Networks,
   embedding, ligand matching and first images take `roles` and read them from the
@@ -86,6 +113,8 @@
 
 ### Fixed
 
+- `numerics.rotation_onto` between directions opposite but for round-off divided by zero, and
+  with it `surfaces.buried_volume` right above an atom.
 - `saddles.eigenvector_following` with a Hessian it was given, another potential's in
   `atoms.refine_barrier_with_calculator`: when that leads away from the saddle, the search
   goes back to where the force was least before it computes its own. It went on from where

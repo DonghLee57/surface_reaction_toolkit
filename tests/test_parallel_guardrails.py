@@ -203,7 +203,8 @@ def test_a_network_and_candidates_on_a_graphics_card_stay_here(no_process, tmp_p
     assert told[0].filename == __file__                    # it points at the call
     assert len(records) == 2 and all(r.converged for r in records)
 
-    monkeypatch.setattr(compute_shared, "_edge_band", lambda *given: ({}, []))
+    monkeypatch.setattr(compute_shared, "_edge_band", lambda *given: dict(
+        record=dict(edge="a->b"), verdicts=[]))
     from srxnkit.networks import NetworkEdge
     edges = [NetworkEdge(0, k, "hop", "", 1, 0) for k in (1, 2)]
     states = dict.fromkeys(range(3), SimpleNamespace(survived=True))

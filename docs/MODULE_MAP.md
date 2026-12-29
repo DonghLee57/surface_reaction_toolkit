@@ -1,7 +1,7 @@
 # Module map
 
-What each module answers and which function to call: 134 modules, 21.8 k lines
-of code (33.5 k with docstrings and comments), and 415 lines of C++.  Look here before writing a helper; change the entry with the code.
+What each module answers and which function to call: 140 modules, 23.4 k lines
+of code (35.7 k with docstrings and comments), and 415 lines of C++.  Look here before writing a helper; change the entry with the code.
 
 ## Where things are
 
@@ -16,10 +16,11 @@ of code (33.5 k with docstrings and comments), and 415 lines of C++.  Look here 
 | `saddles` | 1387 | dimer, ARTn, eigenvector following and the Hessian it keeps, push directions |
 | `paths` | 1592 | bands, strings, ligand images, numbering by path |
 | `surrogate` | 1431 | a surface learned from energies and forces by a Gaussian process or a linear model, its uncertainty, and a saddle found on it with few evaluations |
-| `atoms` | 2965 | all of the above on ASE structures, with artifacts; machine-learned potentials by name; are two structures one |
+| `atoms` | 3117 | all of the above on ASE structures, with artifacts; machine-learned potentials by name; are two structures one; a force-biased walk and the changes of bonds any walk went through |
 | `surfaces` | 4186 | slabs, sites, coordination, dangling bonds, placement, candidates, coverage; whether a molecule fits, how much room it takes, what an inhibitor blocks |
-| `networks` | 2527 | a network generated, relaxed, pruned, banded, drawn |
-| `studio`, `studio_ops` | 758 | beside the layers, imported by none: a page in the browser (`studio_ui.html`) that shows and edits structures; its edits on plain structures |
+| `networks` | 2526 | a network generated, relaxed, pruned, banded, drawn |
+| `export` | 240 | what was computed as one checked file for another program |
+| `studio`, `studio_ops`, `studio_workflow`, `studio_tasks`, `studio_runner`, `studio_jobs` | 2131 | beside the layers, imported by none: a page in the browser (`studio_ui.html`) that shows and edits structures and runs workflows; its edits on plain structures; what a workflow may hold; what each step calls; a workflow run without a browser (`python -m srxnkit.studio_runner`); runs in the background, one at a time |
 
 ## Scope
 
@@ -87,13 +88,16 @@ What `msdep` imports is in section 8.2 of `docs/USER_GUIDE.md` and in
 | both ends of one step | an edge of a network, relaxed: `networks.band_complexes`; several starts from bonds alone: `geometry.reaction_pairs` (see below) | |
 | minimum, saddle, band | `atoms.relax_to_minimum`, `find_saddle`, `minimum_energy_path` | |
 | a saddle between two minima when each energy is costly | `atoms.surrogate_transition_state`; on plain data `surrogate.surrogate_saddle_search`, with any `surrogate.SurrogateModel` | it where an energy takes milliseconds: the regression costs more |
+| a step nobody named, from a structure alone | `atoms.force_bias_walk` and `atoms.collect_rearrangements`, which takes molecular dynamics too; then a band for each pair | its step count as a time, or how often it found one as a rate |
+| computed steps for a kinetics code | `export.msdep_handoff.path_fields`, `build_handoff`, `write_handoff` | |
 | the settings of a search or a network, kept together | `atoms.SaddleSearchSettings`, `MinimumPathSettings`, `ConnectedPathSettings`; `networks.network_settings` | a dictionary of keywords |
 | are two relaxed structures one minimum | `atoms.match_structures`; for candidates of any kind (one molecule, fragments, two sites, coverages) `surfaces.relax_candidates` does it | energy and site names alone |
 | a band whose bonds jump between two images | `atoms.minimum_energy_path` and `barrier_between` run the finer ones themselves; on plain data `paths.saddle_from_band.resolve_band` | more images over the whole path |
 | a band on each edge of a network | `networks.compute_shared.edge_bands`, given how an edge's two ends are built | |
 | a path through intermediates | `atoms.connected_path`, `barrier_between` | |
 | a machine-learned potential as a calculator | `atoms.load_umlip` | an import of its package in a script |
-| a barrier of a fast potential by an accurate one | `atoms.refine_barrier_with_calculator` | a second band |
+| a barrier of a fast potential by an accurate one | `atoms.refine_barrier_with_calculator`; for every band of a network `networks.refine_network_bands` | a second band |
+| what a long run leaves, and taking it up again | `workdir` and `resume` of `networks.explore_network`; `networks.read_bands`; `networks.checkpoints.Checkpoints` | |
 | may a calculator be trusted with radicals | `atoms.spin_coverage` | |
 | modes of a structure | `atoms.modes_from_calculator` | |
 | steps with templates | `networks.enumerate_network`, `enumerate_gas_network` | |

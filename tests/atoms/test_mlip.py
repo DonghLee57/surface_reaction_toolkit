@@ -27,7 +27,7 @@ from srxnkit.atoms import (
     relax_to_minimum,
     spin_coverage,
 )
-from srxnkit.networks import decomposition_network
+from srxnkit.networks import decomposition_network, read_bands, refine_network_bands
 from srxnkit.networks.compute_shared import edge_bands, spin_verdicts
 from srxnkit.numerics import calculator_parallel_safe, calculator_workers
 from srxnkit.saddles import EigenvectorFollowingSettings
@@ -167,9 +167,9 @@ def test_radicals_without_spin_are_reported():
     assert spin_verdicts(network, EMT())[0].severity is Severity.INFO
     assert not spin_verdicts(decomposition_network(bound(TMA)), plain.calculator)
     # also where the bands are computed, whether or not a state survived
-    survived = {k: SimpleNamespace(survived=True) for k in network.states}
+    survived = {k: SimpleNamespace(survived=True, atoms=None) for k in network.states}
     bands = edge_bands(network, survived, lambda *_: {}, plain.calculator)
-    assert [v.id for v in bands["guards"].verdicts] == ["mlip.spin_coverage"]
+    assert [v.id for v in bands["guards"].verdicts] == ["mlip.spin_coverage", "network.computed"]
     assert spin_coverage(plain, []).ok
 
 
@@ -247,3 +247,34 @@ def test_a_search_out_of_steps_begins_again_and_radicals_are_noted(hop):
     with pytest.raises(ValueError, match="15 active coordinates"):
         refine_barrier_with_calculator(step, EMT(), initial=initial, final=final,
                                        initial_hessian=np.eye(3))
+
+
+def test_the_bands_of_a_network_are_refined_kept_and_read_again(hop, tmp_path, monkeypatch):
+    step, initial, final = hop
+    good = dict(edge="a->b", family="hop", computed=True, elementary=True, paths=1,
+                barrier_eV=step["initial_barrier_eV"], reaction_energy_eV=0.0,
+                initial=initial, saddle=step["atoms"], final=final)
+    unknown = step["atoms"].copy()
+    unknown.symbols[-1] = "U"                        # EMT has no uranium
+    bands = {("a", "b"): good, ("a", "c"): dict(good, edge="a->c", saddle=unknown),
+             ("a", "d"): dict(good, edge="a->d", elementary=False),
+             ("a", "e"): dict(edge="a->e", family="hop", computed=False)}
+    given = dict(fast_calculator=EMT(), identity="positions", workdir=tmp_path)
+    out = refine_network_bands(bands, _pulled(step["atoms"]), **given)
+    alone = refine_barrier_with_calculator(step, _pulled(step["atoms"]), initial=initial,
+                                           final=final, fast_calculator=EMT())
+    got = out["bands"]["a", "b"]
+    assert got["barrier_eV"] == pytest.approx(alone["initial_barrier_eV"], abs=1e-9)
+    assert got["elementary"] and got["converged"] and got["ends_kept"]
+    assert got["fast_barrier_eV"] == step["initial_barrier_eV"]
+    # one that raises has its error, and those that are no single step are named
+    assert not out["bands"]["a", "c"]["computed"] and out["bands"]["a", "c"]["error"]
+    said = {v.id: v for v in out["guards"].verdicts}
+    assert said["network.computed"].severity is Severity.FAIL
+    assert "a->d" in said["network.refined_steps"].detail
+
+    monkeypatch.setattr(LiftedEMT, "calculate", lambda *_a, **_k: pytest.fail("computed again"))
+    again = refine_network_bands(bands, _pulled(step["atoms"]), edges=[("a", "b")],
+                                 resume=True, **given)["bands"]["a", "b"]
+    assert again["barrier_eV"] == got["barrier_eV"] and again["saddle"] == got["saddle"]
+    assert read_bands(tmp_path, group="refined")["a", "b"]["images"] == got["images"]
