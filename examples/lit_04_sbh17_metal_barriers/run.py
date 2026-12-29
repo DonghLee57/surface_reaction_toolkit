@@ -289,7 +289,8 @@ def computed(bundle: Bundle, args) -> list:
                                                   identity="bond_graph", settings=FOLLOW,
                                                   relax_settings=RELAX, tag=name, workdir=kept)
         saddle = path["atoms"]
-        modes = modes_from_calculator(saddle.copy(), last.calculator, active=range(n, len(saddle)))
+        modes = modes_from_calculator(saddle.copy(), last.calculator, active=range(n, len(saddle)),
+                                      expected_order=1)
         energy = float(path["saddle"]["energy_eV"])
         bundle.report.absorb(path["guards"], source=name)
         bundle.structure(f"{name}_saddle", path["images"] if fine else [*path["images"], saddle])

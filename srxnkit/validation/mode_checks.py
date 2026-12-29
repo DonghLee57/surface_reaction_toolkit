@@ -275,8 +275,11 @@ def _partial_against_full(match: list, label: str) -> Verdict:
 
 def analyze_modes(modes: VibrationalModes, label: str = "vibrations",
                   expected_zero_modes: int | None = None,
-                  match: list | None = None) -> GuardReport:
-    """Apply every trust check available from one completed mode result."""
+                  match: list | None = None, expected_order: int = 0) -> GuardReport:
+    """Apply every trust check available from one completed mode result.
+
+    ``expected_order`` -- 1 at a transition state, whose imaginary mode is no failure: they
+    are then counted by :func:`~.transition_checks.stationary_order` and not here."""
     report = GuardReport(f"{label} ({modes.plan.kind})")
     report.add(_mode_count(modes, label))
     report.add(_active_region(modes, label))
@@ -289,7 +292,7 @@ def analyze_modes(modes: VibrationalModes, label: str = "vibrations",
             report.add(_partial_sum(modes, label))
     if modes.n_numerical_zero:
         report.add(_numerical_zero_modes(modes, label))
-    if modes.imaginary_energies_eV.size:
+    if modes.imaginary_energies_eV.size and expected_order == 0:
         report.add(_imaginary_modes(modes, label))
     report.add(_zero_modes(modes, label, expected_zero_modes))
     if match:

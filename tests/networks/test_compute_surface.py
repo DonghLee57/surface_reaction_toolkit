@@ -12,6 +12,7 @@ barrier and no guessed rate, and ARTn minima outside the network are reported.
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 
 import pytest
 
@@ -21,6 +22,7 @@ from ase import Atoms
 from ase.build import fcc111
 from ase.constraints import FixAtoms
 from pair_morse import PairMorse
+from test_compute_gas import Bursting
 
 from srxnkit.networks import (
     BandRecord,
@@ -59,6 +61,15 @@ def _hydroxylated():
         slab += Atoms("OH", positions=[x[i] + [0, 0, 1.9], x[i] + [0, 0, 2.87]])
     slab.set_constraint(FixAtoms(indices=list(range(n0)) + [n0, n0 + 2]))
     return slab
+
+
+def test_levels_over_a_surface_that_changed_are_not_trusted():
+    slab = _hydroxylated()
+    net = replace(half_reaction_network(slab, TICL4, max_depth=1))
+    net.states, net.edges = {net.root: net.states[net.root]}, []  # the clean surface is enough
+    real = compute_surface.realize_network(net, slab, {}, Bursting(), settings=RELAX)
+    said, = (v for v in real["guards"].verdicts if v.id == "network.clean_surface")
+    assert said.severity is Severity.FAIL and not real["guards"].trusted
 
 
 @pytest.fixture(scope="module")

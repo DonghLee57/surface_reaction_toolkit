@@ -8,7 +8,8 @@ Severities, in order:
 
 ``PASS``   the check ran and was satisfied.
 ``INFO``   worth recording; not a problem.
-``WARN``   suspicious.  The number may still be usable; a human should look.
+``WARN``   suspicious.  The number may still be usable; a human should look.  A
+           check that says the number is not the one asked for is a ``FAIL``.
 ``FAIL``   the check was violated.  The result is not trusted.
 ``LAW``    **a physical law was violated.**  The number is not merely
            inaccurate -- it is impossible, so something in the setup or the
@@ -182,13 +183,18 @@ class GuardReport:
     # -- summary ----------------------------------------------------------
     @property
     def worst(self) -> Severity:
-        """``PASS`` when nothing was checked."""
+        """The highest severity; ``PASS`` also of no verdicts, see :attr:`checked`."""
         return max((v.severity for v in self.verdicts), default=Severity.PASS)
 
     @property
+    def checked(self) -> bool:
+        """Whether there is any verdict at all."""
+        return bool(self.verdicts)
+
+    @property
     def trusted(self) -> bool:
-        """False as soon as anything failed or broke a law."""
-        return self.worst < Severity.FAIL
+        """False as soon as anything failed or broke a law, and while nothing was checked."""
+        return self.checked and self.worst < Severity.FAIL
 
     def by_severity(self, at_least: Severity = Severity.WARN) -> list:
         """Those of severity ``at_least``, the worst first."""
@@ -202,15 +208,17 @@ class GuardReport:
 
     # -- output -----------------------------------------------------------
     def to_dict(self) -> dict:
-        """The report as plain data."""
+        """The report as plain data; ``worst`` is ``None`` when nothing was checked."""
         return dict(label=self.label,
                     trusted=self.trusted,
-                    worst=self.worst.name,
+                    worst=self.worst.name if self.checked else None,
                     n_checks=len(self.verdicts),
                     verdicts=[v.to_dict() for v in self.verdicts])
 
     def format(self, at_least: Severity = Severity.PASS) -> str:
         """The verdicts of severity ``at_least`` as text, the worst first."""
+        if not self.checked:
+            return f"{self.label}: nothing was checked"
         rows = [v for v in self.verdicts if v.severity >= at_least]
         if not rows:
             return f"{self.label}: {len(self.verdicts)} checks, all pass"
