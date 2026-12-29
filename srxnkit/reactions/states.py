@@ -39,6 +39,7 @@ __all__ = [
     "GasSpecies",
     "Molecule",
     "NetworkState",
+    "TouchingAtoms",
     "bond_orders",
     "check_divalent",
     "closed_shell",
@@ -369,6 +370,23 @@ class Molecule:
 # reaction families
 
 
+@dataclass(frozen=True)
+class TouchingAtoms:
+    """Which atoms of a structure reach each other as their pieces turn.
+
+    ``pairs`` -- ``{id: ids}``, both ways.  ``held_by`` -- ``{id: bonds}``, those of the
+    atom's piece and to what holds it: once one of them has changed, the atom is no longer
+    where it was and reaches nothing."""
+
+    pairs: dict
+    held_by: dict
+
+    def joined(self, state: NetworkState, i: int, j: int) -> bool:
+        """Whether ``i`` and ``j`` reach each other in ``state``."""
+        return (j in self.pairs.get(i, ()) and self.held_by[i] <= state.bonds
+                and self.held_by[j] <= state.bonds)
+
+
 @dataclass
 class MoveContext:
     """What a family has to know of the network beside the state: which atoms are
@@ -392,14 +410,36 @@ class MoveContext:
     allow_metal_surface_bonds: bool = False
     #: atoms of the root that keep every bond they have and gain none
     protected: frozenset = frozenset()
+    #: {id: ids} -- atoms of the slab, protected or not, and the groups on them that
+    #: may leave: such a bond breaks only as another of the same atom forms
+    exchanges: dict = field(default_factory=dict)
+    #: root atoms that reach each other in space; ``None``: not looked at
+    touching: TouchingAtoms | None = None
 
     def moves(self, family: Any, state: NetworkState) -> Iterable:
         """The moves of ``family`` from ``state`` that leave the bonds of the
-        ``protected`` atoms alone, whatever the family looks at."""
-        if not self.protected:
+        ``protected`` atoms alone but for one of ``exchanges``, whatever the family
+        looks at."""
+        if not self.protected and not self.exchanges:
             return family.moves(state, self)
         return ((label, new) for label, new in family.moves(state, self)
-                if not any(self.protected & set(b) for b in state.bonds ^ new.bonds))
+                if self._keeps_bonds(state, new))
+
+    def _keeps_bonds(self, state: NetworkState, new: NetworkState) -> bool:
+        changed = {i for b in state.bonds ^ new.bonds for i in b}
+        for i in changed & (self.protected | self.exchanges.keys()):
+            lost = state.neighbors[i] - new.neighbors[i]
+            leaving = self.exchanges.get(i, frozenset())
+            if lost & leaving:
+                if len(lost) != 1 or len(new.neighbors[i] - state.neighbors[i]) != 1:
+                    return False
+            elif i in self.protected:
+                return False
+        return True
+
+    def may_touch(self, state: NetworkState, i: int, j: int) -> bool:
+        """Whether ``i`` and ``j`` reach each other in space (:class:`TouchingAtoms`)."""
+        return self.touching is not None and self.touching.joined(state, i, j)
 
     def distances(self, state: NetworkState, source: int, limit: int) -> dict:
         """Steps from ``source`` of every atom within ``limit``: bonds,
@@ -422,8 +462,9 @@ class MoveContext:
 
     def may_react(self, i: int) -> bool:
         """Atoms of the root outside ``reactive`` keep their bonds; atoms that
-        came from the gas always may react, and ``protected`` ones never do."""
-        if i in self.protected:
+        came from the gas always may react, and ``protected`` ones do only by
+        an exchange."""
+        if i in self.protected and i not in self.exchanges:
             return False
         return self.reactive is None or i in self.reactive or i not in self.root_ids
 

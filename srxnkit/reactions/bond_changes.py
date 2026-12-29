@@ -493,7 +493,8 @@ class BondChange:
     which atoms of the state may bond (counted between the two atoms, so a
     ligand and the proton it takes are two farther apart than the metal and
     the oxygen that carry them), and within which the surface atoms one
-    molecule bonds to must lie.  ``bimolecular`` -- atoms that no path of
+    molecule bonds to must lie; atoms that reach each other in space
+    (:class:`~.states.TouchingAtoms`) are within it too.  ``bimolecular`` -- atoms that no path of
     bonds and contacts joins may bond as well: the molecules of a gas, which
     meet.  ``framework_bonds`` -- bonds inside the
     surface framework that may break all the same (a strained siloxane
@@ -538,7 +539,7 @@ class BondChange:
         def within(i, j):
             if i not in steps:
                 steps[i] = ctx.distances(state, i, self.reach)
-            return j in steps[i]
+            return j in steps[i] or ctx.may_touch(state, i, j)
 
         piece = ({i: n for n, atoms in enumerate(state.components()) for i in atoms}
                  if self.bimolecular else {})

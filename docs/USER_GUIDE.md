@@ -371,6 +371,20 @@ between two centers as ligands in `roles`.  Neighbors are counted once each, so 
 so small that an atom is bonded to two images of one neighbor a full cation looks open:
 repeat the cell (TiO2(110) needs 2x2).
 
+Two settings add steps to those of `families="bond_change"`, which otherwise joins atoms
+only within `reach` and leaves every bond of the slab alone:
+
+- `touching=True`: atoms of two ligands or groups may bond when they reach each other as
+  each turns about the atom that holds it, by their van der Waals radii.  The places are
+  those of the slab given, so an atom reaches nothing in this way once its own ligand has
+  changed.
+- `displace_groups=True`: a group held by one atom of the slab may leave as that atom bonds
+  to something else, as in `Si-OH + NH3 -> Si-NH2 + H2O`, also where roles call the atom
+  substrate.  It keeps its other bonds.
+
+With only end states to compare, look at the edge's `label` too: a proton passed on through
+a surface group ends in the same state as one that moves directly.
+
 Silicon and germanium also react through molecules in which they have two bonds
 and a lone pair, such as SiH2.  Name such elements in `divalent`; without it
 silane has no reaction:
