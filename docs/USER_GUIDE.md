@@ -375,7 +375,9 @@ Two settings add steps to those of `families="bond_change"`, which otherwise joi
 only within `reach` and leaves every bond of the slab alone:
 
 - `touching=True`: atoms of two ligands or groups may bond when they reach each other as
-  each turns about the atom that holds it, by their van der Waals radii.  The places are
+  each turns about the atom that holds it, by their van der Waals radii.  Where several
+  atoms tie one to the slab, as a silicon on two N, it stays, and what hangs from it by one
+  bond turns: the H of its methyl about the carbon, while a Cl stays in place.  The places are
   those of the slab given, so an atom reaches nothing in this way once its own ligand has
   changed.
 - `displace_groups=True`: a group held by one atom of the slab may leave as that atom bonds

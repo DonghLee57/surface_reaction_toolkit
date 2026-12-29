@@ -172,6 +172,21 @@ def proximity_pairs(atoms: Atoms, ids: Iterable[int], cutoff_A: float) -> list:
             if r[a, b] <= cutoff_A]
 
 
+def _turning_branches(piece: set, holding: set, neighbors) -> dict:
+    """``{atom: the atom it turns about}`` in a ``piece`` that several atoms, ``holding``,
+    tie to the rest.  A branch is what comes off when one bond is cut, with none of
+    ``holding`` in it; it turns about its end of that bond.  Of branches one inside the other
+    the largest counts."""
+    inside = {i: neighbors[i] & piece for i in piece}
+    branches = []
+    for a in piece:
+        for b in inside[a] - holding:
+            branch = reached_atoms(b, inside, blocked=(a,))
+            if not branch & holding and inside[a] & branch == {b}:
+                branches.append((len(branch), b, branch))
+    return {i: b for _, b, branch in sorted(branches, key=lambda v: v[:2]) for i in branch}
+
+
 def touching_atoms(slab: Atoms, root: NetworkState, ids: Iterable[int]) -> TouchingAtoms:
     """Which of ``ids`` -- ligands and surface groups of ``slab``, whose bonds ``root`` has --
     reach each other as each piece turns about the atom that holds it.
@@ -180,18 +195,20 @@ def touching_atoms(slab: Atoms, root: NetworkState, ids: Iterable[int]) -> Touch
     single atom ``p`` ties to the rest gets as far from ``p`` as it is now, so ``i`` and ``j``
     touch when their ``p`` are no farther apart than those two lengths and the two van der
     Waals radii.  Which way a ligand happens to point does not matter, and nothing is left to
-    choose.  Atoms of a piece held at several places, metals, and elements without a radius
+    choose.  A piece tied at several atoms does not turn, but what hangs from it by one bond
+    does, about the atom that this bond ends at (:func:`_turning_branches`); its other atoms
+    reach from where they are.  Metals, elements without a radius, and pieces tied to nothing
     are left out."""
     ids = {int(i) for i in ids if not is_metal(root.symbols[int(i)])}
     pivot, held_by = {}, {}
     for piece in connected_pieces(sorted(ids), [b for b in root.bonds if ids.issuperset(b)]):
         piece = set(piece)
-        holding = [i for i in sorted(piece) if root.neighbors[i] - piece]
-        if len(holding) != 1:
+        holding = {i for i in piece if root.neighbors[i] - piece}
+        if not holding:
             continue
-        bonds = frozenset(b for b in root.bonds if piece & set(b))
-        for i in piece:
-            pivot[i], held_by[i] = holding[0], bonds
+        pivot |= (dict.fromkeys(piece, min(holding)) if len(holding) == 1 else
+                  {i: i for i in piece} | _turning_branches(piece, holding, root.neighbors))
+        held_by |= dict.fromkeys(piece, frozenset(b for b in root.bonds if piece & set(b)))
     radius = {}
     for s in {root.symbols[i] for i in pivot}:
         try:

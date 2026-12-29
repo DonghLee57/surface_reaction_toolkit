@@ -42,7 +42,8 @@
   (`network.placeable`).
 - Two settings for the steps without templates (`families="bond_change"`), off by default:
   `touching`, atoms of ligands and groups that reach each other in space may bond however
-  far apart they are through bonds (`touching_atoms`), and `displace_groups`, a group that
+  far apart they are through bonds (`touching_atoms`; what hangs by one bond from an atom
+  held at several places turns too), and `displace_groups`, a group that
   one atom of the slab holds may leave as another takes its place
   (`Si-OH + NH3 -> Si-NH2 + H2O`).
 - `srxnkit.graphs.roles`: what each atom is there for (`StructureRoles`, `AtomRole`),
