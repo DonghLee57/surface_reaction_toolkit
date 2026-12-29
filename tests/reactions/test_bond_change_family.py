@@ -38,7 +38,8 @@ def _context(near=lambda i, j: True, reactive=(1, 2, 4, 5)):
     return SimpleNamespace(
         framework=FRAMEWORK, may_react=lambda i: i > 6 or i in reactive,
         may_break=lambda i, j: not {i, j} <= FRAMEWORK,
-        distances=lambda state, i, limit: {j: 1 for j in state.symbols if near(i, j)})
+        distances=lambda state, i, limit: {j: 1 for j in state.symbols if near(i, j)},
+        may_touch=lambda state, i, j: False)
 
 
 def test_a_ligand_is_exchanged_on_arrival():

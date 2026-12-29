@@ -40,6 +40,11 @@
   all taken (`saturated_cations`; ligands that may leave take none), and with `fit_sites`,
   the default, no atom is bonded to lattice atoms that no one place reaches
   (`network.placeable`).
+- Two settings for the steps without templates (`families="bond_change"`), off by default:
+  `touching`, atoms of ligands and groups that reach each other in space may bond however
+  far apart they are through bonds (`touching_atoms`), and `displace_groups`, a group that
+  one atom of the slab holds may leave as another takes its place
+  (`Si-OH + NH3 -> Si-NH2 + H2O`).
 - `srxnkit.graphs.roles`: what each atom is there for (`StructureRoles`, `AtomRole`),
   with groups and frozen atoms, kept in `Atoms.info` and through a file. Networks,
   embedding, ligand matching and first images take `roles` and read them from the

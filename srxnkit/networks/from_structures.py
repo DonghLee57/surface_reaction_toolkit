@@ -30,7 +30,11 @@ precursor into the inputs of
 * with ``reach_A``, **proximity**: groups whose parents are within that many
   angstrom (shortest periodic image) count as one step apart for ``reach``,
   so a precursor on one hydroxyl reaches the next one in space and not only
-  through the slab's bonds.
+  through the slab's bonds;
+* for the steps without templates, ``touching`` ligands and groups that reach each other
+  in space however far apart they are through bonds (:func:`touching_atoms`), and with
+  ``displace_groups`` a group that one atom of the slab holds may leave as another takes
+  its place (``Si-OH + NH3 -> Si-NH2 + H2O``).
 
 The network carries no geometry but one: with ``fit_sites`` a state is left out
 when an atom is bonded to lattice atoms that no one place reaches, such as the metal of a
@@ -58,7 +62,7 @@ from ..graphs.bonds import (
     layer_permutations,
     reached_atoms,
 )
-from ..graphs.elements import STANDARD_VALENCE, is_metal
+from ..graphs.elements import STANDARD_VALENCE, is_metal, van_der_waals_radius
 from ..graphs.roles import (
     REACTIVE_ROLES,
     AtomRole,
@@ -91,6 +95,7 @@ from ..reactions import (
     SixCenterElimination,
     slipped_donors,
 )
+from ..reactions.states import TouchingAtoms
 from ..surfaces.functional_groups import find_groups
 from ..validation.verdicts import Severity, Verdict
 from .enumeration import ReactionNetwork, enumerate_gas_network, enumerate_network
@@ -121,6 +126,7 @@ __all__ = [
     "proximity_pairs",
     "saturated_cations",
     "surface_ligands",
+    "touching_atoms",
 ]
 
 #: ``families=`` this in a builder below: every step valence allows
@@ -164,6 +170,66 @@ def proximity_pairs(atoms: Atoms, ids: Iterable[int], cutoff_A: float) -> list:
     r = np.linalg.norm(d, axis=-1)
     return [(ids[a], ids[b]) for a in range(len(ids)) for b in range(a + 1, len(ids))
             if r[a, b] <= cutoff_A]
+
+
+def touching_atoms(slab: Atoms, root: NetworkState, ids: Iterable[int]) -> TouchingAtoms:
+    """Which of ``ids`` -- ligands and surface groups of ``slab``, whose bonds ``root`` has --
+    reach each other as each piece turns about the atom that holds it.
+
+    A piece is what ``ids`` are joined into without the metals.  An atom ``i`` of one that a
+    single atom ``p`` ties to the rest gets as far from ``p`` as it is now, so ``i`` and ``j``
+    touch when their ``p`` are no farther apart than those two lengths and the two van der
+    Waals radii.  Which way a ligand happens to point does not matter, and nothing is left to
+    choose.  Atoms of a piece held at several places, metals, and elements without a radius
+    are left out."""
+    ids = {int(i) for i in ids if not is_metal(root.symbols[int(i)])}
+    pivot, held_by = {}, {}
+    for piece in connected_pieces(sorted(ids), [b for b in root.bonds if ids.issuperset(b)]):
+        piece = set(piece)
+        holding = [i for i in sorted(piece) if root.neighbors[i] - piece]
+        if len(holding) != 1:
+            continue
+        bonds = frozenset(b for b in root.bonds if piece & set(b))
+        for i in piece:
+            pivot[i], held_by[i] = holding[0], bonds
+    radius = {}
+    for s in {root.symbols[i] for i in pivot}:
+        try:
+            radius[s] = van_der_waals_radius(s)
+        except ValueError:
+            continue
+    atoms = sorted(i for i in pivot if root.symbols[i] in radius)
+    if len(atoms) < 2:
+        return TouchingAtoms({}, {})
+    x, cell, pbc = slab.get_positions(), np.asarray(slab.get_cell()), slab.get_pbc()
+    at = x[[pivot[i] for i in atoms]]
+    span = (np.linalg.norm(minimum_image(x[atoms] - at, cell, pbc), axis=-1)
+            + [radius[root.symbols[i]] for i in atoms])
+    apart = np.linalg.norm(minimum_image(at[None] - at[:, None], cell, pbc), axis=-1)
+    near = apart <= span[:, None] + span[None]
+    np.fill_diagonal(near, False)
+    return TouchingAtoms({i: frozenset(atoms[b] for b in np.flatnonzero(near[a]))
+                          for a, i in enumerate(atoms)}, held_by)
+
+
+def _only_for_bond_changes(families, **given) -> None:
+    """The settings in ``given`` say something to :class:`BondChange` alone."""
+    named = [name for name, on in given.items() if on]
+    if named and not any(isinstance(f, BondChange) for f in families):
+        raise ValueError(f"{' and '.join(named)} need families={BOND_CHANGE!r}: the templates "
+                         "do not look at them")
+
+
+def _displaceable(root: NetworkState, framework: set, parent_atoms: set,
+                  terminals: set) -> dict:
+    """``{atom of the slab: parents of the groups on it}`` of the groups that this one atom
+    holds: what may leave it for another partner."""
+    out: dict = {}
+    for a in sorted(parent_atoms & framework):
+        holds = root.neighbors[a] - terminals
+        if len(holds) == 1 and holds <= framework - parent_atoms:
+            out.setdefault(*holds, set()).add(a)
+    return out
 
 
 def _unsaturated_ligand_atoms(molecule: Molecule) -> tuple:
@@ -372,6 +438,7 @@ def half_reaction_network(slab: Atoms | None, precursor: Atoms | None, *,
                           beam: int | None = None, score: Callable | None = None,
                           max_states: int = 5000, scale: float = BOND_SCALE,
                           fit_sites: bool = True, reach_A: float | None = None,
+                          touching: bool = False, displace_groups: bool = False,
                           bimolecular: bool = False,
                           reactive_roles: Iterable = REACTIVE_ROLES,
                           roles: StructureRoles | None = None,
@@ -396,6 +463,7 @@ def half_reaction_network(slab: Atoms | None, precursor: Atoms | None, *,
         group=group, side=side, families=families, max_depth=max_depth, reach=reach,
         max_doses=max_doses, symmetry=symmetry, beam=beam, score=score,
         max_states=max_states, scale=scale, fit_sites=fit_sites, reach_A=reach_A,
+        touching=touching, displace_groups=displace_groups,
         bimolecular=bimolecular, reactive_roles=reactive_roles))
     families = opt.families
     parent_el, terminal_el = (p.strip() for p in opt.group.split("-"))
@@ -403,7 +471,10 @@ def half_reaction_network(slab: Atoms | None, precursor: Atoms | None, *,
     root, framework, parent_atoms, terminals, cations, loose = _group_surface(
         slab, opt.group, opt.side, opt.scale, roles, opt.reactive_roles)
     free = cations - saturated_cations(root, loose)
-    reactive = parent_atoms | terminals | free | loose
+    exchanges = (_displaceable(root, framework, parent_atoms, terminals)
+                 if opt.displace_groups else {})
+    framework = framework.difference(*exchanges.values())
+    reactive = parent_atoms | terminals | free | loose | set(exchanges)
     k = int(molecule_center(precursor, center))
     molecule = Molecule.from_graph(graph_data(precursor, scale=opt.scale), k)
     if families == BOND_CHANGE:
@@ -417,11 +488,15 @@ def half_reaction_network(slab: Atoms | None, precursor: Atoms | None, *,
         families = default_families(molecule, parent=parent_el, terminal=terminal_el,
                                     acceptors=acceptors, reach=opt.reach,
                                     max_doses=opt.max_doses)
+    _only_for_bond_changes(families, touching=opt.touching, displace_groups=opt.displace_groups)
     near = [] if opt.reach_A is None else proximity_pairs(slab, parent_atoms, opt.reach_A)
+    touch = (touching_atoms(slab, root, parent_atoms | terminals | loose)
+             if opt.touching else None)
     return _enumerated(slab, root, families, framework=framework, fit_sites=opt.fit_sites,
                        permutations=perms, reactive=reactive,
                        max_depth=opt.max_depth, beam=opt.beam, score=opt.score,
-                       max_states=opt.max_states, proximity=near,
+                       max_states=opt.max_states, proximity=near, touching_atoms=touch,
+                       exchanges=exchanges,
                        reactive_roles=opt.reactive_roles)
 
 
@@ -504,7 +579,7 @@ def coreactant_network(slab: Atoms | None, coreactant: Atoms | None, *,
                        beam: int | None = None, score: Callable | None = None,
                        max_states: int = 5000, scale: float = BOND_SCALE,
                        fit_sites: bool = True, reach_A: float | None = None,
-                       bimolecular: bool = False,
+                       touching: bool = False, bimolecular: bool = False,
                        reactive_roles: Iterable = REACTIVE_ROLES,
                        roles: StructureRoles | None = None,
                        options: CoreactantSettings | None = None) -> ReactionNetwork:
@@ -523,6 +598,7 @@ def coreactant_network(slab: Atoms | None, coreactant: Atoms | None, *,
         center=center, side=side, families=families, max_depth=max_depth, reach=reach,
         max_doses=max_doses, symmetry=symmetry, beam=beam, score=score,
         max_states=max_states, scale=scale, fit_sites=fit_sites, reach_A=reach_A,
+        touching=touching,
         bimolecular=bimolecular, reactive_roles=reactive_roles))
     families = opt.families
     roles, perms = roles_and_symmetry(slab, roles, opt.symmetry)
@@ -548,11 +624,13 @@ def coreactant_network(slab: Atoms | None, coreactant: Atoms | None, *,
     elif families is None:
         families = coreactant_families(molecule, center=opt.center, reach=opt.reach,
                                        max_doses=opt.max_doses)
+    _only_for_bond_changes(families, touching=opt.touching)
     near = [] if opt.reach_A is None else proximity_pairs(slab, ligands, opt.reach_A)
+    touch = touching_atoms(slab, root, mobile) if opt.touching else None
     return _enumerated(slab, root, families, framework=framework, fit_sites=opt.fit_sites,
                        permutations=perms, reactive=reactive,
                        max_depth=opt.max_depth, beam=opt.beam, score=opt.score,
-                       max_states=opt.max_states, proximity=near,
+                       max_states=opt.max_states, proximity=near, touching_atoms=touch,
                        reactive_roles=opt.reactive_roles)
 
 
@@ -623,6 +701,7 @@ def coadsorbed_network(slab: Atoms | None, molecules: Sequence[Atoms] | None, *,
                        beam: int | None = None, score: Callable | None = None,
                        max_states: int = 5000, scale: float = BOND_SCALE,
                        fit_sites: bool = True, reach_A: float | None = 4.0,
+                       touching: bool = False, displace_groups: bool = False,
                        include_decomposition: bool = True,
                        include_coadsorbate_reactions: bool = True,
                        allow_radicals: bool = False,
@@ -650,6 +729,7 @@ def coadsorbed_network(slab: Atoms | None, molecules: Sequence[Atoms] | None, *,
         group=group, side=side, families=families, max_depth=max_depth, reach=reach,
         max_doses=max_doses, symmetry=symmetry, beam=beam, score=score,
         max_states=max_states, scale=scale, fit_sites=fit_sites, reach_A=reach_A,
+        touching=touching, displace_groups=displace_groups,
         include_decomposition=include_decomposition,
         include_coadsorbate_reactions=include_coadsorbate_reactions,
         allow_radicals=allow_radicals,
@@ -664,7 +744,10 @@ def coadsorbed_network(slab: Atoms | None, molecules: Sequence[Atoms] | None, *,
     root, framework, parent_atoms, terminals, cations, loose = _group_surface(
         slab, opt.group, opt.side, opt.scale, roles, opt.reactive_roles)
     free = cations - saturated_cations(root, loose)
-    reactive = parent_atoms | terminals | free | loose
+    exchanges = (_displaceable(root, framework, parent_atoms, terminals)
+                 if opt.displace_groups else {})
+    framework = framework.difference(*exchanges.values())
+    reactive = parent_atoms | terminals | free | loose | set(exchanges)
     mols = []
     for idx, m in enumerate(mols_in):
         c_arg = None if centers is None else centers[idx]
@@ -682,11 +765,15 @@ def coadsorbed_network(slab: Atoms | None, molecules: Sequence[Atoms] | None, *,
             include_decomposition=opt.include_decomposition,
             include_coadsorbate_reactions=opt.include_coadsorbate_reactions,
             allow_radicals=opt.allow_radicals)
+    _only_for_bond_changes(families, touching=opt.touching, displace_groups=opt.displace_groups)
     near = [] if opt.reach_A is None else proximity_pairs(slab, parent_atoms, opt.reach_A)
+    touch = (touching_atoms(slab, root, parent_atoms | terminals | loose)
+             if opt.touching else None)
     return _enumerated(slab, root, families, framework=framework, fit_sites=opt.fit_sites,
                        permutations=perms, reactive=reactive,
                        max_depth=opt.max_depth, beam=opt.beam, score=opt.score,
-                       max_states=opt.max_states, proximity=near,
+                       max_states=opt.max_states, proximity=near, touching_atoms=touch,
+                       exchanges=exchanges,
                        reactive_roles=opt.reactive_roles,
                        verify_keys=opt.verify_keys,
                        closed_shell_release=not opt.allow_radicals,

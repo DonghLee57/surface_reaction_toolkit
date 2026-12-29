@@ -26,7 +26,7 @@ from .network_settings import EnumerationSettings
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping, Sequence
 
-    from ..reactions.states import Molecule
+    from ..reactions.states import Molecule, TouchingAtoms
 
 __all__ = [
     "NetworkEdge",
@@ -311,6 +311,8 @@ def enumerate_network(root: NetworkState, templates: Iterable | None, *,
                       release: bool = True, closed_shell_release: bool = True,
                       allow_metal_surface_bonds: bool = False,
                       valid: Callable | None = None,
+                      touching_atoms: TouchingAtoms | None = None,
+                      exchanges: Mapping | None = None,
                       reactive_roles: Iterable = REACTIVE_ROLES,
                       roles: StructureRoles | None = None,
                       options: EnumerationSettings | None = None) -> ReactionNetwork:
@@ -326,6 +328,10 @@ def enumerate_network(root: NetworkState, templates: Iterable | None, *,
     ``proximity`` -- pairs of root ids that count as one step for every
     family's ``reach`` without being bonds (neighboring groups that are close
     in space but far through the slab).
+    ``touching_atoms`` -- those that reach each other in space, which
+    :class:`~srxnkit.reactions.BondChange` joins however far apart they are through
+    bonds.  ``exchanges`` -- ``{atom of the slab: atoms it holds}``: each may trade its
+    bond to one of them for one new bond, whatever its role.
     ``roles`` -- what the root's atoms are there for, by id (default: those the
     root has).  Atoms of a role not in ``reactive_roles`` (substrate, inhibitor,
     spectator) keep their bonds, hold their place like the framework, and are in
@@ -361,7 +367,9 @@ def enumerate_network(root: NetworkState, templates: Iterable | None, *,
                       proximity=near, release=opt.release,
                       closed_shell_release=opt.closed_shell_release,
                       allow_metal_surface_bonds=opt.allow_metal_surface_bonds,
-                      protected=protected)
+                      protected=protected, touching=touching_atoms,
+                      exchanges={int(i): frozenset(held) for i, held in
+                                 (exchanges or {}).items()})
 
     known: dict = {}
 

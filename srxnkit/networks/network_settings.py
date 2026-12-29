@@ -125,6 +125,10 @@ class SlabNetworkSettings:
     ``max_doses`` molecules taken from the gas.  ``reach_A`` -- groups within that
     distance, angstrom, are one step apart for ``reach``
     (:func:`~.from_structures.proximity_pairs`); ``None`` counts bonds only.
+    ``touching`` -- with steps that have no template, atoms of two ligands or groups that
+    reach each other in space may bond, however far apart they are through bonds
+    (:func:`~.from_structures.touching_atoms`; where the slab has them, until their own
+    bonds change).
     ``symmetry=False`` skips the layer operations (every placement its own
     state).  ``fit_sites`` leaves out the states with an atom bonded to several atoms of
     the lattice that no one place reaches (``network.placeable``); ``False`` keeps to the
@@ -145,6 +149,7 @@ class SlabNetworkSettings:
     scale: float = BOND_SCALE
     fit_sites: bool = True
     reach_A: float | None = None
+    touching: bool = False
     bimolecular: bool = False
     reactive_roles: tuple = REACTIVE_ROLES
 
@@ -156,10 +161,13 @@ class SlabNetworkSettings:
 @dataclass(frozen=True)
 class HalfReactionSettings(SlabNetworkSettings):
     """Settings of :func:`~.from_structures.half_reaction_network`: the
-    ``group`` that reacts, ``"parent-terminal"``, and those
+    ``group`` that reacts, ``"parent-terminal"``; ``displace_groups``, with which, in
+    steps that have no template, a group held by one atom of the slab may leave as that atom
+    bonds to something else, the substrate too, which keeps its other bonds; and those
     of :class:`SlabNetworkSettings`."""
 
     group: str = "O-H"
+    displace_groups: bool = False
 
 
 @dataclass(frozen=True)
@@ -175,7 +183,8 @@ class CoreactantSettings(SlabNetworkSettings):
 @dataclass(frozen=True)
 class CoadsorptionSettings(SlabNetworkSettings):
     """Settings of :func:`~.from_structures.coadsorbed_network`: the ``group``
-    the molecules adsorb on, ``"parent-terminal"``; whether they decompose
+    the molecules adsorb on, ``"parent-terminal"``; ``displace_groups`` as in
+    :class:`HalfReactionSettings`; whether they decompose
     (``include_decomposition``) and react with each other
     (``include_coadsorbate_reactions``); ``allow_radicals`` lets pieces go to
     the gas that are not closed shell; ``verify_keys`` and
@@ -186,6 +195,7 @@ class CoadsorptionSettings(SlabNetworkSettings):
     reach: int = 4
     reach_A: float | None = 4.0
     group: str = "O-H"
+    displace_groups: bool = False
     include_decomposition: bool = True
     include_coadsorbate_reactions: bool = True
     allow_radicals: bool = False

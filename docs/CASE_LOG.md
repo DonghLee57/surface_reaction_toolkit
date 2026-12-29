@@ -879,3 +879,15 @@ and starting structures only, no energy.
 | F128 | Al on three oxygens | 9 of 14 states had wrong bonds | found: the three oxygens were not around one hollow | `fit_sites` leaves them out by the slab's own positions, except where an oxygen turns about its one bond | the same, `test_atoms_that_turn_about_one_bond_are_not_held_against_a_place` | fixed |
 | F129 | the same with `families="bond_change"` | one step does not end in 110 s | found: every hydroxyl is tried before the copies are merged, and a metal takes any number of bonds | none | none | open |
 | F130 | water on Ti-Cl of TiO2(110), and on O-Zr(C5H5)Cl2 | no HCl left the Ti, without a word; the Zr raised `ValueError` | found: the first `saturated_cations` counted the ligands that leave: Ti has five oxygens and the Cl, Zr five carbons of the ring | ligands that may leave take no site, and a cation that holds one stays reactive. TiO2(110) has two states without the Cl, not the three of before F127: the third had a hydroxyl on a Ti with six oxygens | `test_water_takes_off_a_ligand_that_fills_the_last_site` | fixed |
+
+## C32: steps of TiN deposition from Ti(N(CH3)2)4 and NH3 on Si(100), without templates
+
+Thirteen steps read from the figures of Jafari and Zimmerman, Phys. Chem. Chem. Phys. 20, 7721
+(2018), asked of `families="bond_change"`, one step from each given state; 4x4 surface cells,
+one OH or NH2 on every top Si; bonds and unrelaxed structures only, no energy.
+
+| No. | Where | What went wrong | Cause | What was done | Held by | State |
+|---|---|---|---|---|---|---|
+| F131 | NH3 on Si-OH, H2O leaving | the step is not made | found: Si-O is a bond of the framework, Si is substrate by its role, and with both opened the H2O stays, its O being framework | `displace_groups`: the group is no framework, and the Si trades that one bond | `test_a_group_leaves_as_another_takes_its_place` | fixed |
+| F132 | H from a methyl to an amide on the next Ti | the direct step is not made; a relay through a surface NH ends in the same state and hides it | found: the two atoms are 6 or 7 steps apart, the default is 5 | `touching` joins ligands that reach each other in space; a state reached says nothing of the bonds that changed, compare the edge's label too | `test_ligands_meet_in_space_whichever_way_they_point` | fixed where the N are 3.84 A apart |
+| F133 | N2(CH3)4 from two Ti with no N between them | not made with `reach_A=4.0`; with 4.2 cut off at 5000 states | found: the next N is 4.12 and 4.18 A off, not relaxed, and the structure made has the Ti 7.65 A apart, too far for `touching`; on neighboring sites (Ti 5.70 A apart) the two N are still 3.92 A apart and the surface N 4.47 A | none; the thresholds were left as they are | none | open |
