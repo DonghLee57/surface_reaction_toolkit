@@ -32,7 +32,7 @@ import numpy as np
 
 from .. import __version__
 from ..graphs.identity import digest
-from ..validation.provenance import calculator_record
+from ..validation.provenance import calculator_record, library_state
 from ..validation.records import file_stem, write_json
 from ..validation.verdicts import Severity, Verdict
 
@@ -146,7 +146,7 @@ class Checkpoints:
                 return {**old["result"], "origin": "read"}
             origin = "changed"
         result = self._attempted(compute, needed)
-        record = dict(name=name, key=key, depends=depends, result=result)
+        record = dict(name=name, key=key, depends=depends, srxnkit=library_state(), result=result)
         try:
             write_json(folder / RECORD, record, preserve=True, default=_written)
         except TypeError as err:                    # a rate of an unknown kind, say

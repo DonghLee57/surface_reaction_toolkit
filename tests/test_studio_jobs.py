@@ -29,6 +29,7 @@ from srxnkit.studio_workflow import (
     task_catalog,
     validated_workflow,
 )
+from srxnkit.validation.provenance import library_state
 
 SLAB = ("generate_slabs", dict(element="Cu", crystal="fcc", a_A=3.6, miller=[1, 0, 0],
                                min_thickness_A=3.5, repeat=[2, 2], fixed_layers=2))
@@ -180,6 +181,7 @@ def test_steps_run_one_after_another_and_again(root, capsys, monkeypatch):
         assert {row["task"] for row in csv.DictReader(file)} == {t for t, _ in steps}
     shown = studio.read_bundle(root, "runs/made")
     assert shown["manifest"]["name"] == "Cu(100), Å" and shown["status"] == "TRUSTED"
+    assert shown["manifest"]["srxnkit"] == library_state()
     assert set(shown["manifest"]["files"]) == {
         p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file()
     } - {"workflow.json", "job_status.json", "run.log"}

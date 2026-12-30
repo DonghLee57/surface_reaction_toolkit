@@ -145,6 +145,11 @@
   `GuardReport.checked`. A `connected_path` stopped before its end had said `trusted: true`.
 - `atoms.find_saddle` with one of `initial` and `final` asks for that one only, and of two ends
   with the same bonds a descent is named after the nearer (`identity="bond_graph"`).
+- Records name the version and commit of srxnkit itself, and whether its files were changed
+  (`srxnkit`, `validation.provenance.library_state`): in every artifact, in the items a network
+  run leaves in its `workdir`, and in the manifests of the studio and the examples, there in
+  place of `srxnkit_version`. The commit under `git` was that of the folder the run was started
+  in; it is now under `working_folder`.
 - A sound saddle no longer logs a failure of `vib.imaginary_modes`: `expected_order` in
   `atoms.modes_from_calculator` and `validation.mode_checks.analyze_modes`.
 

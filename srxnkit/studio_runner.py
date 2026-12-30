@@ -43,9 +43,9 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from . import __version__
 from .studio_ops import RequestError, path_below, read_frames, replace_text
 from .studio_workflow import split_frame, validated_workflow
+from .validation.provenance import library_state
 from .validation.verdicts import GuardReport, Severity, Verdict
 
 if TYPE_CHECKING:
@@ -220,7 +220,7 @@ class WorkflowRun:
     def _save_manifest(self) -> None:
         from .numerics import accel_available
         replace_text(self._path("manifest.json"), _json(dict(
-            name=self.workflow["name"], workflow=WORKFLOW_FILE, srxnkit_version=__version__,
+            name=self.workflow["name"], workflow=WORKFLOW_FILE, srxnkit=library_state(),
             python=platform.python_version(), system=platform.system(),
             accel_available=accel_available(), potentials=self.potentials,
             started=self._status["started"], finished=_now(), trusted=self.report.trusted,
