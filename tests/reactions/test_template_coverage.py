@@ -28,7 +28,7 @@ from hydroxyl_ring import (
 from test_haptic_ligands import cp_zr_cl3
 
 from srxnkit.networks import canonical_key, enumerate_gas_network, enumerate_network
-from srxnkit.networks.from_structures import (
+from srxnkit.networks.families import (
     coadsorbed_families,
     default_families,
     gas_families,

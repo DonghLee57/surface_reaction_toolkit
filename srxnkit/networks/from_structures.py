@@ -49,12 +49,10 @@ molecule alone, or several together.  Needs ASE.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-import numpy as np
-
 from ..geometry.exchange import molecule_center
-from ..geometry.state_structures import has_place
 from ..graphs.bonds import (
     BOND_SCALE,
     connected_pieces,
@@ -62,7 +60,7 @@ from ..graphs.bonds import (
     layer_permutations,
     reached_atoms,
 )
-from ..graphs.elements import STANDARD_VALENCE, is_metal, van_der_waals_radius
+from ..graphs.elements import is_metal
 from ..graphs.roles import (
     REACTIVE_ROLES,
     AtomRole,
@@ -70,35 +68,21 @@ from ..graphs.roles import (
     read_roles,
     validate_roles,
 )
-from ..numerics import minimum_image, settings_from
-from ..reactions import (
-    Addition12,
-    AlphaTransfer,
-    Association,
-    BondChange,
-    BondMetathesis,
-    ContactExchange,
-    Dissociation,
-    DissociativeAdsorption,
-    Elimination12,
-    HapticityChange,
-    Homolysis,
-    HydrogenBondAdsorption,
-    HydrogenTransfer,
-    LigandExchange,
-    MolecularAdsorption,
-    Molecule,
-    NetworkState,
-    OxidativeAddition,
-    OxygenTransfer,
-    ReductiveElimination,
-    SixCenterElimination,
-    slipped_donors,
-)
-from ..reactions.states import TouchingAtoms
+from ..numerics import settings_from
+from ..reactions import BondChange, Molecule, NetworkState
 from ..surfaces.functional_groups import find_groups
-from ..validation.verdicts import Severity, Verdict
+from .contacts import Placeable, proximity_pairs, touching_atoms
 from .enumeration import ReactionNetwork, enumerate_gas_network, enumerate_network
+from .families import (
+    BOND_CHANGE,
+    bond_change_families,
+    coadsorbed_families,
+    coreactant_families,
+    default_families,
+    gas_families,
+    is_organic,
+    organic_families,
+)
 from .network_settings import (
     CoadsorptionSettings,
     CoreactantSettings,
@@ -111,122 +95,14 @@ if TYPE_CHECKING:
     from ase import Atoms
 
 __all__ = [
-    "BOND_CHANGE",
-    "ORGANIC_ELEMENTS",
-    "coadsorbed_families",
     "coadsorbed_network",
-    "coreactant_families",
     "coreactant_network",
-    "default_families",
-    "gas_families",
     "gas_phase_network",
     "half_reaction_network",
-    "is_organic",
-    "organic_families",
-    "proximity_pairs",
+    "roles_and_symmetry",
     "saturated_cations",
     "surface_ligands",
-    "touching_atoms",
 ]
-
-#: ``families=`` this in a builder below: every step valence allows
-#: (:class:`~srxnkit.reactions.BondChange`) in place of the templates
-BOND_CHANGE = "bond_change"
-
-#: a molecule of only these elements has no metal center to bind by: its
-#: chemistry on a hydroxylated surface is a hydrogen bond, then exchange
-ORGANIC_ELEMENTS = frozenset({"H", "C", "N", "O", "F", "S", "Cl", "Br", "I"})
-
-
-def _bond_changes(molecules=(), *, reach: int, max_doses=1, bimolecular=False,
-                  allow_radicals=False, divalent=()) -> list:
-    """The one family that stands for all templates of the same ``reach``.  A
-    template counts from the metal to the atom it binds; a bond change
-    between the two atoms that bond, a ligand and a proton one farther each.
-    A ``max_doses`` by formula gives each molecule a family of its own."""
-    common = dict(reach=reach + 2, bimolecular=bimolecular,
-                  extra_unpaired=2 if allow_radicals else 0,
-                  divalent=frozenset(divalent))
-    if not isinstance(max_doses, dict):
-        return [BondChange(molecules=tuple(molecules), max_doses=max_doses, **common)]
-    return [BondChange(molecules=(m,), max_doses=int(max_doses.get(m.formula, 1)), **common)
-            for m in molecules]
-
-
-def is_organic(molecule: Atoms) -> bool:
-    """No metal or metalloid: every element in :data:`ORGANIC_ELEMENTS`."""
-    return set(molecule.get_chemical_symbols()) <= ORGANIC_ELEMENTS
-
-
-def proximity_pairs(atoms: Atoms, ids: Iterable[int], cutoff_A: float) -> list:
-    """Pairs of ``ids`` (indices of ``atoms``) within ``cutoff_A`` of each
-    other at the shortest periodic image."""
-    ids = sorted(int(i) for i in ids)
-    if len(ids) < 2:
-        return []
-    x = atoms.get_positions()[ids]
-    d = minimum_image(x[None, :, :] - x[:, None, :], np.asarray(atoms.get_cell()),
-                      atoms.get_pbc())
-    r = np.linalg.norm(d, axis=-1)
-    return [(ids[a], ids[b]) for a in range(len(ids)) for b in range(a + 1, len(ids))
-            if r[a, b] <= cutoff_A]
-
-
-def _turning_branches(piece: set, holding: set, neighbors) -> dict:
-    """``{atom: the atom it turns about}`` in a ``piece`` that several atoms, ``holding``,
-    tie to the rest.  A branch is what comes off when one bond is cut, with none of
-    ``holding`` in it; it turns about its end of that bond.  Of branches one inside the other
-    the largest counts."""
-    inside = {i: neighbors[i] & piece for i in piece}
-    branches = []
-    for a in piece:
-        for b in inside[a] - holding:
-            branch = reached_atoms(b, inside, blocked=(a,))
-            if not branch & holding and inside[a] & branch == {b}:
-                branches.append((len(branch), b, branch))
-    return {i: b for _, b, branch in sorted(branches, key=lambda v: v[:2]) for i in branch}
-
-
-def touching_atoms(slab: Atoms, root: NetworkState, ids: Iterable[int]) -> TouchingAtoms:
-    """Which of ``ids`` -- ligands and surface groups of ``slab``, whose bonds ``root`` has --
-    reach each other as each piece turns about the atom that holds it.
-
-    A piece is what ``ids`` are joined into without the metals.  An atom ``i`` of one that a
-    single atom ``p`` ties to the rest gets as far from ``p`` as it is now, so ``i`` and ``j``
-    touch when their ``p`` are no farther apart than those two lengths and the two van der
-    Waals radii.  Which way a ligand happens to point does not matter, and nothing is left to
-    choose.  A piece tied at several atoms does not turn, but what hangs from it by one bond
-    does, about the atom that this bond ends at (:func:`_turning_branches`); its other atoms
-    reach from where they are.  Metals, elements without a radius, and pieces tied to nothing
-    are left out."""
-    ids = {int(i) for i in ids if not is_metal(root.symbols[int(i)])}
-    pivot, held_by = {}, {}
-    for piece in connected_pieces(sorted(ids), [b for b in root.bonds if ids.issuperset(b)]):
-        piece = set(piece)
-        holding = {i for i in piece if root.neighbors[i] - piece}
-        if not holding:
-            continue
-        pivot |= (dict.fromkeys(piece, min(holding)) if len(holding) == 1 else
-                  {i: i for i in piece} | _turning_branches(piece, holding, root.neighbors))
-        held_by |= dict.fromkeys(piece, frozenset(b for b in root.bonds if piece & set(b)))
-    radius = {}
-    for s in {root.symbols[i] for i in pivot}:
-        try:
-            radius[s] = van_der_waals_radius(s)
-        except ValueError:
-            continue
-    atoms = sorted(i for i in pivot if root.symbols[i] in radius)
-    if len(atoms) < 2:
-        return TouchingAtoms({}, {})
-    x, cell, pbc = slab.get_positions(), np.asarray(slab.get_cell()), slab.get_pbc()
-    at = x[[pivot[i] for i in atoms]]
-    span = (np.linalg.norm(minimum_image(x[atoms] - at, cell, pbc), axis=-1)
-            + [radius[root.symbols[i]] for i in atoms])
-    apart = np.linalg.norm(minimum_image(at[None] - at[:, None], cell, pbc), axis=-1)
-    near = apart <= span[:, None] + span[None]
-    np.fill_diagonal(near, False)
-    return TouchingAtoms({i: frozenset(atoms[b] for b in np.flatnonzero(near[a]))
-                          for a, i in enumerate(atoms)}, held_by)
 
 
 def _only_for_bond_changes(families, **given) -> None:
@@ -247,61 +123,6 @@ def _displaceable(root: NetworkState, framework: set, parent_atoms: set,
         if len(holds) == 1 and holds <= framework - parent_atoms:
             out.setdefault(*holds, set()).add(a)
     return out
-
-
-def _unsaturated_ligand_atoms(molecule: Molecule) -> tuple:
-    """Elements of the atoms that bind a ligand to the center with fewer
-    bonds than their standard valence (the N of M=N-R)."""
-    nb = {i: 0 for i in molecule.symbols}
-    for i, j in molecule.bonds:
-        nb[i] += 1
-        nb[j] += 1
-    out = set()
-    for b, _ in molecule.ligands():
-        s = molecule.symbols[b]
-        if s in STANDARD_VALENCE and nb[b] < STANDARD_VALENCE[s]:
-            out.add(s)
-    return tuple(sorted(out))
-
-
-def default_families(molecule: Molecule, *, parent: str, terminal: str,
-                     acceptors: tuple, reach: int = 3, max_doses: int = 1) -> list:
-    """The reaction families of a protonolysis half-reaction of ``molecule``
-    on ``parent``-``terminal`` groups; :class:`HapticityChange` when it has a
-    ligand whose pi system can slip."""
-    center = molecule.symbols[molecule.center]
-    families = [
-        MolecularAdsorption(molecule, parent_elements=(parent,), max_doses=max_doses),
-        DissociativeAdsorption(molecule, parent_elements=(parent,), acceptors=acceptors,
-                               reach=2, max_doses=max_doses),
-        LigandExchange(centers=(center,), terminal=terminal, parent_elements=(parent,),
-                       reach=reach),
-        HydrogenTransfer(element=terminal, donors=(parent,), acceptors=(parent,),
-                         reach=reach, adsorbate_only=True),
-    ]
-    if any(slipped_donors(molecule.center, b, molecule.symbols, molecule.neighbors)
-           for b, _ in molecule.ligands()):
-        families.append(HapticityChange(centers=(center,)))
-    unsaturated = _unsaturated_ligand_atoms(molecule)
-    if unsaturated:
-        families.append(HydrogenTransfer(element=terminal, donors=(parent,),
-                                         acceptors=unsaturated, reach=reach,
-                                         unsaturated_only=True,
-                                         name="ligand_protonation"))
-    return families
-
-
-def organic_families(molecule: Molecule, *, parent: str, terminal: str = "H",
-                     reach: int = 3, max_doses: int = 1) -> list:
-    """An organic molecule (no metal center) on ``parent``-``terminal``
-    groups: hydrogen-bonded physisorption, exchange across the hydrogen bond
-    (ether cleavage, condensation), proton transfer between parents."""
-    return [
-        HydrogenBondAdsorption(molecule, donors=(parent,), max_doses=max_doses),
-        ContactExchange(donors=(parent,)),
-        HydrogenTransfer(element=terminal, donors=(parent,), acceptors=(parent,),
-                         reach=reach, adsorbate_only=True),
-    ]
 
 
 def roles_and_symmetry(slab: Atoms, roles: StructureRoles | None, symmetry: bool) -> tuple:
@@ -349,55 +170,6 @@ def _leaving(root: NetworkState, ligands: dict) -> set:
                     if root.symbols[j] in centers} - set(piece)) == 1}
 
 
-class _Placeable:
-    """Whether every atom of a state that several atoms of the lattice hold has a place among
-    them, where they are in the slab: ``valid`` of :func:`~.enumeration.enumerate_network`.
-
-    Only atoms with two or more bonds in the slab count.  One held by a single bond, a
-    silanol's oxygen, turns about it, and where it will be is not known."""
-
-    def __init__(self, slab, root: NetworkState, framework, metal_bonds: bool = False):
-        self.x, self.symbols = slab.get_positions(), slab.get_chemical_symbols()
-        self.cell, self.pbc = np.asarray(slab.get_cell()), np.asarray(slab.get_pbc(), bool)
-        self.framework, self.metal_bonds = frozenset(framework), metal_bonds
-        self.rigid = {i for i in framework if len(root.neighbors[i] & self.framework) >= 2}
-        self.known: dict = {}
-
-    def __call__(self, state: NetworkState) -> bool:
-        good = True
-        for i, s in state.atoms:
-            if i in self.framework:
-                continue
-            on = sorted(state.neighbors[i] & self.rigid)
-            if not self.metal_bonds and is_metal(s):
-                on = [j for j in on if not is_metal(self.symbols[j])]
-            if len(on) > 1:
-                bonded = frozenset(state.neighbors[i] & self.framework)
-                good &= self._place(s, tuple(on), bonded)
-        return good
-
-    def _place(self, symbol: str, on: tuple, bonded: frozenset) -> bool:
-        key = symbol, on, bonded
-        if key not in self.known:
-            others = [j for j in sorted(self.rigid - bonded) if self.metal_bonds
-                      or not (is_metal(symbol) and is_metal(self.symbols[j]))]
-            self.known[key] = has_place(
-                np.vstack([self.x, self.x[on[0]]]), [*self.symbols, symbol], len(self.x),
-                list(on), others, self.cell, self.pbc)
-        return self.known[key]
-
-    def verdict(self) -> Verdict:
-        """``network.placeable``: which sets of lattice atoms hold none."""
-        none = sorted({(s, on) for (s, on, _), fits in self.known.items() if not fits})
-        named = [f"{s} on " + ", ".join(f"{self.symbols[j]}{j}" for j in on) for s, on in none]
-        return Verdict(
-            "network.placeable", Severity.INFO if none else Severity.PASS,
-            "states with an atom bonded to lattice atoms that no one place reaches are left out",
-            float(len(none)), "recorded, not judged",
-            "; ".join(named[:12]) + (f"; {len(named) - 12} more" if len(named) > 12 else ""),
-            blind_to="a surface that reconstructs: the lattice atoms are where the slab has them")
-
-
 def _acceptors(root: NetworkState, cations: set, free: set, parent: str) -> tuple:
     """The elements a precursor's ligand may go to: those of the ``free`` ones among the
     ``cations``, none when all are full, and the ``parent`` element on a surface without
@@ -409,7 +181,7 @@ def _enumerated(slab, root, families, *, framework, fit_sites: bool,
                 allow_metal_surface_bonds: bool = False, **given) -> ReactionNetwork:
     """:func:`~.enumeration.enumerate_network`, with ``fit_sites`` of the states whose atoms
     have a place."""
-    valid = _Placeable(slab, root, framework, allow_metal_surface_bonds) if fit_sites else None
+    valid = Placeable(slab, root, framework, allow_metal_surface_bonds) if fit_sites else None
     network = enumerate_network(root, families, framework=framework, valid=valid,
                                 allow_metal_surface_bonds=allow_metal_surface_bonds, **given)
     if valid is not None:
@@ -445,6 +217,41 @@ def _group_surface(slab, group: str, side: str, scale: float, roles=None,
                if j in framework and j not in parent_atoms}
     terminals = {g.terminal for g in groups}
     return root, framework, parent_atoms, terminals, cations, loose
+
+
+@dataclass(frozen=True)
+class _GroupSurface:
+    """Prepared surface root, framework, reactive atoms, and symmetry."""
+
+    parent_el: str
+    terminal_el: str
+    perms: list | None
+    root: NetworkState
+    framework: set
+    parent_atoms: set
+    terminals: set
+    cations: set
+    loose: set
+    free: set
+    exchanges: dict
+    reactive: set
+
+
+def _prepare_group_surface(slab, opt, roles) -> _GroupSurface:
+    """Build the grouped surface root, framework, reactive atoms, and symmetry."""
+    parent_el, terminal_el = (p.strip() for p in opt.group.split("-"))
+    roles, perms = roles_and_symmetry(slab, roles, opt.symmetry)
+    root, framework, parent_atoms, terminals, cations, loose = _group_surface(
+        slab, opt.group, opt.side, opt.scale, roles, opt.reactive_roles)
+    free = cations - saturated_cations(root, loose)
+    exchanges = (_displaceable(root, framework, parent_atoms, terminals)
+                 if opt.displace_groups else {})
+    framework = framework.difference(*exchanges.values())
+    reactive = parent_atoms | terminals | free | loose | set(exchanges)
+    return _GroupSurface(
+        parent_el=parent_el, terminal_el=terminal_el, perms=perms, root=root,
+        framework=framework, parent_atoms=parent_atoms, terminals=terminals,
+        cations=cations, loose=loose, free=free, exchanges=exchanges, reactive=reactive)
 
 
 def half_reaction_network(slab: Atoms | None, precursor: Atoms | None, *,
@@ -483,37 +290,32 @@ def half_reaction_network(slab: Atoms | None, precursor: Atoms | None, *,
         touching=touching, displace_groups=displace_groups,
         bimolecular=bimolecular, reactive_roles=reactive_roles))
     families = opt.families
-    parent_el, terminal_el = (p.strip() for p in opt.group.split("-"))
-    roles, perms = roles_and_symmetry(slab, roles, opt.symmetry)
-    root, framework, parent_atoms, terminals, cations, loose = _group_surface(
-        slab, opt.group, opt.side, opt.scale, roles, opt.reactive_roles)
-    free = cations - saturated_cations(root, loose)
-    exchanges = (_displaceable(root, framework, parent_atoms, terminals)
-                 if opt.displace_groups else {})
-    framework = framework.difference(*exchanges.values())
-    reactive = parent_atoms | terminals | free | loose | set(exchanges)
+    surf = _prepare_group_surface(slab, opt, roles)
     k = int(molecule_center(precursor, center))
     molecule = Molecule.from_graph(graph_data(precursor, scale=opt.scale), k)
     if families == BOND_CHANGE:
-        families = _bond_changes([molecule], reach=opt.reach, max_doses=opt.max_doses,
-                                 bimolecular=opt.bimolecular)
+        families = bond_change_families([molecule], reach=opt.reach,
+                                        max_doses=opt.max_doses,
+                                        bimolecular=opt.bimolecular)
     elif families is None and is_organic(precursor):
-        families = organic_families(molecule, parent=parent_el, terminal=terminal_el,
+        families = organic_families(molecule, parent=surf.parent_el,
+                                    terminal=surf.terminal_el,
                                     reach=opt.reach, max_doses=opt.max_doses)
     elif families is None:
-        acceptors = _acceptors(root, cations, free, parent_el)
-        families = default_families(molecule, parent=parent_el, terminal=terminal_el,
+        acceptors = _acceptors(surf.root, surf.cations, surf.free, surf.parent_el)
+        families = default_families(molecule, parent=surf.parent_el,
+                                    terminal=surf.terminal_el,
                                     acceptors=acceptors, reach=opt.reach,
                                     max_doses=opt.max_doses)
     _only_for_bond_changes(families, touching=opt.touching, displace_groups=opt.displace_groups)
-    near = [] if opt.reach_A is None else proximity_pairs(slab, parent_atoms, opt.reach_A)
-    touch = (touching_atoms(slab, root, parent_atoms | terminals | loose)
+    near = [] if opt.reach_A is None else proximity_pairs(slab, surf.parent_atoms, opt.reach_A)
+    touch = (touching_atoms(slab, surf.root, surf.parent_atoms | surf.terminals | surf.loose)
              if opt.touching else None)
-    return _enumerated(slab, root, families, framework=framework, fit_sites=opt.fit_sites,
-                       permutations=perms, reactive=reactive,
-                       max_depth=opt.max_depth, beam=opt.beam, score=opt.score,
-                       max_states=opt.max_states, proximity=near, touching_atoms=touch,
-                       exchanges=exchanges,
+    return _enumerated(slab, surf.root, families, framework=surf.framework,
+                       fit_sites=opt.fit_sites, permutations=surf.perms,
+                       reactive=surf.reactive, max_depth=opt.max_depth, beam=opt.beam,
+                       score=opt.score, max_states=opt.max_states, proximity=near,
+                       touching_atoms=touch, exchanges=surf.exchanges,
                        reactive_roles=opt.reactive_roles)
 
 
@@ -559,34 +361,6 @@ def _ligands_by_role(slab, center: str, roles, reactive_roles, scale: float) -> 
             if st.symbols[m] == center:
                 out.setdefault(m, []).append(piece)
     return dict(sorted(out.items()))
-
-
-def coreactant_families(molecule: Molecule, *, center: str, terminal: str = "H",
-                        reach: int = 2, max_doses: int = 1) -> list:
-    """The co-reactant half: ``molecule`` (H2O, NH3, H2S) as an adduct on a
-    surface ``center`` atom by its own center, exchange of a surface ligand
-    with its ``terminal`` atom, transfer of that atom between donors.
-
-    An oxidant without that atom (O3, N2O) burns the ligands instead: its
-    oxygen goes into metal-ligand and C-H bonds (:class:`OxygenTransfer`), and
-    the pieces leave by 1,2-elimination (H2O, CO2, formaldehyde, an imine) or
-    take the hydrogen of a hydroxyl made on the way."""
-    if terminal not in molecule.symbols.values():
-        return [
-            OxygenTransfer(molecule, max_doses=max_doses),
-            Elimination12(migrating=(terminal,)),
-            LigandExchange(centers=(center,), terminal=terminal, reach=reach),
-            HydrogenTransfer(element=terminal, donors=("O",), acceptors=("O",),
-                             reach=reach + 1),
-        ]
-    donor = molecule.symbols[molecule.center]
-    return [
-        MolecularAdsorption(molecule, parent_elements=(center,), max_doses=max_doses),
-        LigandExchange(centers=(center,), terminal=terminal, parent_elements=(donor,),
-                       reach=reach),
-        HydrogenTransfer(element=terminal, donors=(donor,), acceptors=(donor,),
-                         reach=reach + 1),
-    ]
 
 
 def coreactant_network(slab: Atoms | None, coreactant: Atoms | None, *,
@@ -636,8 +410,9 @@ def coreactant_network(slab: Atoms | None, coreactant: Atoms | None, *,
     k = int(molecule_center(coreactant))
     molecule = Molecule.from_graph(graph_data(coreactant, scale=opt.scale), k)
     if families == BOND_CHANGE:
-        families = _bond_changes([molecule], reach=opt.reach, max_doses=opt.max_doses,
-                                 bimolecular=opt.bimolecular)
+        families = bond_change_families([molecule], reach=opt.reach,
+                                        max_doses=opt.max_doses,
+                                        bimolecular=opt.bimolecular)
     elif families is None:
         families = coreactant_families(molecule, center=opt.center, reach=opt.reach,
                                        max_doses=opt.max_doses)
@@ -649,65 +424,6 @@ def coreactant_network(slab: Atoms | None, coreactant: Atoms | None, *,
                        max_depth=opt.max_depth, beam=opt.beam, score=opt.score,
                        max_states=opt.max_states, proximity=near, touching_atoms=touch,
                        reactive_roles=opt.reactive_roles)
-
-
-def coadsorbed_families(molecules: Iterable[Molecule], *, parent: str,
-                        terminal: str = "H", acceptors: tuple = (), reach: int = 4,
-                        max_doses: int | dict = 1, include_decomposition: bool = True,
-                        include_coadsorbate_reactions: bool = True,
-                        allow_radicals: bool = False) -> list:
-    """Reaction families for one or more gas ``molecules`` (:class:`Molecule`)
-    adsorbing onto ``parent``-``terminal`` surface groups, undergoing
-    on-surface decomposition, and reacting with co-adsorbed neighbors
-    (Langmuir-Hinshelwood).
-
-    Each molecule brings the families of its own half-reaction
-    (:func:`default_families`, or :func:`organic_families` for an organic
-    one); a family two molecules share is listed once.  The metal-centered
-    families added here take ``adsorbate_only=True``, so a slab metal is
-    never a reaction center; no family breaks a bond between two framework
-    atoms.
-    """
-    out, metal_centers = [], set()
-
-    def add(fam):
-        if fam not in out:
-            out.append(fam)
-
-    for mol in molecules:
-        doses = (int(max_doses.get(mol.formula, 1))
-                 if isinstance(max_doses, dict) else int(max_doses))
-        if set(mol.symbols.values()) <= ORGANIC_ELEMENTS:
-            families = organic_families(mol, parent=parent, terminal=terminal,
-                                        reach=reach, max_doses=doses)
-        else:
-            metal_centers.add(mol.symbols[mol.center])
-            families = default_families(mol, parent=parent, terminal=terminal,
-                                        acceptors=acceptors or (parent,),
-                                        reach=reach, max_doses=doses)
-        for fam in families:
-            add(fam)
-    centers = tuple(sorted(metal_centers))
-    if include_decomposition:
-        add(Elimination12(migrating=(terminal,)))
-        if centers:
-            add(AlphaTransfer(centers=centers, migrating=(terminal,),
-                              adsorbate_only=True))
-            add(ReductiveElimination(centers=centers, adsorbate_only=True))
-            add(Dissociation(centers=centers, adsorbate_only=True))
-        if allow_radicals:
-            add(Homolysis(centers=centers, metal_only=bool(centers),
-                          adsorbate_only=bool(centers)))
-    if include_coadsorbate_reactions and centers:
-        add(Association(centers=centers, chelate=True,
-                        chelate_range=(3, max(5, reach)), adsorbate_only=True))
-        add(BondMetathesis(centers=centers, migrating=(terminal, "C"),
-                           reach=reach, bimolecular=False, adsorbate_only=True))
-        add(Addition12(centers=centers, migrating=(terminal,),
-                       reach=reach, bimolecular=False, adsorbate_only=True))
-        add(OxidativeAddition(centers=centers, reach=reach,
-                              bimolecular=False, adsorbate_only=True))
-    return out
 
 
 def coadsorbed_network(slab: Atoms | None, molecules: Sequence[Atoms] | None, *,
@@ -756,86 +472,37 @@ def coadsorbed_network(slab: Atoms | None, molecules: Sequence[Atoms] | None, *,
     mols_in = list(molecules)
     if not mols_in:
         raise ValueError("give at least one molecule")
-    parent_el, terminal_el = (p.strip() for p in opt.group.split("-"))
-    roles, perms = roles_and_symmetry(slab, roles, opt.symmetry)
-    root, framework, parent_atoms, terminals, cations, loose = _group_surface(
-        slab, opt.group, opt.side, opt.scale, roles, opt.reactive_roles)
-    free = cations - saturated_cations(root, loose)
-    exchanges = (_displaceable(root, framework, parent_atoms, terminals)
-                 if opt.displace_groups else {})
-    framework = framework.difference(*exchanges.values())
-    reactive = parent_atoms | terminals | free | loose | set(exchanges)
+    surf = _prepare_group_surface(slab, opt, roles)
     mols = []
     for idx, m in enumerate(mols_in):
         c_arg = None if centers is None else centers[idx]
         k = int(molecule_center(m, c_arg))
         mols.append(Molecule.from_graph(graph_data(m, scale=opt.scale), k))
     if families == BOND_CHANGE:
-        families = _bond_changes(mols, reach=opt.reach, max_doses=opt.max_doses,
-                                 bimolecular=opt.bimolecular,
-                                 allow_radicals=opt.allow_radicals)
+        families = bond_change_families(mols, reach=opt.reach, max_doses=opt.max_doses,
+                                        bimolecular=opt.bimolecular,
+                                        allow_radicals=opt.allow_radicals)
     elif families is None:
-        acceptors = _acceptors(root, cations, free, parent_el)
+        acceptors = _acceptors(surf.root, surf.cations, surf.free, surf.parent_el)
         families = coadsorbed_families(
-            mols, parent=parent_el, terminal=terminal_el, acceptors=acceptors,
+            mols, parent=surf.parent_el, terminal=surf.terminal_el, acceptors=acceptors,
             reach=opt.reach, max_doses=opt.max_doses,
             include_decomposition=opt.include_decomposition,
             include_coadsorbate_reactions=opt.include_coadsorbate_reactions,
             allow_radicals=opt.allow_radicals)
     _only_for_bond_changes(families, touching=opt.touching, displace_groups=opt.displace_groups)
-    near = [] if opt.reach_A is None else proximity_pairs(slab, parent_atoms, opt.reach_A)
-    touch = (touching_atoms(slab, root, parent_atoms | terminals | loose)
+    near = [] if opt.reach_A is None else proximity_pairs(slab, surf.parent_atoms, opt.reach_A)
+    touch = (touching_atoms(slab, surf.root, surf.parent_atoms | surf.terminals | surf.loose)
              if opt.touching else None)
-    return _enumerated(slab, root, families, framework=framework, fit_sites=opt.fit_sites,
-                       permutations=perms, reactive=reactive,
-                       max_depth=opt.max_depth, beam=opt.beam, score=opt.score,
-                       max_states=opt.max_states, proximity=near, touching_atoms=touch,
-                       exchanges=exchanges,
+    return _enumerated(slab, surf.root, families, framework=surf.framework,
+                       fit_sites=opt.fit_sites, permutations=surf.perms,
+                       reactive=surf.reactive, max_depth=opt.max_depth, beam=opt.beam,
+                       score=opt.score, max_states=opt.max_states, proximity=near,
+                       touching_atoms=touch, exchanges=surf.exchanges,
                        reactive_roles=opt.reactive_roles,
                        verify_keys=opt.verify_keys,
                        closed_shell_release=not opt.allow_radicals,
                        allow_metal_surface_bonds=opt.allow_metal_surface_bonds)
-
-
-def gas_families(*, reach: int = 3, migrating: tuple = ("H",),
-                 metathesis_groups: tuple = ("H", "C"),
-                 bimolecular: bool = True,
-                 allow_radicals: bool = False, divalent: tuple = ()) -> list:
-    """The gas-phase families: Lewis adduct and dissociation, sigma-bond
-    metathesis (``metathesis_groups`` -- H for protonolysis, C for the alkyl
-    of an ether, from its C-O bond only), 1,2-addition across M=Y,
-    1,2-elimination with a heteroatom or metal leaving, reductive elimination
-    (``B-M-C -> M + B-C``), oxidative addition (``M + A-B -> A-M-B``),
-    alpha-H transfer (``M-A-H -> H-M=A``), the slip of a pi system on its metal
-    (:class:`HapticityChange`) and the six-center elimination
-    (ester pyrolysis, gamma-H transfer between imido groups); plus
-    :class:`Homolysis` when
-    ``allow_radicals=True``.  The metal families do nothing on a molecule
-    without a metal; 1,2-elimination is the organic chemistry (HX and alkene
-    loss).  An element in ``divalent`` (``("Si",)``) reacts at its lone pair as a
-    metal does: 1,1-elimination (``SiH4 -> SiH2 + H2``), insertion into a bond to
-    H, and the shift that makes a silene of a silylene."""
-    out = [
-        Association(),
-        Dissociation(),
-        BondMetathesis(migrating=metathesis_groups, reach=reach,
-                       bimolecular=bimolecular),
-        Addition12(migrating=migrating, reach=reach + 1, bimolecular=bimolecular),
-        Elimination12(migrating=migrating),
-        SixCenterElimination(migrating=migrating),
-        ReductiveElimination(),
-        OxidativeAddition(reach=reach, bimolecular=bimolecular),
-        AlphaTransfer(migrating=migrating),
-        HapticityChange(),
-    ]
-    if divalent:
-        out += [ReductiveElimination(centers=tuple(divalent)),
-                OxidativeAddition(centers=tuple(divalent), reach=reach,
-                                  bimolecular=bimolecular),
-                AlphaTransfer(centers=tuple(divalent), migrating=migrating)]
-    if allow_radicals:
-        out.append(Homolysis())
-    return out
 
 
 def gas_phase_network(*molecules, families: Iterable | str | None = None,
@@ -864,8 +531,8 @@ def gas_phase_network(*molecules, families: Iterable | str | None = None,
     if bimolecular is None:
         bimolecular = len(mols) > 1
     if families == BOND_CHANGE:
-        families = _bond_changes(reach=reach, bimolecular=bimolecular,
-                                 allow_radicals=allow_radicals, divalent=divalent)
+        families = bond_change_families(reach=reach, bimolecular=bimolecular,
+                                        allow_radicals=allow_radicals, divalent=divalent)
     elif families is None:
         families = gas_families(reach=reach, bimolecular=bimolecular,
                                 allow_radicals=allow_radicals, divalent=divalent)

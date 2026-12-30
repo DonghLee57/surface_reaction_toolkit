@@ -169,3 +169,32 @@ def test_the_check_catches_each_kind_of_bad_import(source, module):
 def test_the_check_passes_what_a_bottom_layer_may_import(source):
     assert not list(_violations("srxnkit.numerics.probe", "srxnkit.numerics",
                                 ast.parse(source)))
+
+
+MAX_MODULE_LINES = 650
+MAX_FUNCTION_LINES = 120
+
+
+def test_no_module_exceeds_line_limit():
+    oversized = [
+        (path.relative_to(SRC).as_posix(), len(path.read_text(encoding="utf-8").splitlines()))
+        for path in sorted(SRC.rglob("*.py"))
+        if "__pycache__" not in path.parts
+        and len(path.read_text(encoding="utf-8").splitlines()) > MAX_MODULE_LINES
+    ]
+    assert not oversized, f"modules over {MAX_MODULE_LINES} lines: {oversized}"
+
+
+def test_no_function_exceeds_line_limit():
+    oversized = []
+    for path in sorted(SRC.rglob("*.py")):
+        if "__pycache__" in path.parts:
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"), str(path))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.FunctionDef) and node.end_lineno is not None:
+                length = node.end_lineno - node.lineno + 1
+                if length > MAX_FUNCTION_LINES:
+                    oversized.append((f"{path.relative_to(SRC).as_posix()}::{node.name}",
+                                      length))
+    assert not oversized, f"functions over {MAX_FUNCTION_LINES} lines: {oversized}"

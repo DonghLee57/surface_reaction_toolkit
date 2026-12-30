@@ -4,6 +4,9 @@
 
 ### Added
 
+- CI checks on `windows-latest` (`test (windows, 3.12)`) and wheel/sdist packaging
+  verification (`packaging (wheel & sdist)`), plus `[project.urls]` in `pyproject.toml`
+  and module/function line-count guards in `tests/test_layers.py`.
 - Workflows: steps from slabs to minimum energy paths written as one JSON file
   (`srxnkit.workflow.v1`), put together and run under *Run* in `srxnkit.studio`, or with
   `python -m srxnkit.studio_runner`. `srxnkit.studio --read-only` saves and runs nothing.
@@ -99,6 +102,12 @@
 
 ### Changed
 
+- `networks.families`, `networks.contacts` and `networks.gas_artn` are split out of
+  `networks.from_structures` and `networks.compute_gas`. What is imported from
+  `srxnkit.networks` is as before. Of the modules themselves, the functions that give
+  families, `is_organic`, `BOND_CHANGE` and `ORGANIC_ELEMENTS` are now in `families`,
+  `proximity_pairs` and `touching_atoms` in `contacts`, and `gas_artn_exploration` with its
+  limits in `gas_artn`; import them from there.
 - The search over bond changes counts the electrons that stay unpaired once for each
   arrangement of bonds: steps with ozone are found in a third of the time.
 - `surfaces.relax_candidates` also takes the arrangements of `coverage_candidates`:

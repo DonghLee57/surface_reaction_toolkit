@@ -28,15 +28,17 @@ from srxnkit.networks import (
     prune,
 )
 from srxnkit.networks.compute_gas import (
-    MIN_SATURATION_EVENTS,
     _apart,
-    _approach_complex,
     band_complexes,
     explore_gas_network,
-    gas_artn_exploration,
     gas_network_bands,
     reactant_structure,
     realize_gas_network,
+)
+from srxnkit.networks.gas_artn import (
+    MIN_SATURATION_EVENTS,
+    _approach_complex,
+    gas_artn_exploration,
 )
 from srxnkit.paths import NEBSettings
 from srxnkit.reactions import Association, BondMetathesis
@@ -305,7 +307,8 @@ def test_band_complexes_are_the_ends_of_one_move():
     their states, on the atoms the move touches, and the band between them
     takes exactly these ends."""
     from srxnkit.networks import canonical_key
-    from srxnkit.networks.compute_gas import _graph_key, _piece_state
+    from srxnkit.networks.compute_gas import _graph_key
+    from srxnkit.networks.compute_shared import piece_state as _piece_state
 
     net = gas_phase_network(TICL4, WATER, families=FAMILIES, max_depth=2)
     real = realize_gas_network(net, [TICL4, WATER], PairMorse(), settings=RELAX)

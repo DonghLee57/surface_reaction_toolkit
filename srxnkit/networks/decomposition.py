@@ -28,7 +28,8 @@ from ..graphs.roles import REACTIVE_ROLES, AtomRole, StructureRoles
 from ..reactions import BondChange, NetworkState, decomposition_families
 from ..validation.verdicts import Severity, Verdict
 from .enumeration import NetworkEdge, ReactionNetwork, enumerate_network
-from .from_structures import BOND_CHANGE, roles_and_symmetry
+from .families import BOND_CHANGE
+from .from_structures import roles_and_symmetry
 
 if TYPE_CHECKING:
     from collections.abc import Iterable

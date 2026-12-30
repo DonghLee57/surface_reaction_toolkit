@@ -119,15 +119,15 @@ class SlabNetworkSettings:
 
     ``side`` of the slab reacts, ``"top"`` or ``"bottom"``.  ``families``
     replaces the default ones of the function
-    (:data:`~.from_structures.BOND_CHANGE`: no templates, and with
+    (:data:`~.families.BOND_CHANGE`: no templates, and with
     ``bimolecular`` also between atoms that no path joins).  ``max_depth`` steps
     are followed, partners looked for within ``reach`` bonds, and at most
     ``max_doses`` molecules taken from the gas.  ``reach_A`` -- groups within that
     distance, angstrom, are one step apart for ``reach``
-    (:func:`~.from_structures.proximity_pairs`); ``None`` counts bonds only.
+    (:func:`~.contacts.proximity_pairs`); ``None`` counts bonds only.
     ``touching`` -- with steps that have no template, atoms of two ligands or groups that
     reach each other in space may bond, however far apart they are through bonds
-    (:func:`~.from_structures.touching_atoms`; where the slab has them, until their own
+    (:func:`~.contacts.touching_atoms`; where the slab has them, until their own
     bonds change).
     ``symmetry=False`` skips the layer operations (every placement its own
     state).  ``fit_sites`` leaves out the states with an atom bonded to several atoms of
@@ -317,7 +317,7 @@ class SurfaceExplorationSettings(ByproductLift, NetworkExplorationSettings):
 @dataclass(frozen=True)
 class GasExplorationSettings(NetworkExplorationSettings):
     """Settings of :func:`~.compute_gas.explore_gas_network`; ``artn_approach_A``
-    as ``approach_A`` in :func:`~.compute_gas.gas_artn_exploration`, and
+    as ``approach_A`` in :func:`~.gas_artn.gas_artn_exploration`, and
     those of :class:`NetworkExplorationSettings`."""
 
     artn_approach_A: float | None = None
