@@ -32,6 +32,11 @@
   - `python -m ruff check srxnkit tests`; ruff is pinned to 0.16.4.
 - **Git**:
   - commit, merge or push only when asked;
+  - one commit on `main` for each pull request: merge with
+    `gh pr merge N --squash`, never `--merge` or `--rebase`; its subject is
+    the title of the pull request, and its message keeps the trailer below;
+  - never delete the branch `archive/history-before-2026-12-30`: it holds the
+    commits that the documents, `msdep` and earlier results name;
   - never bare `git stash`;
   - never `git add -A` on a shared checkout;
   - commit trailer `Assisted-by: Claude Code, <model> (<scope>)`, never

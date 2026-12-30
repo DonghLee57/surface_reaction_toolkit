@@ -2,6 +2,10 @@
 
 ## Unreleased (0.2.0)
 
+The commits of `main` were grouped into twelve on 2026-12-30. The ones before, with the
+numbers that older documents and results name, are on the branch
+`archive/history-before-2026-12-30`. A pull request is one commit from now on.
+
 ### Added
 
 - `network_barriers`, a step of the workflows and of *Run* in `srxnkit.studio`: the states of a
@@ -105,7 +109,8 @@
 - The scope in writing: thermochemistry, rates, Monte Carlo and deposition cycles belong to
   `msdep`, a package built on this one (`docs/MSDEP_HANDOFF.md`, `tests/test_scope.py`).
   Monte Carlo and deposition cycles were in the repository between releases and are now in
-  `msdep`; the version from here is at commit `d027391`.
+  `msdep`; the version from here is at commit `d027391`, on the branch
+  `archive/history-before-2026-12-30`.
 - `networks.decomposition_network`: how the ligands of a precursor on a surface break by
   heat, each edge named for its mechanism (`reactions.decomposition_families`: beta-H and
   beta-alkyl elimination, alpha-H abstraction, metallaziridines, elimination from the third
