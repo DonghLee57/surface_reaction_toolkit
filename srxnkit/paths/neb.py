@@ -27,7 +27,7 @@ import numpy as np
 
 from ..numerics import check_settings
 from ..saddles.objective import as_counted, max_atom_norm
-from ..saddles.optimize import Fire
+from ..saddles.optimize import Fire, LimitedBFGS
 from ..saddles.results import NEBResult
 
 if TYPE_CHECKING:
@@ -49,6 +49,12 @@ __all__ = [
 
 logger = logging.getLogger(__name__)
 
+#: how the images are moved
+OPTIMIZERS = {"fire": Fire, "lbfgs": LimitedBFGS}
+#: L-BFGS has lost a band whose largest force is this many times the lowest it had, or
+#: that had no lower one for so many steps
+RUNAWAY, STALLED_STEPS = 10.0, 15
+
 
 @dataclass(frozen=True)
 class NEBSettings:
@@ -63,6 +69,10 @@ class NEBSettings:
     path -- a climbing image moves along the band and changes its length
     little -- and the band is put back as it was then and relaxed to the end
     without a climbing image (:attr:`NEBResult.climb_stopped` says why).
+
+    ``optimizer``: ``"fire"``, or ``"lbfgs"``, which takes about a third of the force
+    calls of FIRE to a loose ``fmax`` (:class:`~srxnkit.saddles.optimize.LimitedBFGS`).
+    A band it loses is put back as it was with the lowest force, and FIRE goes on.
     """
 
     n_images: int = 7
@@ -73,8 +83,11 @@ class NEBSettings:
     fmax: float = 0.05
     max_steps: int = 2000
     max_step: float = 0.2
+    optimizer: str = "fire"
 
     def __post_init__(self) -> None:
+        if self.optimizer not in OPTIMIZERS:
+            raise ValueError(f"optimizer must be one of {list(OPTIMIZERS)}")
         if self.n_images < 1:
             raise ValueError("a band needs at least one movable image")
         if self.spring_eV_A2 <= 0.0:
@@ -142,6 +155,19 @@ def band_forces(images: Sequence[ArrayLike], energies: np.ndarray,
     return effective, tangents
 
 
+class _BestBand:
+    """The band with the lowest force so far, and whether L-BFGS has lost it."""
+
+    def __init__(self):
+        self.worst, self.step, self.band = np.inf, 0, None
+
+    def lost(self, worst, step, path, energies, forces, effective):
+        if worst < self.worst:
+            self.worst, self.step = worst, step
+            self.band = ([x.copy() for x in path], energies.copy(), list(forces), effective)
+        return worst > RUNAWAY * self.worst or step - self.step >= STALLED_STEPS
+
+
 def nudged_elastic_band(objective: Callable, x_initial: ArrayLike, x_final: ArrayLike,
                         settings: NEBSettings = NEBSettings(), *,
                         images: Sequence[ArrayLike] | None = None,
@@ -182,7 +208,8 @@ def nudged_elastic_band(objective: Callable, x_initial: ArrayLike, x_final: Arra
     forces = [f for _, f in evaluated]
     n_inner = len(path) - 2
     width = path[0].size
-    fire = Fire(max_step=settings.max_step)
+    mover = OPTIMIZERS[settings.optimizer](max_step=settings.max_step)
+    best = _BestBand()
     climbing = None
     climb_stopped = None
     at_climb = None                  # the band when the climbing image switched on
@@ -196,7 +223,8 @@ def nudged_elastic_band(objective: Callable, x_initial: ArrayLike, x_final: Arra
                 climbing = 1 + int(np.argmax(energies[1:-1]))
                 at_climb = ([x.copy() for x in path], energies.copy(),
                             [f.copy() for f in forces], path_length(path))
-                fire.reset()
+                mover.reset()
+                best = _BestBand()
         elif climbing is not None:
             length = path_length(path)
             if length > settings.climb_stretch_limit * at_climb[3]:
@@ -210,7 +238,8 @@ def nudged_elastic_band(objective: Callable, x_initial: ArrayLike, x_final: Arra
                 energies = at_climb[1].copy()
                 forces = [f.copy() for f in at_climb[2]]
                 climbing = None
-                fire.reset()
+                mover.reset()
+                best = _BestBand()
             else:
                 climbing = 1 + int(np.argmax(energies[1:-1]))
         effective, tangents = band_forces(path, energies, forces,
@@ -229,8 +258,14 @@ def nudged_elastic_band(objective: Callable, x_initial: ArrayLike, x_final: Arra
             break
         if steps >= settings.max_steps:
             break
+        if isinstance(mover, LimitedBFGS) and best.lost(
+                worst, steps, path, energies, forces, effective):
+            logger.info("band: L-BFGS lost it at step %d, fmax %.3f eV/A; back to that of "
+                        "%.3f, with FIRE", steps, worst, best.worst)
+            path, energies, forces, effective = best.band
+            mover = Fire(max_step=settings.max_step)
         inner = np.concatenate(path[1:-1])
-        moved = fire.step(inner, np.concatenate(effective))
+        moved = mover.step(inner, np.concatenate(effective))
         for k in range(n_inner):
             path[k + 1] = moved[k * width:(k + 1) * width]
             energies[k + 1], forces[k + 1] = obj(path[k + 1])

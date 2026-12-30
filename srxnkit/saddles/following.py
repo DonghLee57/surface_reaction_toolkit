@@ -296,9 +296,9 @@ def eigenvector_following(objective: Callable, x0: ArrayLike, *, order: int = 1,
     so is one that has the force converged and the wrong number of negative
     curvatures.  A matrix that was given and stops describing the surface, or leads to
     three times the least force met, is computed anew back where that force was.  A search
-    still on the matrix it was given measures the
+    on a matrix that was given or updated measures the
     curvature along its mode before it calls itself converged (two force
-    calls), and starts anew when the sign is wrong.  ``mode_hint`` picks the mode to climb (a band tangent, a
+    calls), and has it computed anew when the sign is wrong.  ``mode_hint`` picks the mode to climb (a band tangent, a
     reaction vector); without it the lowest is taken.  Converged means the
     force is below ``fmax`` *and* the Hessian has exactly ``order`` negative
     eigenvalues below ``-curvature_floor``.
@@ -336,7 +336,8 @@ def eigenvector_following(objective: Callable, x0: ArrayLike, *, order: int = 1,
                      "%d force calls", step_index, state.energy - state.start_energy, f_now,
                      curvature, n_negative, state.trust, obj.calls - start_calls)
         if f_now <= fmax and n_negative == order and (order == 0 or curvature < 0.0):
-            converged = not state.known.given or curvature_along(
+            # by updates alone the sign along the mode is a guess
+            converged = state.known.fresh or curvature_along(
                 obj, state.x, mode, delta_A) * (-1.0 if order else 1.0) > 0.0
             if converged or state.known.refreshes >= max_refreshes:
                 reason = "" if converged else (

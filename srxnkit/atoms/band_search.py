@@ -163,15 +163,16 @@ def resolved_top(objective: AtomsObjective, counted: CountedObjective, kind: str
 
 def restarted_saddle_search(method: str, counted: CountedObjective, x0: np.ndarray,
                             tangent: np.ndarray | None, settings: Any, kind: str, seed: int,
-                            initial_hessian: np.ndarray | None = None) -> SaddleResult:
+                            initial_hessian: np.ndarray | None = None,
+                            known: Sequence[tuple] = ()) -> SaddleResult:
     """:func:`~.saddle_search.run_saddle_search`, started again from where it
     stopped when it ran out of steps: with a fresh Hessian and trust radius, or a
-    fresh dimer.  ``initial_hessian`` is for the first start only."""
+    fresh dimer.  ``initial_hessian`` is for the first start only; ``known`` as there."""
     runs = []
 
     def search(x, mode):
         runs.append(run_saddle_search(method, counted, x, mode, settings, kind, seed,
-                                      None if runs else initial_hessian))
+                                      None if runs else initial_hessian, known))
         return runs[-1]
 
     restarted_search(search, x0, tangent, max_restarts=MAX_RESTARTS,
@@ -192,8 +193,8 @@ def refine_band_maximum(refine: str, counted: CountedObjective, kind: str,
                         band: NEBResult, index: int, refine_settings: Any,
                         report: GuardReport, *, tag: str, seed: int = 0,
                         start: str = "spline") -> SaddleResult:
-    """The saddle near image ``index`` of ``band``, by ``"dimer"`` or
-    ``"eigenvector"`` following; the verdict on how far it moved from where
+    """The saddle near image ``index`` of ``band``, by ``"dimer"``,
+    ``"eigenvector"`` or ``"surrogate"`` following, the last taught by its images; the verdict on how far it moved from where
     it started is added to ``report``.
 
     ``start="spline"`` starts at the maximum of the band's energy spline
@@ -213,7 +214,9 @@ def refine_band_maximum(refine: str, counted: CountedObjective, kind: str,
     if start == "spline" and not on_saddle:
         top = spline_maximum(band, index)
         x0, tangent, energy0 = top["x"], top["tangent"], top["energy_eV"]
-    saddle = restarted_saddle_search(refine, counted, x0, tangent, refine_settings, kind, seed)
+    saddle = restarted_saddle_search(
+        refine, counted, x0, tangent, refine_settings, kind, seed,
+        known=list(zip(band.images, band.energies_eV, band.forces)))
     moved = largest_displacement(x0, saddle.x)
     report.add(transition_guards.refinement_stayed_on_band(
         moved, saddle.energy_eV - energy0, label=tag))

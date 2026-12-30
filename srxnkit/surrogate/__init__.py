@@ -19,6 +19,8 @@ hundredths of a second to seconds.
     feature_delta_blr  that on the features of a cheap network, its last layer corrected
     band_relaxation  a climbing-image band on it, as far as it is known
     saddle_walk a walk to a saddle of it, with its Hessian
+    saddle_following  such walks from one start, each corrected by the force where it
+                ended; the two curvatures that decide are measured
     two_stage_search  both in turn, one evaluation a round; the saddle is accepted by
                 the force and the Hessian of the true surface
 
@@ -37,6 +39,7 @@ from . import (
     linear_regression,
     model,
     rff_blr,
+    saddle_following,
     saddle_walk,
     two_stage_search,
 )
@@ -47,6 +50,7 @@ from .feature_delta_blr import LastLayerCorrection
 from .linear_regression import ActivationFeatures, LinearSettings, LinearSurrogate
 from .model import SurrogateModel, SurrogatePrediction, Uncertainty
 from .rff_blr import FourierSettings, RandomFourierRegression
+from .saddle_following import SurrogateFollowingSettings, surrogate_following
 from .two_stage_search import (
     SurrogateSearchResult,
     SurrogateSearchSettings,
@@ -66,6 +70,7 @@ __all__ = [
     "RegressionSettings",
     "SplineBasis",
     "SplineRegression",
+    "SurrogateFollowingSettings",
     "SurrogateModel",
     "SurrogatePrediction",
     "SurrogateSearchResult",
@@ -81,7 +86,9 @@ __all__ = [
     "linear_regression",
     "model",
     "rff_blr",
+    "saddle_following",
     "saddle_walk",
+    "surrogate_following",
     "surrogate_saddle_search",
     "two_stage_search",
 ]

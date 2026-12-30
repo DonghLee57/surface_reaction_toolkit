@@ -162,6 +162,19 @@ Barriers in eV, on a 3x3 cell of three layers with the lowest held:
 saddle within 0.05 A.  These are properties of EMT and of this small cell, not
 of the metals.
 
+These and the stepped ones below, 17 in all, are also within the limits with
+`refine="surrogate"` after a band of `NEBSettings(n_images=5, fmax=0.3, climb=False,
+optimizer="lbfgs")`: 40 to 78 force calls for band and refinement, against a median of 225 for
+a FIRE band as loose and `refine="eigenvector"`.  The order check and the descents come on top
+of both.  How the refinement grows with the atoms that move, for the exchange on Cu(100) in a
+4x4 cell of five layers:
+
+| Atoms that move | `"eigenvector"` | `"surrogate"` |
+|---|---|---|
+| 17 | 111 | 31 |
+| 33 | 204 | 37 |
+| 49 | 300 | 34 |
+
 **Adatoms on stepped surfaces, EMT** (`tests/atoms/test_stepped_adatom_benchmark.py`).
 Hops as above, at the symmetric structure, unless that is a minimum: the two
 atoms side by side in the exchange on (110), and the adatom half way along the

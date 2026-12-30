@@ -59,7 +59,7 @@ from .following import (
     relax_with_mode_following,
 )
 from .objective import CountedObjective, RigidProjector
-from .optimize import Fire, minimize
+from .optimize import Fire, LimitedBFGS, minimize
 from .push_design import PushDesign, soft_directions, stiffness_quotient
 from .results import MinimizationResult, MinimumResult, NEBResult, SaddleResult
 
@@ -70,6 +70,7 @@ __all__ = [
     "EigenvectorFollowingSettings",
     "Fire",
     "FollowingSettings",
+    "LimitedBFGS",
     "MinimizationResult",
     "MinimumResult",
     "NEBResult",

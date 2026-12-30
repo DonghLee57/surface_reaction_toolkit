@@ -191,6 +191,12 @@ class SurrogateSurface(SurrogateModel):
             self._extend(known)
         self._solve()
 
+    def start_from(self, other: SurrogateSurface) -> None:
+        """Take over the hyperparameters of ``other``, on the same features: the next
+        :meth:`fit` keeps them, or looks for new ones from there."""
+        self._length_median = other._length_median
+        self.length, self.amplitude_eV = other.length, other.amplitude_eV
+
     def _covariance_of(self, rows, columns):
         k, _ = _covariance(self.kernel, self._geometry(
             self._q[rows], self._j[rows], self._q[columns], self._j[columns]), self.length)

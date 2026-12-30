@@ -23,7 +23,7 @@ Two ways to spend fewer evaluations of a potential when searching a surface:
 * **Copper adatom hop on Cu(100)** (ASE EMT): compares direct climbing-image NEB
   + P-RFO (`srxnkit.atoms.minimum_energy_path`) against
   `srxnkit.atoms.surrogate_transition_state` in Cartesian and inverse-distance
-  coordinates (`srxnkit.atoms.surrogate_path.COORDINATES`). Checks that all three reach the
+  coordinates (`srxnkit.atoms.surrogate_features.COORDINATES`). Checks that all three reach the
   same barrier within 5 meV with one imaginary mode while the surrogate search
   uses fewer oracle evaluations before the Hessian check.
 * **Proton transfer discovered by a force-biased walk**: runs `force_bias_walk`

@@ -87,6 +87,7 @@ What `msdep` imports is in section 8.2 of `docs/USER_GUIDE.md` and in
 | is a saddle a point | `validation.transition_checks.stationary_order` and `no_flat_direction`, both in `atoms.verify.classify_stationary_point` | the number of imaginary modes alone |
 | both ends of one step | an edge of a network, relaxed: `networks.band_complexes`; several starts from bonds alone: `geometry.reaction_pairs` (see below) | |
 | minimum, saddle, band | `atoms.relax_to_minimum`, `find_saddle`, `minimum_energy_path` | |
+| the top of a band to its saddle, without a Hessian on the way | `refine="surrogate"` of the path searches; on plain data `surrogate.surrogate_following` | it for the order of the saddle: a full Hessian counts that |
 | a saddle between two minima when each energy is costly | `atoms.surrogate_transition_state`; on plain data `surrogate.surrogate_saddle_search`, with any `surrogate.SurrogateModel` | it where an energy takes milliseconds: the regression costs more |
 | a step nobody named, from a structure alone | `atoms.force_bias_walk` and `atoms.collect_rearrangements`, which takes molecular dynamics too; then a band for each pair | its step count as a time, or how often it found one as a rate |
 | computed steps for a kinetics code | `export.msdep_handoff.path_fields`, `build_handoff`, `write_handoff` | |

@@ -4,6 +4,15 @@
 
 ### Added
 
+- `refine="surrogate"` of the path searches and networks, `method="surrogate"` of
+  `find_saddle`, `surrogate.surrogate_following`: the top of a band is taken to its saddle on
+  a Gaussian process taught by the images of the band and each force after, and the two
+  curvatures that decide are measured by `saddles.curvature.davidson_lowest`. No full Hessian
+  is computed before the order check, which is as it was. The other refinements stay, and the
+  default is still `"dimer"`.
+- `NEBSettings(optimizer="lbfgs")`, `saddles.LimitedBFGS`: the band in about a third of the
+  force calls of FIRE, which is still the default. A band it loses is put back as it was with
+  the lowest force, and FIRE goes on.
 - `touching_slack_A` of the networks from a slab, `slack_A` of
   `networks.contacts.touching_atoms`: ligands that stay that far apart beyond their van der
   Waals radii may still react. `max_bonds` with `families="bond_change"`: the most bonds of
@@ -106,6 +115,8 @@
 
 ### Changed
 
+- `COORDINATES` and `surrogate_coordinates` are in `atoms.surrogate_features`, before in
+  `atoms.surrogate_path`.
 - `families="bond_change"` tries steps that the symmetry of a state makes of each other
   once, and counts them all: one step of Al(CH3)3 on a 2x2 cell of hydroxylated alumina
   takes 2.3 s instead of 45. States and paths are the same; a search cut off by
@@ -130,6 +141,9 @@
 
 ### Fixed
 
+- `eigenvector_following` measures the curvature along the mode before it calls itself
+  converged on a Hessian made of updates; it had called a flat place without a negative
+  curvature a saddle.
 - `numerics.rotation_onto` between directions opposite but for round-off divided by zero, and
   with it `surfaces.buried_volume` right above an atom.
 - `saddles.eigenvector_following` with a Hessian it was given, another potential's in

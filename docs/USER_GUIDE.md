@@ -197,8 +197,26 @@ the first images, runs a band with a climbing image, refines the top to a saddle
 computes its modes and descends from it to both sides.  `trusted` means that all
 of these passed.  Held atoms are read from the constraints of the structure.
 
+With a costly potential most calls go to the band and the refinement.  The fewest are taken by
+a loose band and a refinement that learns the surface on the way:
+
+```python
+from srxnkit.paths import NEBSettings
+
+path = minimum_energy_path(
+    initial, final, EMT(), refine="surrogate",
+    settings=NEBSettings(fmax=0.3, climb=False, optimizer="lbfgs"))
+assert abs(path["initial_barrier_eV"] - 0.420) < 0.003
+```
+
+The order of the saddle is still counted with a full Hessian, and the two descents still run;
+they are now most of the bill.  Where a call takes under a hundredth of a second, as with EMT,
+the other refinements are done sooner.  It is also less sure of its step: for N2 on Ru(0001)
+it ended on the saddle of another one in two starts of five, where a FIRE band with
+`refine="eigenvector"` did in none.  Look at `trusted`, and at the barrier from a second start.
+
 A saddle can also be searched without a band, from a structure near it.
-`method` is `"dimer"`, `"artn"` or `"eigenvector"`; `direction` is the way over
+`method` is `"dimer"`, `"artn"`, `"eigenvector"` or `"surrogate"`; `direction` is the way over
 the top, and `initial` and `final` say which minima the saddle should join:
 
 ```python
@@ -961,7 +979,8 @@ hapticity.  `decomposition_families`: how the ligands of a bound precursor break
 
 ### saddles
 `minimize`, `relax_with_mode_following` (to a true minimum), `dimer_search`,
-`artn_search`, `eigenvector_following`, `descend_from_saddle`.
+`artn_search`, `eigenvector_following`, `descend_from_saddle`; `curvature.davidson_lowest`,
+the lowest mode from a few forces and a rough Hessian.
 `bond_change_direction` gives the push for a step from its bonds.
 
 ### paths
@@ -1201,6 +1220,7 @@ The records of the methods go inside these:
 | growing or freezing string | `paths.StringSettings` | `string_settings` |
 | dimer | `saddles.DimerSettings` | `refine_settings`; `settings` of `SaddleSearchSettings` |
 | eigenvector following | `saddles.EigenvectorFollowingSettings` | the same, with `refine` or `method="eigenvector"` |
+| following on a surrogate | `surrogate.SurrogateFollowingSettings` | the same, with `refine` or `method="surrogate"` |
 | ARTn | `saddles.ARTnSettings` | the same, with `"artn"`; `explore_settings` |
 | search on a surrogate, and what it assumes | `surrogate.SurrogateSearchSettings`, `surrogate.RegressionSettings` (`FourierSettings`, `LinearSettings`) | `settings`, `regression` of `atoms.surrogate_transition_state` |
 

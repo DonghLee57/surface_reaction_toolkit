@@ -1,4 +1,4 @@
-"""FIRE, as a stepper and as a minimizer.
+"""FIRE, as a stepper and as a minimizer, and L-BFGS as a stepper.
 
 The fast inertial relaxation engine (Bitzek et al., PRL 97, 170201 (2006)) needs
 nothing but a force, which is why every search here uses it: the "force" a
@@ -7,6 +7,9 @@ it is the gradient of, so a line search has nothing to search.  The stepper
 keeps its own velocity so an algorithm can interleave steps with its own work
 (rotating a dimer, refreshing a Lanczos mode) and call :meth:`Fire.reset` when
 the direction it follows changes discontinuously.
+
+:class:`LimitedBFGS` has the same two methods and needs about a third of the forces for a
+band that starts well (Sheppard, Terrell and Henkelman, J. Chem. Phys. 128, 134106 (2008)).
 """
 
 from __future__ import annotations
@@ -25,7 +28,10 @@ if TYPE_CHECKING:
 
     from numpy.typing import ArrayLike
 
-__all__ = ["Fire", "minimize"]
+__all__ = ["Fire", "LimitedBFGS", "minimize"]
+
+#: inverse curvatures L-BFGS may start from, A^2/eV: of a stiff bond, of a soft one
+SOFTNESS_A2_EV = (0.01, 0.2)
 
 
 @dataclass
@@ -85,6 +91,61 @@ class Fire:
         if longest > self.max_step:
             dr *= self.max_step / longest
         return x + dr
+
+
+@dataclass
+class LimitedBFGS:
+    """Limited-memory BFGS steps on a force that need not be the gradient of an energy.
+
+    There is no line search.  A pair of a step and the change of force on it is used only
+    when it shows a positive curvature; a direction that turns against the force is given
+    up for the force itself, with the memory.  ``max_step`` caps any atom's move, A;
+    ``memory`` is the number of pairs kept; ``softness_A2_eV`` is the inverse curvature
+    of the first step, and ``SOFTNESS_A2_EV`` bounds that taken from the last pair after.
+    """
+
+    max_step: float = 0.2
+    memory: int = 20
+    softness_A2_eV: float = 1.0 / 30.0
+
+    def __post_init__(self) -> None:
+        if self.max_step <= 0.0 or self.memory < 1 or self.softness_A2_eV <= 0.0:
+            raise ValueError("L-BFGS needs a positive step cap, memory and softness")
+        self.reset()
+
+    def reset(self) -> None:
+        """Forget the pairs and the last point."""
+        self._pairs, self._last = [], None
+
+    def _direction(self, f: np.ndarray) -> np.ndarray:
+        rest, taken = f.copy(), []
+        for s, y, sy in reversed(self._pairs):
+            taken.append(float(s @ rest) / sy)
+            rest = rest - taken[-1] * y
+        softness = self.softness_A2_eV
+        if self._pairs:
+            _, y, sy = self._pairs[-1]
+            softness = float(np.clip(sy / float(y @ y), *SOFTNESS_A2_EV))
+        move = softness * rest
+        for (s, y, sy), a in zip(self._pairs, reversed(taken)):
+            move = move + s * (a - float(y @ move) / sy)
+        return move
+
+    def step(self, x: np.ndarray, forces: np.ndarray) -> np.ndarray:
+        """The next coordinates from ``x`` and the ``forces`` there."""
+        x = np.asarray(x, float)
+        f = np.asarray(forces, float)
+        if self._last is not None and self._last[0].shape == x.shape:
+            s, y = x - self._last[0], self._last[1] - f
+            sy = float(s @ y)
+            if sy > 1.0e-3 * float(s @ s) > 0.0:
+                self._pairs = [*self._pairs, (s, y, sy)][-self.memory:]
+        move = self._direction(f)
+        if float(move @ f) <= 0.0:
+            self._pairs = []
+            move = self.softness_A2_eV * f
+        self._last = x.copy(), f.copy()
+        return x + move * min(1.0, self.max_step / max(max_atom_norm(move), 1.0e-300))
 
 
 def minimize(objective: Callable, x0: ArrayLike, *, fmax: float = 0.01,
