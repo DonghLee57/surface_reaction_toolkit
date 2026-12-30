@@ -34,6 +34,23 @@ def test_connection_is_judged_side_by_side():
     assert not g.connects_endpoints({"plus": None, "minus": None}, **given).ok
 
 
+def test_a_missed_end_is_worded_by_what_was_reached_and_fails_all_the_same():
+    def said(step, plus, minus, reached=None):
+        verdict = g.connects_endpoints({"plus": reached, "minus": None}, step=step,
+                                       relations=dict(plus=plus, minus=minus))
+        assert verdict.severity is Severity.FAIL
+        return verdict.interpretation
+
+    mirror = said("yes", ("same", "initial"), ("symmetric", "final"), "initial")
+    assert "symmetry" in mirror and "minimum" not in mirror and "+mode" not in mirror
+    between = said("yes", ("same_bonds", "initial"), ("same_sites", "final"))
+    assert "+mode ends in bound" in between and "a minimum lies between" in between
+    assert "different event" not in between
+    both = said("no", ("same", "final"), ("symmetric", "final"), "final")
+    assert "Both sides are the final state" in both and "intermediate" not in both
+    assert "different event" in said("no", ("same_bonds", "initial"), ("different", None))
+
+
 def test_a_saddle_below_an_end_does_not_join_it():
     assert g.saddle_above_ends(dict(initial=0.4, final=0.0)).severity is Severity.PASS
     below = g.saddle_above_ends(dict(initial=-0.061, final=0.004))

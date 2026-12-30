@@ -4,6 +4,11 @@
 
 ### Added
 
+- `atoms.end_relations`: what a descent that missed its end has reached. Each side in `descent`
+  has a `relation` to the end it is `related_to` (`"same"`, `"symmetric"`, `"same_sites"`,
+  `"same_bonds"`, `"different"`, `"undecided"`), its `energy_over_end_eV` and its `positions_A`;
+  `saddle["step_of_ends"]` says whether the bonds that change across the saddle are those of the
+  step asked for. No force calls, and `trusted` is as before.
 - `refine="surrogate"` of the path searches and networks, `method="surrogate"` of
   `find_saddle`, `surrogate.surrogate_following`: the top of a band is taken to its saddle on
   a Gaussian process taught by the images of the band and each force after, and the two
@@ -115,6 +120,9 @@
 
 ### Changed
 
+- The interpretation of `transition.connects_endpoints` says what was reached where that is
+  known, and no longer calls a mirror image an intermediate, or a saddle between two
+  intermediates one of a different event.
 - `COORDINATES` and `surrogate_coordinates` are in `atoms.surrogate_features`, before in
   `atoms.surrogate_path`.
 - `families="bond_change"` tries steps that the symmetry of a state makes of each other
