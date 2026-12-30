@@ -1023,3 +1023,12 @@ for all of the 4 wrong ones.
   from all three.
 - **The lengths above are of before F152**: H2 was then at 1.21 times its radii and is now at 1.01
   times its own length, so the first length no longer has to be above 1.21 for it.
+
+## C39: a cancelled job that reads as failed
+
+| No. | Where | What went wrong | Cause | What was done | Held by | State |
+|---|---|---|---|---|---|---|
+| F154 | `studio_jobs.JobManager.cancel` | the status of a cancelled job was `FAILED`, once on CI (Linux) | found: the signal goes to the run and its worker processes at once; when they end first, the run takes it for an error and writes so. The CI log does not have the run's own, so that this was the order there is inferred | a run that is cancelled before it has said how it ended is recorded as `CANCELLED`, whatever it writes after; one that had failed or succeeded stays as it is. With the workers ended first on purpose, 11 of 12 runs failed before and none of 12 after | `test_a_run_that_failed_by_being_cancelled_was_cancelled` | fixed |
+
+- **The log and the results of such a run still say that a worker process ended**: they are written by
+  the run, which could not know.
