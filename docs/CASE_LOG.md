@@ -997,8 +997,9 @@ for all of the 4 wrong ones.
 
 | No. | Where | What went wrong | Cause | What was done | Held by | State |
 |---|---|---|---|---|---|---|
-| F151 | `transition.connects_endpoints` | "an intermediate minimum" for a mirror image of the end, "a different event" for a saddle of the step between two intermediates | found: the verdict knew only that an end was missed | `end_relations`: the relation of each side to its end, and whether the bonds that change are those of the step. All 34 right ones are of the step and none of the 4 wrong ones; `trusted` is as it was | `tests/atoms/test_end_relations.py`, `test_a_missed_end_is_worded_by_what_was_reached_and_fails_all_the_same` | fixed |
+| F151 | `transition.connects_endpoints` | "an intermediate minimum" for a mirror image of the end, "a different event" for a saddle of the step between two intermediates | found: the verdict knew only that an end was missed | `end_relations`: the relation of each side to its end, and whether the bonds that change are those of the step. All 34 right ones are of the step and none of the 4 wrong ones; `trusted` was left as it was here (F153) | `tests/atoms/test_end_relations.py`, `test_a_missed_end_is_worded_by_what_was_reached_and_fails_all_the_same` | fixed |
 | F152 | `graphs.bonds.molecule_bonds` | H2 at its length of 0.75 A has no bond | found: 1.2 times the radii is 0.744 A | nothing here: the relations use lengths of their own, 1.25 and 1.40 | | open |
+| F153 | `transition.connects_endpoints` | one saddle of H2 on Cu(111) trusted in one run and not in another, by which of two mirror images the descent fell into | found: an end counted only where it was given | an end that is `"symmetric"` counts as reached, when one operation lays both ends on the sides. Of the 38, the one saddle that led to an image is now trusted; N2 and CH4 are not, nor any of the 4 wrong ones | `test_ends_that_one_operation_has_moved_are_reached_and_said_to_be_images`, `test_the_saddle_of_a_hop_is_that_of_a_like_hop_and_of_no_other` | fixed |
 
 - **The two lengths were chosen on these 38 results**, where no pair but of metals lies between 1.21
   and 1.45 of the radii. No answer changed with 1.25 and 1.30 for the first and 1.40 to 1.60 for
@@ -1015,3 +1016,8 @@ for all of the 4 wrong ones.
   energy over the end is given beside it.
 - **Atoms that count as substrate**, as a metal atom on its own metal, have no bonds to compare:
   the relation is `"same"`, `"symmetric"` or `"undecided"`.
+- **`elementary` was not widened with `trusted`**: `barrier_between`, `refined_bands` and the
+  hand-off read `reached`, which names no image. A step passed by symmetry is therefore trusted
+  and not elementary: with `connect=True` a chain is searched for it, and without it the barrier is
+  that of the band's top. Its saddle and the ends given are not one path, and a refinement starts
+  from all three.

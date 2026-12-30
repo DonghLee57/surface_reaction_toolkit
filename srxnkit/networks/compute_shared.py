@@ -225,7 +225,7 @@ def _computed_band(states, ends, calculator, band, rate, tag, name, e, move) -> 
             "network.rate_of_elementary_step", Severity.INFO,
             "a rate is computed for elementary steps", None,
             "a saddle that descends to both ends",
-            f"{name}: the band is not one elementary step; barrier only"))
+            f"{name}: the band is not one elementary step between these ends; barrier only"))
     if step["chain"] is not None:
         record.update(connected=step["connected"], steps=step["steps"],
                       intermediates_below_endpoints=step["intermediates_below_endpoints"])

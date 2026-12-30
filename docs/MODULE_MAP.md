@@ -84,7 +84,7 @@ What `msdep` imports is in section 8.2 of `docs/USER_GUIDE.md` and in
 | the state a structure is in; a state's structure | `geometry.state_of`, `build_structure` | |
 | positions for a graph | `geometry.embed_graph` | |
 | why a state could not be placed | `geometry.placement_verdict` | more restarts |
-| did a descent that missed its end reach the same state elsewhere | `atoms.end_relations`, in `descent` and `saddle["step_of_ends"]` of an artifact | it as `trusted`: the saddle still does not join the two structures given |
+| did a descent that missed its end reach the same state elsewhere | `atoms.end_relations`, in `descent` and `saddle["step_of_ends"]` of an artifact | it as `reached`: only `"symmetric"` ends pass `transition.connects_endpoints`, and their coordinates are not those of the ends given |
 | is a saddle a point | `validation.transition_checks.stationary_order` and `no_flat_direction`, both in `atoms.verify.classify_stationary_point` | the number of imaginary modes alone |
 | both ends of one step | an edge of a network, relaxed: `networks.band_complexes`; several starts from bonds alone: `geometry.reaction_pairs` (see below) | |
 | minimum, saddle, band | `atoms.relax_to_minimum`, `find_saddle`, `minimum_energy_path` | |

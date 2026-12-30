@@ -144,7 +144,7 @@ def no_flat_direction(energies_meV: ArrayLike, expected_zero: int,
 
 #: what a side that is not the end it was meant for is to it, in words
 _MISSED = {
-    "symmetric": "the {end} state moved by a symmetry of the held atoms: the same barrier",
+    "symmetric": "the {end} state moved by a symmetry of the held atoms",
     "same_sites": "the {end} state on other, like sites: the ends lie one more move apart",
     "same_bonds": "bound to the substrate in another way than the {end} state: a minimum "
                   "lies between them, and the path has more than one step",
@@ -169,8 +169,11 @@ def connects_endpoints(matches: dict | None, label: str = "saddle",
     with, which is recorded rather than judged.
 
     ``step`` and ``relations``, ``{side: (relation, end)}``, are what
-    :func:`srxnkit.atoms.end_relations.end_relations` found.  They word the interpretation;
-    the severity follows from ``matches`` alone.
+    :func:`srxnkit.atoms.end_relations.end_relations` found.  An end counts as reached when
+    its side is ``"symmetric"`` to it and the other side is the other end or ``"symmetric"``
+    to that: one operation has moved both, so the step and its barrier are the same.  It does
+    so however ends are compared, by positions or by bonds, as an operation changes neither
+    the energy nor the shape.  Beyond that ``relations`` only word the interpretation.
     """
     if matches is None:
         return Verdict(
@@ -182,8 +185,21 @@ def connects_endpoints(matches: dict | None, label: str = "saddle",
             blind_to="everything: nothing was compared")
     wanted, sides = set(endpoints), [matches.get("plus"), matches.get("minus")]
     found = wanted & set(sides)
-    ok = found == wanted
-    if ok:
+    moved = {side: end for side, (relation, end) in (relations or {}).items()
+             if relation == "symmetric"}
+    by_symmetry = (bool(moved) and step == "yes"
+                   and {end for _, end in relations.values()} == wanted
+                   and all(relation in ("same", "symmetric")
+                           for relation, _ in relations.values()))
+    ok = found == wanted or by_symmetry
+    if by_symmetry:
+        found = wanted
+        interpretation = (
+            "Passed by symmetry: one operation of the held atoms lays both ends on the two "
+            f"sides, and the {' and the '.join(sorted(moved.values()))} state was reached as "
+            "its image. The barrier is that of the step asked for, but the saddle does not "
+            "lie between the two structures given: do not join their coordinates.")
+    elif ok:
         interpretation = ""
     elif step == "yes" and relations:
         interpretation = _missed_ends(relations)
@@ -203,14 +219,16 @@ def connects_endpoints(matches: dict | None, label: str = "saddle",
                           "minimum, so the process is two steps and this barrier is one of "
                           "them; or that descent stopped before its minimum, or in the same "
                           "state on another site.")
+    named = {side: f"an image of {moved[side]}" if by_symmetry and side in moved
+             else matches.get(side) or "another minimum" for side in ("plus", "minus")}
     return Verdict(
         "transition.connects_endpoints",
         Severity.PASS if ok else Severity.FAIL,
         "the saddle joins the endpoints the barrier is quoted between",
         float(len(found)),
         "both endpoints, one per side" if len(wanted) > 1 else "the one endpoint given",
-        f"{label}: descending +mode reached {sides[0] or 'another minimum'}, "
-        f"-mode reached {sides[1] or 'another minimum'}",
+        f"{label}: descending +mode reached {named['plus']}, "
+        f"-mode reached {named['minus']}",
         interpretation=interpretation,
         blind_to="a lower saddle between the same minima"
                  + ("" if len(wanted) > 1 else "; the minimum on the other side"))

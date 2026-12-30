@@ -207,7 +207,8 @@ def descend_and_match(objective: AtomsObjective, saddle: SaddleResult, *, rigid:
 
     With both ends given each side also has its ``relation`` to the end it is
     ``related_to``, and ``step`` says whether the reaction of the ends happens between the
-    sides (:func:`~.end_relations.end_relations`); neither changes what is ``reached``.
+    sides (:func:`~.end_relations.end_relations`); neither changes what is ``reached``, but
+    the verdict passes for ends that one symmetry operation has moved.
     ``endpoint_energies`` gives each side its energy over that end.
     """
     from ..saddles import FollowingSettings
