@@ -933,3 +933,46 @@ less accurate, or that something was left out, stays a warning.
 
 - **`resume` still compares the version, not the commit**: between two commits of one version a
   network run takes up what the first computed. The record of each item now says which.
+
+## C36: fewer force calls to a saddle
+
+H2 on Cu(111) (10 atoms move) and the loss of CH4 from Al(CH3)3 on an Al-OH (15), with a small
+machine-learned potential; five starts each, the first images bent by 0.05 A at random.  Before: a
+loose band by FIRE, then `refine="eigenvector"`.  After: `optimizer="lbfgs"` and
+`refine="surrogate"`.  Calls of the search, without the order check and the descents:
+
+| Step | Before, five starts | After, five starts | Median |
+|---|---|---|---|
+| H2 + Cu(111) | 506, 522, 764, 518, 490 | 152, 166, 151, 150, 129 | 518 to 151 |
+| loss of CH4 | 1971, 1674, 2289, 2433, 1684 | 320, 280, 354, 316, 323 | 1971 to 320 |
+
+Of the CH4 step all ten are the same saddle within 1 meV.  Of H2, three of five were the saddle
+before and all five are after (F147), one of them 6 meV high: at the 0.02 eV/A asked for it was
+still on a flat ridge, and followed to 0.002 it moves 0.29 A to the energy of the others.
+
+Five steps not used to write the search, one start each but five for N2.  The CH4, H2O and SiH4
+barriers are the same within 0.3 meV, that of DIPAS is 7 meV higher:
+
+| Step | Before | After | The right saddle, before and after |
+|---|---|---|---|
+| CH4 + Pt(111) | 714 | 320 | yes, yes |
+| H2O + Al-CH3, loss of CH4 | 1369 | 568 | yes, yes |
+| DIPAS + OH, loss of H2 | 2868 | 542 | yes, yes |
+| SiH4 on a dimer of Si(100) | 1086 | 154 | yes, yes |
+| N2 + Ru(0001), median | 973 | 392 | 5 of 5, **3 of 5** (F149) |
+
+| No. | Where | What went wrong | Cause | What was done | Held by | State |
+|---|---|---|---|---|---|---|
+| F143 | `refine="eigenvector"`, loss of CH4 | the Hessian was computed 12 times, 1080 of 1783 calls | found: atoms turn about each other, a straight step stretches stiff bonds, the updates then predict the change of force wrong by all of it, and the trust radius collapses or the force stalls; each time the Hessian is computed anew | `refine="surrogate"`: no full Hessian on the way; the old way stays | `test_the_calls_grow_less_than_the_coordinates` | fixed with the option |
+| F144 | `eigenvector_following` | a flat place with a lowest curvature of +0.004 eV/A^2 was called a saddle | found: with a Hessian made of updates the sign along the mode was not measured; one of 1500 random starts on sums of Gaussians did the same | measured before it converges; none of 1500, for 3 % more calls | `test_updates_alone_do_not_make_a_saddle` | fixed |
+| F145 | `davidson_lowest` for the second mode | a second negative curvature of -0.43 eV/A^2 missed in 9 of 25 tries | found: the start had almost nothing of an unsymmetric mode, and small denominators sent the next directions astray | half of the start random, six products at least, a larger least denominator; none missed in 40 | `test_a_second_negative_curvature_is_left_and_a_minimum_is_no_saddle` | fixed there; the order check still decides |
+| F146 | `surrogate_following` in 45 coordinates | climbed 5 eV up a stiff direction | found: it went on along a mode whose curvature had become positive | such a mode is measured again; a mispredicted step to a larger force is learned from and not taken | `test_the_calls_grow_less_than_the_coordinates` | fixed |
+| F147 | descents from the saddle of H2 on Cu(111) | `transition.connects_endpoints` fails in some runs that found the right saddle | found: saddle and way down lie on a mirror plane and lead to a second saddle 4 meV lower, between two products that are mirror images; which of the two is reached is chance, and only one is the end that was given | nothing: the descents were not to be changed | | open |
+| F148 | `optimizer="lbfgs"`, N2 on Ru(0001) | the force of the band went from 0.5 back to 17 eV/A; it ended on another path, or not within 3000 calls, in two starts of five | found: the memory is of a surface the images have left; shorter steps or forgetting the pairs moved the failure to other starts | the band is put back as it was with the lowest force and FIRE goes on, once the force is ten times that or has not fallen for 15 steps; all five starts then end, not all on the right saddle (F149) | `test_a_band_lost_by_the_stepper_with_a_memory_goes_on_from_its_best` | fixed |
+| F149 | the same step, both options | two starts of five ended on saddles of other steps, 0.15 and 1.65 eV against 1.32 | found: each option loses some; a FIRE band with `refine="surrogate"` ended on another saddle in one of five, `refine="eigenvector"` after it in none | nothing yet: `trusted` is false for both, as it is for the right ones here, and neither option is the default | | open |
+
+- **Not made cheaper**: the order check (two calls for each coordinate) and the descents.  They
+  are now most of the bill, 950 to 3500 calls here.
+- **Not seen without a full Hessian**: a methyl torsion of 1.5 to 6 meV, whose Cartesian curvature is
+  within the noise.  The order check finds it, and the pushes off it that follow cost several
+  hundred calls more, as before.

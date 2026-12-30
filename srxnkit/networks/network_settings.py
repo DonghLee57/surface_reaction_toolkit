@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from math import isfinite
 from typing import Any
 
+from ..atoms.path_settings import REFINEMENTS
 from ..geometry.exchange import LIFT_A
 from ..graphs.bonds import BOND_SCALE
 from ..graphs.roles import REACTIVE_ROLES
@@ -228,7 +229,7 @@ class NetworkBandSettings:
     """What the bands of a network share.
 
     ``neb_settings`` are the band's, ``refine`` tightens its top
-    (``"dimer"``, ``"eigenvector"`` or ``None``), and ``settings`` are those of
+    (one of :data:`~srxnkit.atoms.path_settings.REFINEMENTS` or ``None``), and ``settings`` are those of
     the relaxations.  ``connect_intermediates`` joins an edge whose band is not one
     elementary step through its intermediates
     (:func:`~srxnkit.atoms.barrier_between`); its barrier is then the chain's
@@ -257,8 +258,8 @@ class NetworkBandSettings:
     def __post_init__(self) -> None:
         if self.n_workers < 1:
             raise ValueError(f"n_workers must be above 0, not {self.n_workers}")
-        if self.refine not in (None, "dimer", "eigenvector"):
-            raise ValueError("refine must be None, dimer or eigenvector")
+        if self.refine not in (None, *REFINEMENTS):
+            raise ValueError(f"refine must be None or one of {REFINEMENTS}")
         if self.identity not in ("positions", "bond_graph"):
             raise ValueError(f"identity must be positions or bond_graph, not {self.identity!r}")
 

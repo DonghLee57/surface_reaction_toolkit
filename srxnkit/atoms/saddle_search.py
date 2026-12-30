@@ -17,6 +17,7 @@ from ..saddles import (
     leave_extra_negative_modes,
 )
 from ..saddles.objective import CountedObjective, RigidProjector
+from ..surrogate.saddle_following import surrogate_following
 from ..validation import transition_checks as transition_guards
 from ..validation.verdicts import GuardReport, Severity, Verdict
 from .artifact_types import SaddleArtifact
@@ -30,10 +31,11 @@ from .artifacts import (
     write_artifact,
 )
 from .path_settings import SADDLE_METHODS, SaddleSearchSettings, settings_from
+from .surrogate_features import surrogate_coordinates
 from .verify import classify_stationary_point, descend_and_match
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping
+    from collections.abc import Iterable, Mapping, Sequence
     from pathlib import Path
     from typing import Any
 
@@ -64,14 +66,22 @@ LOWER_EV = 1.0e-3
 
 def run_saddle_search(method: str, counted: CountedObjective, x0: np.ndarray,
                       direction: np.ndarray | None, settings: Any, kind: str,
-                      seed: int, initial_hessian: np.ndarray | None = None) -> SaddleResult:
+                      seed: int, initial_hessian: np.ndarray | None = None,
+                      known: Sequence[tuple] = ()) -> SaddleResult:
     """The search ``method`` (:data:`SADDLE_METHODS`) from ``x0`` along
     ``direction``, as a :class:`~srxnkit.saddles.results.SaddleResult`.
-    ``initial_hessian`` is for ``"eigenvector"`` only, the others keep none."""
+    ``initial_hessian`` is for ``"eigenvector"`` only, the others keep none;
+    ``known``, structures computed before as ``(x, energy, forces)``, for
+    ``"surrogate"``, the only one that learns from them."""
     if method == "dimer":
         return dimer_search(counted, x0, direction, settings, rigid=kind, seed=seed)
     if method == "artn":
         return artn_search(counted, x0, direction, settings, rigid=kind, seed=seed)
+    if method == "surrogate":
+        return surrogate_following(
+            counted, x0, direction, settings, known=known, rigid=kind, seed=seed,
+            coordinates=lambda near: surrogate_coordinates(counted.function, near,
+                                                           "inverse_distances"))
     return eigenvector_following(counted, x0, order=1, mode_hint=direction,
                                  initial_hessian=initial_hessian, rigid=kind,
                                  **asdict(settings))
@@ -243,8 +253,10 @@ def find_saddle(atoms: Atoms, calculator: Calculator | None = None, *,
 
     ``method``: ``"dimer"`` (any start; ``direction`` is the initial dimer
     orientation), ``"artn"`` (``atoms`` should be a minimum; ``direction`` is
-    the push, random if omitted), or ``"eigenvector"`` (P-RFO with a
-    finite-difference Hessian; ``direction`` picks the mode to climb).
+    the push, random if omitted), ``"eigenvector"`` (P-RFO with a
+    finite-difference Hessian; ``direction`` picks the mode to climb), or
+    ``"surrogate"`` (the same on a Gaussian process of the forces computed on the
+    way; ``direction`` as there).
     ``direction`` is per atom, ``(natoms, 3)``, or already cut to the active
     atoms.  Without one, ``push_atoms`` (indices into ``atoms``) restricts the
     random start to those atoms -- ARTn's local push, the usual way to choose

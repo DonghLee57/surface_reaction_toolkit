@@ -10,6 +10,7 @@ import numpy as np
 
 from ..saddles import ARTnSettings, DimerSettings, EigenvectorFollowingSettings
 from ..saddles.objective import CountedObjective, RigidProjector
+from ..surrogate.saddle_following import SurrogateFollowingSettings
 from ..validation import provenance
 from ..validation.provenance import calculator_record, runtime_metadata
 from ..validation.records import file_stem, write_json
@@ -37,7 +38,8 @@ __all__ = [
 SCHEMA_VERSION = 1
 #: the settings each saddle method takes
 SADDLE_SETTINGS = {"dimer": DimerSettings, "artn": ARTnSettings,
-             "eigenvector": EigenvectorFollowingSettings}
+             "eigenvector": EigenvectorFollowingSettings,
+             "surrogate": SurrogateFollowingSettings}
 
 
 def search_setup(atoms: Atoms, calculator: Calculator | None,
