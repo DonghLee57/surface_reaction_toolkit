@@ -998,7 +998,7 @@ for all of the 4 wrong ones.
 | No. | Where | What went wrong | Cause | What was done | Held by | State |
 |---|---|---|---|---|---|---|
 | F151 | `transition.connects_endpoints` | "an intermediate minimum" for a mirror image of the end, "a different event" for a saddle of the step between two intermediates | found: the verdict knew only that an end was missed | `end_relations`: the relation of each side to its end, and whether the bonds that change are those of the step. All 34 right ones are of the step and none of the 4 wrong ones; `trusted` was left as it was here (F153) | `tests/atoms/test_end_relations.py`, `test_a_missed_end_is_worded_by_what_was_reached_and_fails_all_the_same` | fixed |
-| F152 | `graphs.bonds.molecule_bonds` | H2 at its length of 0.75 A has no bond | found: 1.2 times the radii is 0.744 A | nothing here: the relations use lengths of their own, 1.25 and 1.40 | | open |
+| F152 | `graphs.bonds.molecule_bonds` | H2 at its length of 0.75 A has no bond, nor F2 at any | found: 1.2 times the radii is 0.744 A, and 1.37 A for F2 (1.42 A) | the two pairs have the length of their molecule, `MOLECULE_BOND_A`, in every bond rule. Of the 162 molecules of the G2 set only F2 changes its bonds; the 76 sides of the 38 saddles reach what they did, and five searches that make or break H2 took the same calls | `test_the_molecules_longer_than_their_radii_are_bonded` | fixed |
 | F153 | `transition.connects_endpoints` | one saddle of H2 on Cu(111) trusted in one run and not in another, by which of two mirror images the descent fell into | found: an end counted only where it was given | an end that is `"symmetric"` counts as reached, when one operation lays both ends on the sides. Of the 38, the one saddle that led to an image is now trusted; N2 and CH4 are not, nor any of the 4 wrong ones | `test_ends_that_one_operation_has_moved_are_reached_and_said_to_be_images`, `test_the_saddle_of_a_hop_is_that_of_a_like_hop_and_of_no_other` | fixed |
 
 - **The two lengths were chosen on these 38 results**, where no pair but of metals lies between 1.21
@@ -1021,3 +1021,5 @@ for all of the 4 wrong ones.
   and not elementary: with `connect=True` a chain is searched for it, and without it the barrier is
   that of the band's top. Its saddle and the ends given are not one path, and a refinement starts
   from all three.
+- **The lengths above are of before F152**: H2 was then at 1.21 times its radii and is now at 1.01
+  times its own length, so the first length no longer has to be above 1.21 for it.

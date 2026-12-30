@@ -62,6 +62,7 @@ import numpy as np
 
 from ..graphs.bonds import (
     BOND_SCALE,
+    bond_lengths,
     bond_pairs,
     covalent_distance,
     covalent_radius,
@@ -251,7 +252,7 @@ def _neighbors(positions, symbols, cell, pbc, scale, radii):
     """``{atom: [(neighbor, vector to it)]}``, one entry per bond: in a small
     cell an atom is bonded to several images of the same neighbor."""
     n = len(symbols)
-    longest = 2.0 * scale * max(radii_of(symbols, radii), default=0.0)
+    longest = scale * bond_lengths(sorted(set(symbols)), radii=radii).max(initial=0.0)
     cell = reduced_lattice(cell, pbc)    # long vectors would ask for many copies
     repeats = [1, 1, 1]
     for k in range(3):

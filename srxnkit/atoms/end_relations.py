@@ -52,10 +52,10 @@ __all__ = ["RELATIONS", "end_relations", "held_operations", "same_step"]
 
 #: from the closest to the farthest
 RELATIONS = ("same", "symmetric", "same_sites", "same_bonds", "different", "undecided")
-#: a pair nearer than the first times the sum of its covalent radii is bonded, one farther
-#: than the second is not.  In the minima of seven steps on Cu, Pt, Ru, Si, silica and
-#: alumina clusters the longest bond was at 1.2 (H2) and the nearest other pair at 1.45
-#: (N and the next Ru), leaving out pairs of metals
+#: a pair nearer than the first times its length by :func:`~srxnkit.graphs.bonds.bond_lengths`
+#: is bonded, one farther than the second is not.  In the minima of seven steps on Cu, Pt,
+#: Ru, Si, silica and alumina clusters the longest bond was at 1.2 (Si-Si) and the nearest
+#: other pair at 1.45 (N and the next Ru), leaving out pairs of metals
 BONDED, APART = 1.25, 1.40
 
 

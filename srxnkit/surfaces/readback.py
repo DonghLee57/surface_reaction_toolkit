@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from ..graphs.bonds import radii_of
+from ..graphs.bonds import bond_lengths
 from ..numerics import minimum_image
 from .orientations import same_arrangement
 
@@ -32,13 +32,13 @@ def _atom_distances(atoms, molecule_index, slab_index) -> np.ndarray:
 
 def _contacts(atoms, molecule_index, slab_index) -> list:
     """Molecule atoms (molecule-local indices) bonded to the surface."""
-    numbers = atoms.get_atomic_numbers()
+    symbols = atoms.get_chemical_symbols()
+    lengths = bond_lengths([symbols[i] for i in molecule_index],
+                           [symbols[i] for i in slab_index])
     out = []
     for local, i in enumerate(molecule_index):
         d = atoms.get_distances(i, slab_index, mic=True)
-        limit = BONDED_SCALE * (radii_of([numbers[i]])[0]
-                                 + radii_of(numbers[slab_index]))
-        if np.any(d < limit):
+        if np.any(d < BONDED_SCALE * lengths[local]):
             out.append(local)
     return out
 

@@ -36,8 +36,10 @@ import numpy as np
 
 from ..graphs.bonds import (
     BOND_SCALE,
+    bond_lengths,
     bonded_neighbors,
     connected_pieces,
+    covalent_distance,
     covalent_radius,
 )
 from ..graphs.contacts import CONTACT_SCALE, contact_distance, contact_radius
@@ -73,8 +75,6 @@ APART_SCALE = 1.3
 #: and 50 ms for 157 and 349, starting processes a second
 LEAST_RESTARTS = 32
 
-#: H2, A: twice the covalent radius of H is too short by a sixth
-_H2_A = 0.74
 #: A, the farthest a free piece is moved to try again: past an atom beside it
 _FREE_SHIFT_A = 3.0
 _POLAR = frozenset({"N", "O", "F"})
@@ -128,7 +128,7 @@ def _multiple_length(symbols, i, j, short, order) -> float:
     bond in one, and also between two double bonds, as the carbon of CO2."""
     here = order.get((i, j), 1)
     if here == 1:
-        return covalent_radius(symbols[i]) + covalent_radius(symbols[j])
+        return covalent_distance(symbols[i], symbols[j])
     return sum((TRIPLE_BOND_RADIUS_A if short[k] > 1 or here == 3
                 else DOUBLE_BOND_RADIUS_A)[symbols[k]] for k in (i, j))
 
@@ -149,7 +149,7 @@ class _Step:
         self.pbc = np.asarray(pbc, bool)
         self.cell = spanning_cell(np.eye(3) if cell is None else cell, self.pbc)
         self.bonds = sorted({(min(b), max(b)) for b in bonds})
-        self.covalent = np.array([covalent_radius(s) for s in symbols])
+        self.single = bond_lengths(symbols)
         # every reference distance from a mobile atom, in one call
         self._row = {i: k for k, i in enumerate(mobile.tolist())}
         self._table = np.linalg.norm(
@@ -181,13 +181,13 @@ class _Step:
 
     def bonded_within(self, i, j):
         """How near ``i`` and ``j`` are read as bonded, A."""
-        return BOND_SCALE * (self.covalent[i] + self.covalent[j])
+        return BOND_SCALE * self.single[i, j]
 
     def apart(self, i, j) -> float:
         """How far a pair the graph does not bond must stay: beyond a bond."""
         if is_metal(self.symbols[i]) and is_metal(self.symbols[j]):
             return 0.0
-        return APART_SCALE * (self.covalent[i] + self.covalent[j])
+        return APART_SCALE * self.single[i, j]
 
     def _known(self, known_bonds) -> set:
         """The bonds of the reference: those given, or those of the graph it shows."""
@@ -216,8 +216,6 @@ def _bond_springs(step: _Step) -> dict:
         changed = order.get((i, j), 1) != was.get((i, j), 1)
         if (i, j) in step.known and not changed:
             length = step.distance(i, j)
-        elif symbols[i] == symbols[j] == "H":
-            length = _H2_A
         springs[i, j] = (length, 10.0, False)
     return springs
 

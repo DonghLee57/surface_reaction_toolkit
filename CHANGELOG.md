@@ -120,6 +120,11 @@
 
 ### Changed
 
+- H2 and F2 are bonded at the length potentials give them. The sum of their covalent radii is a
+  fifth too short, so H2 at 0.75 A and F2 at any length had no bond. `graphs.bonds.MOLECULE_BOND_A`
+  now has 0.74 and 1.42 A for them, which every bond rule and `covalent_distance` use: H-H is
+  bonded up to 0.89 A, F-F up to 1.70 A, and a new H-H is built at 0.74 A. No other pair changes.
+- `graphs.bonds.bond_lengths`: `covalent_distance` of many pairs.
 - `transition.connects_endpoints` passes, and with it `trusted`, when one symmetry operation of
   the held atoms lays both ends on the two sides of the saddle. The verdict says so; `reached`
   and `elementary` still ask for the ends themselves.

@@ -76,14 +76,14 @@ def test_sites_of_another_kind_are_told_from_like_ones(places, relation):
 def test_other_reactions_and_none_at_all():
     final, hopped = _on_slab(*APART_H), _on_slab(("fcc", (0, 0), 0.9), ("hcp", (1, 1), 0.9))
     assert _related(final, _gas(0.76))["step"] == "no"
-    assert _related(final, _gas(0.82))["step"] == "undecided"         # is H2 bonded there?
+    assert _related(final, _gas(0.98))["step"] == "undecided"         # is H2 bonded there?
     assert _related(final, hopped, other=final)["step"] == "no"
     # a hop has no bonds of its own: it is known by where it leads
     assert _related(hopped, hopped, "final", initial=final, other=final)["step"] == "yes"
     third = _on_slab(("fcc", (0, 0), 0.9), ("hcp", (2, 1), 0.9))
     assert _related(hopped, third, initial=final, other=final)["step"] == "no_change"
     # both ends reached: the saddle joins them, whatever a bond is
-    joined = _related(_gas(0.82), _gas(0.82), "final")
+    joined = _related(_gas(0.98), _gas(0.98), "final")
     assert joined["step"] == "yes"
 
 
