@@ -18,13 +18,14 @@ from typing import Any
 from ..numerics import settings_from
 from ..paths.neb import NEBSettings
 from ..paths.strings import StringSettings
-from ..saddles import ARTnSettings
+from ..saddles import ARTnSettings, FollowingSettings
 from ..validation.transition_checks import IMAGINARY_FLOOR_MEV
 from .verify import IDENTITIES, MATCH_TOLERANCE_A
 
 __all__ = [
     "INTERPOLATIONS",
     "MAX_BANDS",
+    "QUICK_DESCENT",
     "REFINEMENTS",
     "REFINE_STARTS",
     "SADDLE_METHODS",
@@ -45,6 +46,8 @@ REFINE_STARTS = ("spline", "image")
 #: bands run for one step at most, the first included, when a bond jumps
 #: between two images beside the top
 MAX_BANDS = 5
+#: ``descent_settings`` for a costly potential: L-BFGS, and the lowest curvature alone
+QUICK_DESCENT = FollowingSettings(optimizer="lbfgs", curvature_method="krylov")
 
 
 @dataclass(frozen=True)
@@ -95,6 +98,11 @@ class MinimumPathSettings:
     ``verify``, ``descend``, ``identity``, ``true_saddle``, ``delta_A`` and
     ``floor_meV`` are applied to the saddle as in
     :func:`~.saddle_search.find_saddle`.
+    ``descent_settings`` (:class:`~srxnkit.saddles.FollowingSettings`) say how both sides go
+    down and how the curvature where they stop is tested; ``None`` is FIRE and, for up to
+    30 atoms that move, a Hessian at each end.  :data:`QUICK_DESCENT` takes about half
+    the force calls of that or less, with the same tests of the result; where the surface is
+    very flat, as between loosely held molecules, it can end in a neighboring minimum.
     """
 
     settings: NEBSettings = NEBSettings()
@@ -111,6 +119,7 @@ class MinimumPathSettings:
     true_saddle: bool = True
     delta_A: float = 0.01
     floor_meV: float = IMAGINARY_FLOOR_MEV
+    descent_settings: FollowingSettings | None = None
 
     def __post_init__(self) -> None:
         if self.max_bands < 1:
@@ -172,6 +181,7 @@ class ConnectedPathSettings:
 
     ``verify``, ``true_saddle``, ``delta_A`` and ``floor_meV`` are applied to
     the saddles of the chain, as in :func:`~.saddle_search.find_saddle`.
+    ``descent_settings`` are those of :class:`MinimumPathSettings`, for every saddle.
     """
 
     settings: NEBSettings = NEBSettings()
@@ -197,6 +207,7 @@ class ConnectedPathSettings:
     true_saddle: bool = True
     delta_A: float = 0.01
     floor_meV: float = IMAGINARY_FLOOR_MEV
+    descent_settings: FollowingSettings | None = None
 
     def __post_init__(self) -> None:
         if self.refine not in REFINEMENTS:
@@ -226,7 +237,8 @@ class SaddleSearchSettings:
     each descent ends on a true minimum: a stationary point with a negative
     curvature is left along it.  ``identity`` (``"positions"`` or
     ``"bond_graph"``) is how the minima reached are compared with the ends given
-    (:func:`~.verify.same_minimum`).
+    (:func:`~.verify.same_minimum`).  ``descent_settings`` are those of
+    :class:`MinimumPathSettings`.
     """
 
     method: str = "dimer"
@@ -237,6 +249,7 @@ class SaddleSearchSettings:
     true_saddle: bool = True
     delta_A: float = 0.01
     floor_meV: float = IMAGINARY_FLOOR_MEV
+    descent_settings: FollowingSettings | None = None
     seed: int = 0
 
     def __post_init__(self) -> None:

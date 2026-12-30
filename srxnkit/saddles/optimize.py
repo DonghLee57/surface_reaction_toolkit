@@ -28,10 +28,13 @@ if TYPE_CHECKING:
 
     from numpy.typing import ArrayLike
 
-__all__ = ["Fire", "LimitedBFGS", "minimize"]
+__all__ = ["OPTIMIZERS", "Fire", "LimitedBFGS", "minimize"]
 
 #: inverse curvatures L-BFGS may start from, A^2/eV: of a stiff bond, of a soft one
 SOFTNESS_A2_EV = (0.01, 0.2)
+#: an L-BFGS step that ends this far above the lowest energy so far, eV, was too long; a
+#: minimization with no lower energy for so many steps is lost
+RISEN_EV, STALLED_STEPS = 1.0e-3, 15
 
 
 @dataclass
@@ -102,20 +105,25 @@ class LimitedBFGS:
     up for the force itself, with the memory.  ``max_step`` caps any atom's move, A;
     ``memory`` is the number of pairs kept; ``softness_A2_eV`` is the inverse curvature
     of the first step, and ``SOFTNESS_A2_EV`` bounds that taken from the last pair after.
+    Where the energy curves down, as beside a saddle, no pair says how far to go: each
+    step in a row there is ``growth`` times longer.  1 for a force without an energy.
     """
 
     max_step: float = 0.2
     memory: int = 20
     softness_A2_eV: float = 1.0 / 30.0
+    growth: float = 1.0
 
     def __post_init__(self) -> None:
-        if self.max_step <= 0.0 or self.memory < 1 or self.softness_A2_eV <= 0.0:
-            raise ValueError("L-BFGS needs a positive step cap, memory and softness")
+        if self.max_step <= 0.0 or self.memory < 1 or self.softness_A2_eV <= 0.0 \
+                or self.growth < 1.0:
+            raise ValueError("L-BFGS needs a positive step cap, memory and softness, and "
+                             "a growth of at least 1")
         self.reset()
 
     def reset(self) -> None:
         """Forget the pairs and the last point."""
-        self._pairs, self._last = [], None
+        self._pairs, self._last, self._longer = [], None, 1.0
 
     def _direction(self, f: np.ndarray) -> np.ndarray:
         rest, taken = f.copy(), []
@@ -131,8 +139,8 @@ class LimitedBFGS:
             move = move + s * (a - float(y @ move) / sy)
         return move
 
-    def step(self, x: np.ndarray, forces: np.ndarray) -> np.ndarray:
-        """The next coordinates from ``x`` and the ``forces`` there."""
+    def learn(self, x: np.ndarray, forces: np.ndarray) -> None:
+        """Take in the ``forces`` at ``x``."""
         x = np.asarray(x, float)
         f = np.asarray(forces, float)
         if self._last is not None and self._last[0].shape == x.shape:
@@ -140,35 +148,68 @@ class LimitedBFGS:
             sy = float(s @ y)
             if sy > 1.0e-3 * float(s @ s) > 0.0:
                 self._pairs = [*self._pairs, (s, y, sy)][-self.memory:]
-        move = self._direction(f)
+                self._longer = 1.0
+            else:
+                self._longer *= self.growth
+        self._last = x.copy(), f.copy()
+
+    def step(self, x: np.ndarray, forces: np.ndarray) -> np.ndarray:
+        """The next coordinates from ``x`` and the ``forces`` there."""
+        self.learn(x, forces)
+        x, f = self._last
+        move = self._longer * self._direction(f)
         if float(move @ f) <= 0.0:
             self._pairs = []
-            move = self.softness_A2_eV * f
-        self._last = x.copy(), f.copy()
+            move = self._longer * self.softness_A2_eV * f
         return x + move * min(1.0, self.max_step / max(max_atom_norm(move), 1.0e-300))
+
+
+#: how structures and bands are moved
+OPTIMIZERS = {"fire": Fire, "lbfgs": LimitedBFGS}
 
 
 def minimize(objective: Callable, x0: ArrayLike, *, fmax: float = 0.01,
              max_steps: int = 2000, max_step: float = 0.2,
-             rigid: str = "none") -> MinimizationResult:
+             rigid: str = "none", optimizer: str = "fire") -> MinimizationResult:
     """Relax ``x0`` downhill until no atom feels more than ``fmax`` eV/A.
 
     A minimizer stops on *any* stationary point, a saddle included, because the
     force vanishes there too; symmetric starts sit on one exactly.  Use
     :func:`srxnkit.saddles.following.relax_with_mode_following` when the
     answer must be a minimum.
+
+    ``optimizer``: ``"fire"``, or ``"lbfgs"``, which takes about a third of the force calls.
+    A step of it that goes up is taken back and the next ones are at most half as long, up
+    to ``max_step`` again as the energy falls; one it loses goes on with FIRE.
     """
+    if optimizer not in OPTIMIZERS:
+        raise ValueError(f"optimizer must be one of {list(OPTIMIZERS)}")
     check_settings(positive=dict(max_step=max_step), not_negative=dict(fmax=fmax))
     obj = as_counted(objective, rigid)
     start = obj.calls
-    fire = Fire(max_step=max_step)
+    mover = Fire(max_step=max_step) if optimizer == "fire" else LimitedBFGS(
+        max_step=max_step, growth=2.0)
     x = np.asarray(x0, float).ravel().copy()
     energy, forces = obj(x)
     steps = 0
+    best, best_step = (energy, x, forces), 0
     while max_atom_norm(forces) > fmax and steps < max_steps:
-        x = fire.step(x, forces)
+        if isinstance(mover, LimitedBFGS):
+            if steps - best_step >= STALLED_STEPS:
+                energy, x, forces = best
+                mover = Fire(max_step=max_step)
+            elif energy > best[0] + RISEN_EV:
+                # the step there and back still teaches the curvature
+                mover.learn(x, forces)
+                energy, x, forces = best
+                mover.max_step *= 0.5
+            else:
+                mover.max_step = min(1.2 * mover.max_step, max_step)
+        x = mover.step(x, forces)
         energy, forces = obj(x)
         steps += 1
+        if energy < best[0]:
+            best, best_step = (energy, x, forces), steps
     return MinimizationResult(x=x, energy_eV=energy, forces=forces,
                               converged=max_atom_norm(forces) <= fmax,
                               steps=steps, force_calls=obj.calls - start)

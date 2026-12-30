@@ -36,11 +36,14 @@ from srxnkit.saddles.curvature import (
     lanczos_lowest,
     rotate_dimer,
 )
+from srxnkit.saddles.following import lowest_modes
 from srxnkit.saddles.objective import (
     CountedObjective,
     RigidProjector,
+    as_counted,
     rigid_basis,
 )
+from srxnkit.saddles.optimize import minimize
 from srxnkit.saddles.tracked_hessian import bofill_update
 
 
@@ -248,6 +251,65 @@ def test_a_descent_that_keeps_the_mirror_plane_is_continued_to_a_true_minimum():
         assert side.energy_eV == pytest.approx(-0.625, abs=1e-6)
         assert abs(side.x[1]) == pytest.approx(np.sqrt(0.5), abs=1e-4)
         assert side.escaped_saddles == 1
+
+
+def test_a_quick_descent_reaches_the_same_true_minimum_in_fewer_calls():
+    mode = np.array([1.0, 0.0, 0.0])
+    calls = {}
+    for optimizer, method in (("fire", "auto"), ("lbfgs", "krylov")):
+        sides = descend_from_saddle(
+            mirror_trap, np.zeros(3), mode, fmax=1e-6, optimizer=optimizer,
+            true_minima=FollowingSettings(fmax=1e-6, optimizer=optimizer,
+                                          curvature_method=method))
+        for side in sides.values():
+            assert side.converged and side.escaped_saddles == 1
+            assert side.energy_eV == pytest.approx(-0.625, abs=1e-6)
+        calls[optimizer] = sum(side.force_calls for side in sides.values())
+    assert calls["lbfgs"] < 0.5 * calls["fire"]
+
+
+def test_lbfgs_takes_back_a_step_that_went_up_and_gives_way_to_fire():
+    def soft_beside_stiff(x):
+        """A soft double well whose floor bends in a stiff direction."""
+        u = x[1] - 2.0 * x[0] ** 2
+        slope = 0.4 * x[0] * (x[0] ** 2 - 1.0)
+        return (0.1 * (x[0] ** 2 - 1.0) ** 2 + 20.0 * u * u,
+                -np.array([slope - 160.0 * u * x[0], 40.0 * u, 0.0]))
+
+    seen = []
+    def watched(x):
+        seen.append(soft_beside_stiff(x))
+        return seen[-1]
+
+    quick = minimize(watched, [0.05, 0.0, 0.0], fmax=1e-4, optimizer="lbfgs")
+    energies = np.array([e for e, _ in seen])
+    assert quick.converged and quick.x[:2] == pytest.approx([1.0, 2.0], abs=1e-3)
+    assert (np.diff(energies) > 1e-3).any()          # there was such a step
+    assert quick.force_calls < 0.5 * minimize(soft_beside_stiff, [0.05, 0.0, 0.0],
+                                              fmax=1e-4).force_calls
+    # an energy that never falls, as one with no digits left: FIRE goes on from the start
+    flat = minimize(lambda x: (0.0, -0.01 * np.asarray(x)), [1.0, 0.0, 0.0], fmax=1e-6,
+                    optimizer="lbfgs", max_step=1e-3, max_steps=5000)
+    assert flat.converged and flat.steps > 100
+    with pytest.raises(ValueError, match="optimizer"):
+        minimize(watched, np.zeros(3), optimizer="newton")
+
+
+def test_krylov_does_not_stop_beside_a_soft_mode():
+    """Lanczos sits still on a stiffer value while the soft negative one has hardly come
+    into its subspace; the residual says so."""
+    values = np.array([-0.05, 0.3, *np.linspace(5.0, 80.0, 28)])
+    q, _ = np.linalg.qr(np.random.default_rng(5).normal(size=(30, 30)))
+    objective = as_counted(_quadratic(q @ np.diag(values) @ q.T), "none")
+    x = np.zeros(30)
+    _, forces = objective(x)
+    missed = {}
+    for method in ("lanczos", "krylov"):
+        got = [lowest_modes(objective, x, forces, FollowingSettings(curvature_method=method),
+                            seed) for seed in range(60)]
+        missed[method] = sum(g[0][0] > -0.01 for g in got)
+        assert all(g[4] for g in got) and max(g[3] for g in got) <= 30
+    assert missed["krylov"] == 0 < missed["lanczos"]
 
 
 def rotor_on_top(x):

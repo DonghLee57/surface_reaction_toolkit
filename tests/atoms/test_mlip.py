@@ -21,6 +21,7 @@ from ase.constraints import FixAtoms
 from bound_precursors import TMA, bound
 
 from srxnkit.atoms import (
+    QUICK_DESCENT,
     RefinedPathArtifact,
     find_saddle,
     load_umlip,
@@ -234,7 +235,9 @@ def test_the_fast_hessian_spares_the_accurate_calculator(hop):
     calls = {}
     for name, fast in (("own", None), ("fast", EMT())):
         got = refine_barrier_with_calculator(step, _pulled(step["atoms"]), initial=initial,
-                                             final=final, fast_calculator=fast)
+                                             final=final, fast_calculator=fast,
+                                             descent_settings=QUICK_DESCENT)
+        assert got["trusted"] and max(s["force_calls"] for s in got["descent"].values()) < 45
         calls[name] = got["comparison"]["force_calls"], got["initial_barrier_eV"]
     assert calls["fast"][0]["saddle"] < calls["own"][0]["saddle"] / 2
     assert calls["fast"][0]["fast_hessian"] == 30 and calls["own"][0]["fast_hessian"] == 0

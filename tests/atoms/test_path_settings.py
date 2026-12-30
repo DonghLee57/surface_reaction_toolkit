@@ -14,13 +14,16 @@ pytest.importorskip("ase")
 from test_connected_path import TwoChannelRing, _on_ring
 
 from srxnkit.atoms import (
+    QUICK_DESCENT,
     ConnectedPathSettings,
     MinimumPathSettings,
     SaddleSearchSettings,
+    barrier_between,
     connected_path,
     find_saddle,
     minimum_energy_path,
 )
+from srxnkit.atoms import verify as atoms_verify
 from srxnkit.paths import NEBSettings
 from srxnkit.saddles import DimerSettings
 
@@ -60,6 +63,28 @@ def test_the_record_gives_the_saddle_of_the_keywords():
     assert out[0]["saddle"]["converged"]
     assert out[0]["provenance"]["args"] == out[1]["provenance"]["args"]
     assert out[0]["saddle"] == out[1]["saddle"] and out[0]["descent"] == out[1]["descent"]
+
+
+def test_every_search_descends_as_it_is_told(monkeypatch):
+    seen, descend = [], atoms_verify.descend_from_saddle
+
+    def watched(*args, **kwargs):
+        seen.append((kwargs["optimizer"], kwargs["true_minima"].curvature_method))
+        return descend(*args, **kwargs)
+
+    monkeypatch.setattr(atoms_verify, "descend_from_saddle", watched)
+    ends = _on_ring(-60), _on_ring(60)
+    band = dict(settings=NEBSettings(n_images=5, fmax=1e-2), refine="eigenvector")
+    start, along = _on_ring(20), _on_ring(21).positions - _on_ring(20).positions
+    for run in (lambda **how: minimum_energy_path(*ends, TwoChannelRing(), **band, **how),
+                lambda **how: connected_path(*ends, TwoChannelRing(), **band, **how),
+                lambda **how: barrier_between(*ends, TwoChannelRing(), **band, **how),
+                lambda **how: find_saddle(start, TwoChannelRing(), direction=along, **how)):
+        for how, expected in (({}, ("fire", "auto")),
+                              (dict(descent_settings=QUICK_DESCENT), ("lbfgs", "krylov"))):
+            seen.clear()
+            run(rigid="none", **how)
+            assert seen and set(seen) == {expected}
 
 
 @every("function, record", BOTH)

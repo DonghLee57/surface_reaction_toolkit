@@ -89,6 +89,8 @@ if TYPE_CHECKING:
     from ase import Atoms
     from ase.calculators.calculator import Calculator
 
+    from ..saddles import FollowingSettings
+
 __all__ = ["barrier_between", "connected_path"]
 
 KIND = "connected_path"
@@ -141,7 +143,7 @@ class _Search:
             self.exploration = explored_from(
                 graph, objective, self.kind, self.counted, (self.start, self.end),
                 opt.explore, opt.explore_atoms, self.explore_settings, opt.seed,
-                opt.explore_design)
+                opt.explore_design, opt.descent_settings)
 
     @property
     def _file(self) -> str:
@@ -164,7 +166,8 @@ class _Search:
             explore_design=opt.explore_design, lower_routes=opt.lower_routes,
             lower_tolerance_eV=opt.lower_tolerance_eV,
             permutation_invariant=opt.permutation_invariant, identity=opt.identity,
-            seed=opt.seed)
+            seed=opt.seed, descent_settings=None if opt.descent_settings is None else
+            asdict(opt.descent_settings))
 
     def next_cycle(self) -> dict | None:
         """The record of the next band to run, its attempt counted; ``None``
@@ -212,7 +215,8 @@ class _Search:
                 row["reason"] = saddle.reason or "no negative curvature"
                 continue
             row.update(admitted(self.graph, self.objective, self.kind, saddle, dict(
-                cycle=cycle["cycle"], pair=[a, b], image=int(index))))
+                cycle=cycle["cycle"], pair=[a, b], image=int(index)),
+                opt.descent_settings))
         cycle["force_calls"] = self.counted.calls - calls
         cycle["verdicts"] = [(v.id, v.severity.name) for v in report.verdicts
                              if v.severity >= Severity.WARN]
@@ -325,6 +329,7 @@ def connected_path(initial: Atoms, final: Atoms, calculator: Calculator | None =
                    permutation_invariant: bool = False, identity: str = "positions",
                    seed: int = 0, verify: bool = True, true_saddle: bool = True,
                    delta_A: float = 0.01, floor_meV: float = IMAGINARY_FLOOR_MEV,
+                   descent_settings: FollowingSettings | None = None,
                    workdir: str | Path | None = None, tag: str = "connected",
                    resume: bool = False,
                    options: ConnectedPathSettings | None = None) -> ConnectedPathArtifact:
@@ -333,7 +338,7 @@ def connected_path(initial: Atoms, final: Atoms, calculator: Calculator | None =
     ``initial`` and ``final`` are minima of the same atoms, as for
     :func:`minimum_energy_path`.  ``minima`` are more structures of these atoms
     to start the database with, taken to be minima (relax them first).
-    The settings, from ``settings`` to ``floor_meV``, are those of
+    The settings, from ``settings`` to ``descent_settings``, are those of
     :class:`~.path_settings.ConnectedPathSettings`, which says what each does;
     ``options`` gives them as one such record.
 
@@ -361,7 +366,7 @@ def connected_path(initial: Atoms, final: Atoms, calculator: Calculator | None =
         explore_design=explore_design, lower_routes=lower_routes,
         lower_tolerance_eV=lower_tolerance_eV, permutation_invariant=permutation_invariant,
         identity=identity, seed=seed, verify=verify, true_saddle=true_saddle,
-        delta_A=delta_A, floor_meV=floor_meV))
+        delta_A=delta_A, floor_meV=floor_meV, descent_settings=descent_settings))
     search = _Search(initial, final, calculator, active, rigid, minima, opt,
                      workdir, tag, resume)
     for _ in range(opt.max_cycles):
@@ -481,6 +486,7 @@ def barrier_between(initial: Atoms, final: Atoms, calculator: Calculator, *,
                     connect: bool = False, max_cycles: int = 10,
                     max_bands: int = MAX_BANDS, identity: str = "positions",
                     delta_A: float = 0.01, floor_meV: float = IMAGINARY_FLOOR_MEV,
+                    descent_settings: FollowingSettings | None = None,
                     tag: str = "step") -> StepRecord:
     """The barrier of the step from ``initial`` to ``final``, from one band or,
     with ``connect``, from the chain of steps through its intermediates.
@@ -497,7 +503,7 @@ def barrier_between(initial: Atoms, final: Atoms, calculator: Calculator, *,
     With ``connect``, :func:`connected_path`
     joins the endpoints, and the barrier is the chain's highest saddle above
     ``initial``. ``ts_atoms`` is then the saddle of the rate-limiting step.
-    ``active``, ``rigid`` and ``max_bands`` are as for
+    ``active``, ``rigid``, ``max_bands`` and ``descent_settings`` are as for
     :func:`minimum_energy_path`; ``identity`` is how minima are compared, in the band's descent check and
     in the chain (:func:`connected_path`).
 
@@ -512,7 +518,7 @@ def barrier_between(initial: Atoms, final: Atoms, calculator: Calculator, *,
     path = minimum_energy_path(initial, final, calculator, active=active, rigid=rigid,
                                settings=settings, refine=refine, identity=identity,
                                max_bands=max_bands, delta_A=delta_A,
-                               floor_meV=floor_meV, tag=tag)
+                               floor_meV=floor_meV, descent_settings=descent_settings, tag=tag)
     band = path["band"]
     reached = {side.get("reached") for side in (path.get("descent") or {}).values()}
     elementary = refine is not None and reached == {"initial", "final"}
@@ -537,7 +543,8 @@ def barrier_between(initial: Atoms, final: Atoms, calculator: Calculator, *,
                            settings=settings,
                            refine=refine or "dimer", max_cycles=max_cycles,
                            max_bands=max_bands, identity=identity, delta_A=delta_A,
-                           floor_meV=floor_meV, tag=f"{tag} connected")
+                           floor_meV=floor_meV, descent_settings=descent_settings,
+                           tag=f"{tag} connected")
     out["chain"] = chain
     record = chain.get("chain")
     if record is None:

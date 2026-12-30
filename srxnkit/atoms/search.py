@@ -69,6 +69,8 @@ if TYPE_CHECKING:
     from ase import Atoms
     from ase.calculators.calculator import Calculator
 
+    from ..saddles import FollowingSettings
+
 __all__ = [
     "INTERPOLATIONS",
     "MAX_BANDS",
@@ -118,7 +120,9 @@ def _path_arguments(options: MinimumPathSettings, string_record, refine_settings
         max_bands=options.max_bands, true_saddle=options.true_saddle,
         refine_settings=None if options.refine is None else asdict(refine_settings),
         verify=options.verify, descend=options.descend, identity=options.identity,
-        delta_A=options.delta_A, floor_meV=options.floor_meV)
+        delta_A=options.delta_A, floor_meV=options.floor_meV,
+        descent_settings=None if options.descent_settings is None else
+        asdict(options.descent_settings))
 
 
 def minimum_energy_path(initial: Atoms, final: Atoms,
@@ -134,6 +138,7 @@ def minimum_energy_path(initial: Atoms, final: Atoms,
                         verify: bool = True, descend: bool = True,
                         identity: str = "positions", true_saddle: bool = True,
                         delta_A: float = 0.01, floor_meV: float = IMAGINARY_FLOOR_MEV,
+                        descent_settings: FollowingSettings | None = None,
                         workdir: str | Path | None = None, tag: str = "path",
                         options: MinimumPathSettings | None = None) -> PathArtifact:
     """A climbing-image band between two minima, and the saddle at its top.
@@ -147,7 +152,7 @@ def minimum_energy_path(initial: Atoms, final: Atoms,
     ``final`` is unwrapped across periodic boundaries onto ``initial`` (and,
     for a free molecule, rotated onto it) before anything is interpolated.
     ``images`` replaces the interpolation.  The settings, from ``settings`` to
-    ``floor_meV``, are those of :class:`~.path_settings.MinimumPathSettings`,
+    ``descent_settings``, are those of :class:`~.path_settings.MinimumPathSettings`,
     which says what each does; ``options`` gives them as one such record.
 
     A band with several maxima crosses intermediates: only the highest is
@@ -166,7 +171,8 @@ def minimum_energy_path(initial: Atoms, final: Atoms,
         settings=settings, interpolation=interpolation, relabel=relabel,
         string_settings=string_settings, refine=refine, refine_settings=refine_settings,
         refine_start=refine_start, max_bands=max_bands, verify=verify, descend=descend,
-        identity=identity, true_saddle=true_saddle, delta_A=delta_A, floor_meV=floor_meV))
+        identity=identity, true_saddle=true_saddle, delta_A=delta_A, floor_meV=floor_meV,
+        descent_settings=descent_settings))
     objective, kind, counted = search_setup(initial, calculator, active, rigid)
     auto = isinstance(opt.relabel, str) and opt.relabel == "auto"
     final, movable, relabel_record = prepared_final(
@@ -200,7 +206,7 @@ def minimum_energy_path(initial: Atoms, final: Atoms,
         endpoints={"initial": initial, "final": final_aligned}, delta_A=opt.delta_A,
         floor_meV=opt.floor_meV, tag=tag, settings_fmax=fine.fmax,
         identity=opt.identity, true_saddle=opt.true_saddle,
-        endpoint_energies=endpoint_energies)
+        endpoint_energies=endpoint_energies, descent_settings=opt.descent_settings)
     report.add(saddle_above_ends(
         {k: saddle.energy_eV - e for k, e in endpoint_energies.items()}, tag))
     artifact = artifact_record(

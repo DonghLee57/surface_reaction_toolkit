@@ -191,13 +191,15 @@ def written_band(workdir: str | Path, tag: str, cycle: int,
 
 
 def admitted(graph: ConnectionGraph, objective: AtomsObjective, kind: str,
-             saddle: SaddleResult, record: dict) -> dict:
+             saddle: SaddleResult, record: dict,
+             descent_settings: FollowingSettings | None = None) -> dict:
     """``saddle`` (converged, negative curvature) into ``graph``: descended both
     ways, the minima reached added. Returns what happened, for the record."""
     known = graph.find_saddle(saddle.x)
     if known is not None:
         return dict(saddle=known, reason="already known")
-    sides = descend_and_match(objective, saddle, rigid=kind, endpoints=None)["results"]
+    sides = descend_and_match(objective, saddle, rigid=kind, endpoints=None,
+                              settings=descent_settings)["results"]
     if not all(r.converged for r in sides.values()):
         return dict(reason="a descent did not converge")
     k = len(graph.saddles)
@@ -266,7 +268,8 @@ def _early_stops(history) -> dict:
 def explored_from(graph: ConnectionGraph, objective: AtomsObjective, kind: str,
                   counted: CountedObjective, origins: Iterable[int], searches: int,
                   push_atoms: Iterable[int] | None, settings: ARTnSettings, seed: int,
-                  design: str = "random") -> list:
+                  design: str = "random",
+                  descent_settings: FollowingSettings | None = None) -> list:
     """``searches`` ARTn events from each minimum in ``origins``; every saddle
     found descended into ``graph``. One record per search.
 
@@ -308,7 +311,8 @@ def explored_from(graph: ConnectionGraph, objective: AtomsObjective, kind: str,
                 row["reason"] = saddle.reason or "no negative curvature"
             else:
                 row.update(admitted(graph, objective, kind, saddle,
-                                    dict(explored_from=int(origin), seed=int(k))))
+                                    dict(explored_from=int(origin), seed=int(k)),
+                                    descent_settings))
             if planner is not None:
                 planner.record(direction, converged=good,
                                energy_eV=saddle.energy_eV if good else None,
