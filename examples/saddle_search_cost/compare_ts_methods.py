@@ -1,8 +1,8 @@
 """Searches for a saddle on the surface itself against searches on four kinds of
 surrogates of it: evaluations, errors, the surrogate's own time, and when each pays.
 
-    python benchmarks/compare_ts_methods.py [--group GROUP ...] [--starts N] [--jobs N]
-                                            [--cases CASE ...] [--json FILE] [--tables FILE ...]
+    python examples/saddle_search_cost/compare_ts_methods.py [--group GROUP ...]
+        [--starts N] [--jobs N] [--cases CASE ...] [--json FILE] [--tables FILE ...]
 
 Groups: ``development`` (Muller-Brown, the only surface settings were chosen on),
 ``analytic`` (Wolfe-Quapp, LEPS), ``coupled`` (a curved valley through 10, 30 and 60

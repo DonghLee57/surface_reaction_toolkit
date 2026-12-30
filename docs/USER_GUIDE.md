@@ -711,9 +711,17 @@ process it started.  *Open Result* shows its verdicts, table and structures.
 | `surface_sites_and_sterics` | `surfaces.find_adsorption_sites`, `find_dangling_bonds` or `find_groups`; `coordination_numbers`, `buried_volume`, `evaluate_precursor_blocking` | `structure` |
 | `place_adsorbates` | `surfaces.adsorption_candidates`, `bidentate_candidates`, `dissociated_candidates` or `coverage_candidates` | `candidates`, `first` |
 | `reaction_network` | `networks.half_reaction_network`, `coreactant_network`, `decomposition_network` or `gas_phase_network`; `geometry.network_structures` | `structures` |
+| `network_barriers` | `networks.released_molecules`, `realize_network`, `prune`, `network_bands`, or `realize_gas_network` and `gas_network_bands`; `refine_network_bands` | `states`, when any is a minimum |
 | `relax_structures` | `surfaces.relax_candidates` when the clean slab is given, else `atoms.relax_to_minimum` | `relaxed`, `lowest` |
 | `minimum_energy_path` | `atoms.minimum_energy_path`, `atoms.refine_barrier_with_calculator` | `band`, `saddle`, `initial`, `final` |
 | `export_handoff` | `export.msdep_handoff` | none: `data/handoff.json` |
+
+`network_barriers` comes after a `reaction_network` of the same workflow.  Its table has a row
+for each step: `sound` says whether the barrier can be used, `outcome` what the number is or
+why there is none.  `level_change_eV` is between the relaxed states, the by-products far away.
+A surface step that only brings a molecule near gets no band.  The bands and saddles found are
+in `structures/`, written as they are done.  It takes long: with *Bands* off it stops at the
+energies of the states, which show what is worth a band.
 
 A workflow is a JSON file, from *Export workflow.json* or written by hand:
 

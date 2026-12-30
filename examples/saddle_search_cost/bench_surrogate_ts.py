@@ -1,8 +1,8 @@
 """How many evaluations a saddle takes: bands and saddle searches on the true surface
 against the same on a Gaussian process.
 
-    python benchmarks/bench_surrogate_ts.py [--group GROUP ...] [--seeds N] [--jobs N]
-                                            [--json FILE] [--tables FILE ...]
+    python examples/saddle_search_cost/bench_surrogate_ts.py [--group GROUP ...]
+        [--seeds N] [--jobs N] [--json FILE] [--tables FILE ...]
 
 Groups: ``development`` (Muller-Brown, on which the settings were chosen), ``analytic``
 (LEPS and Wolfe-Quapp), ``priors`` (how good the cheap surface has to be), ``ablation``,
@@ -32,7 +32,7 @@ for _name in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
 
 import numpy as np
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 
 import model_surfaces as surfaces

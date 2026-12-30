@@ -1,7 +1,7 @@
 # Four surrogates and three direct searches for a saddle
 
 What the linear models of `srxnkit.surrogate` do beside its Gaussian process, and both beside
-the searches on the surface itself.  Every table is printed by `benchmarks/compare_ts_methods.py`.
+the searches on the surface itself.  Every table is printed by `examples/saddle_search_cost/compare_ts_methods.py`.
 The Gaussian process alone, its equations and its ablations are in `surrogate_ts_report.md`.
 
 ## Summary
@@ -102,9 +102,9 @@ curvature, its stationary point is within 0.1 A and the energy is above both end
 
 ## 4. How it was measured
 
-    python benchmarks/compare_ts_methods.py --group analytic coupled emt size --json FILE
-    python benchmarks/compare_ts_methods.py --group learning scaling
-    python benchmarks/compare_ts_methods.py --tables FILE
+    python examples/saddle_search_cost/compare_ts_methods.py --group analytic coupled emt size --json FILE
+    python examples/saddle_search_cost/compare_ts_methods.py --group learning scaling
+    python examples/saddle_search_cost/compare_ts_methods.py --tables FILE
 
 - **Surfaces**: Wolfe-Quapp (3 paths) and LEPS on a line (three coordinates, one of them a spring) and in space (9);
   a double well whose valley bends through 10, 30 and 60 coordinates, `E = 0.5 (s^2 - 1)^2 + sum_i k_i (y_i - c_i s^2)^2 / 2`,

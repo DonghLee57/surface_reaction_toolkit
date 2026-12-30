@@ -830,7 +830,7 @@ band and saddle with 7net-nano, then `refine_barrier_with_calculator` with 7net-
 
 ## C28: saddles on a Gaussian process
 
-Model surfaces and metal adatoms (EMT), `benchmarks/bench_surrogate_ts.py`; the numbers are
+Model surfaces and metal adatoms (EMT), `examples/saddle_search_cost/bench_surrogate_ts.py`; the numbers are
 in `docs/surrogate_ts_report.md`.
 
 | No. | Where | What went wrong | Cause | What was done | Held by | State |
@@ -1023,3 +1023,25 @@ for all of the 4 wrong ones.
   from all three.
 - **The lengths above are of before F152**: H2 was then at 1.21 times its radii and is now at 1.01
   times its own length, so the first length no longer has to be above 1.21 for it.
+
+## C39: a cancelled job that reads as failed
+
+| No. | Where | What went wrong | Cause | What was done | Held by | State |
+|---|---|---|---|---|---|---|
+| F154 | `studio_jobs.JobManager.cancel` | the status of a cancelled job was `FAILED`, once on CI (Linux) | found: the signal goes to the run and its worker processes at once; when they end first, the run takes it for an error and writes so. The CI log does not have the run's own, so that this was the order there is inferred | a run that is cancelled before it has said how it ended is recorded as `CANCELLED`, whatever it writes after; one that had failed or succeeded stays as it is. With the workers ended first on purpose, 11 of 12 runs failed before and none of 12 after | `test_a_run_that_failed_by_being_cancelled_was_cancelled` | fixed |
+
+- **The log and the results of such a run still say that a worker process ended**: they are written by
+  the run, which could not know.
+
+## C40: the barriers of a network from the studio
+
+| No. | Where | What went wrong | Cause | What was done | Held by | State |
+|---|---|---|---|---|---|---|
+| F155 | `studio_tasks.reaction_network`, `side="bottom"` | the states of the lower side were built with the gas above | found: `network_structures` was called without `normal` | the side is passed on | `test_a_network_on_the_lower_side_is_built_below` | fixed |
+| F156 | `paths.spline_maximum`, from a band of a network | "index must be an interior image" instead of a band that says it has no top inside | not looked into: seen for HCl + Br on Morse pairs of equal depth (4.4 eV, valence penalty 3 eV), five images | the step is listed as failed with this error, and the others go on | none | open |
+
+- **By-products**: `realize_network` needs a structure of each, which a page has no way to ask for;
+  they are taken from the end of the step that makes them.
+- **No toy network here gave a barrier of one band**: the test of a sound one goes through a chain of
+  steps, and that of the refinement takes a band as if it were one step.
+- **Only toy potentials and EMT were run**: no network of a real precursor with a machine-learned one.

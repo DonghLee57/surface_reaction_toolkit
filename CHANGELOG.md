@@ -4,6 +4,11 @@
 
 ### Added
 
+- `network_barriers`, a step of the workflows and of *Run* in `srxnkit.studio`: the states of a
+  network relaxed and a band on each of its steps, with the reason where there is no barrier. The
+  hand-off file takes the energies.
+- `networks.released_molecules`: a structure of each by-product of a network, which
+  `realize_network` and `network_bands` need.
 - `atoms.end_relations`: what a descent that missed its end has reached. Each side in `descent`
   has a `relation` to the end it is `related_to` (`"same"`, `"symmetric"`, `"same_sites"`,
   `"same_bonds"`, `"different"`, `"undecided"`), its `energy_over_end_eV` and its `positions_A`;
@@ -32,11 +37,11 @@
   Cartesian coordinates or inverse distances, alone or on top of a cheap potential, and a
   search for a saddle on it, a band and then a saddle walk, that computes one structure a
   round. `atoms.surrogate_transition_state` for ASE structures.
-  `benchmarks/bench_surrogate_ts.py`, `docs/surrogate_ts_report.md`.
+  `examples/saddle_search_cost/bench_surrogate_ts.py`, `docs/surrogate_ts_report.md`.
 - `surrogate.SurrogateModel`, what every learned surface has, and three linear ones beside the
   Gaussian process: random Fourier features, splines and products of coordinates, and a
   correction of the last layer of a cheap network. `surrogate_saddle_search(model=...)`
-  takes any of them. `benchmarks/compare_ts_methods.py`,
+  takes any of them. `examples/saddle_search_cost/compare_ts_methods.py`,
   `docs/surrogate_ts_benchmark_report.md`.
 - `examples/lit_01` to `lit_05`: published counts, buried volumes, mechanisms and barriers
   beside those of srxnkit, with the source of every expected value
@@ -157,6 +162,10 @@
 
 ### Fixed
 
+- The step `reaction_network` of a workflow built the states of the lower side of a slab
+  (`side="bottom"`) with the gas above.
+- A job of the studio that is cancelled is recorded as cancelled. On Linux and macOS it could read
+  as failed, when the end of its worker processes reached the run before its own.
 - `interpolation="fragments"`, and `"idpp"` where its images are not sound, stopped with
   `ValueError` when every atom counts as substrate, as a metal atom on its own metal does. The
   images are then straight, polished by IDPP and checked as the others.

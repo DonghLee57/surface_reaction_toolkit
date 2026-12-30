@@ -48,6 +48,7 @@ from ..geometry.state_structures import (
     held_ids,
     ids_of,
     molecule_of,
+    network_structures,
     placement_verdict,
     reads_metal_surface_bonds,
     species_of,
@@ -55,6 +56,7 @@ from ..geometry.state_structures import (
     taken_molecule,
 )
 from ..graphs.bonds import bond_pairs
+from ..graphs.relabeling import whole_piece
 from ..numerics import calculator_workers, parallel_tree, settings_from
 from ..reactions import NetworkState, species_names
 from ..saddles import FollowingSettings
@@ -66,6 +68,7 @@ from .compute_shared import (
     BandEnds,
     artn_coverage,
     artn_saddles,
+    atom_subset,
     edge_bands,
     explored,
     own_calculator,
@@ -79,7 +82,7 @@ from .network_settings import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable
+    from collections.abc import Callable, Iterable, Mapping
     from pathlib import Path
 
     from ase import Atoms
@@ -321,6 +324,61 @@ def _gas_molecules(network, molecules: dict) -> dict:
                          "each by-product as {formula: Atoms}, each isomer under "
                          "a name of its own")
     return out
+
+
+def released_molecules(network: ReactionNetwork, slab: Atoms, molecules: dict, *,
+                       normal: float = 1.0, structures: Mapping | None = None) -> dict:
+    """``molecules`` with a structure of every other one the steps of ``network`` release,
+    for :func:`realize_network` and :func:`network_bands`.
+
+    A by-product is taken from the end of a step that makes it, the atoms it is of put
+    together there and lifted off, and named by its formula, a second isomer with a number
+    after it.  Nothing is relaxed.  ``slab``, ``molecules`` and ``normal`` are as in
+    :func:`realize_network`; ``structures`` is what
+    :func:`~srxnkit.geometry.network_structures` returned, built here without it.  One that
+    comes out with other bonds in every step is left out, and :func:`realize_network` then
+    says which is missing.
+    """
+    out = dict(molecules)
+    if structures is None:
+        structures = network_structures(network, slab, molecules, normal=normal)
+    metal_bonds = dict(allow_metal_surface_bonds=reads_metal_surface_bonds(network))
+    known = {species_of(atoms) for atoms in out.values()}
+    for e in network.edges:
+        source = network.states[e.source]
+        had = source.ledger
+        new = {k for k, n in network.states[e.target].ledger.items()
+               if n > had.get(k, 0) and k not in known}
+        if not new or e.source not in structures:
+            continue
+        _, _, before, after = network.moves(e.source, e.target)[0]
+        atoms, ids, _ = build_structure(
+            structures[e.source]["atoms"], source, before, network.framework,
+            molecule=molecule_of(taken_molecule(source, after), molecules), normal=normal,
+            lift_A=LIFT_A, fixed_ids=fixed_ids(slab), **metal_bonds)
+        for piece in before.components():
+            if piece & set(network.framework):
+                continue
+            molecule = _piece_alone(atoms, ids, piece, before.bonds)
+            species = species_of(molecule)
+            if species in new and species not in known:
+                known.add(species)
+                name, n = species.formula, 2
+                while name in out:
+                    name, n = f"{species.formula}_{n}", n + 1
+                out[name] = molecule
+    return out
+
+
+def _piece_alone(atoms, ids, piece, bonds) -> Atoms:
+    """The atoms of ``piece`` by themselves, not cut by the edge of the cell."""
+    alone, kept = atom_subset(atoms, ids, piece)
+    row = {i: k for k, i in enumerate(kept)}
+    x = whole_piece(alone.get_positions(), range(len(kept)), [
+        (row[i], row[j]) for i, j in bonds if i in row and j in row], atoms.cell.array, atoms.pbc)
+    if x is not None:
+        alone.set_positions(x)
+    return alone
 
 
 def _with_molecule(source: NetworkState, molecule, base: int) -> NetworkState:

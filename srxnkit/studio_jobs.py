@@ -287,6 +287,10 @@ class JobManager:
         with self._lock:
             job.seen = read_status(job.out) or job.seen
             job.status, job.ended = str(job.seen.get("status")), time.monotonic()
+            if job.cancelled and job.status == "FAILED":
+                # its worker processes were ended before it was, which it took for an error
+                job.status, job.seen = "CANCELLED", {**job.seen, "error": None}
+                self._note(job)
             if job.status not in FINAL:                        # it did not come to say
                 job.status = "CANCELLED" if job.cancelled else "FAILED"
                 job.error = None if job.cancelled else \
@@ -334,7 +338,8 @@ class JobManager:
                 job.status, job.cancelled = "CANCELLED", True
                 self._note(job)
             running = job.status == "RUNNING"
-            job.cancelled |= running
+            # a run that has said how it ended was not ended by this
+            job.cancelled |= running and job.seen.get("status") not in FINAL
         if running:
             job.programs.end()
             job.watcher.join(GONE_S)
