@@ -59,18 +59,22 @@ def _turning_branches(piece: set, holding: set, neighbors) -> dict:
     return {i: b for _, b, branch in sorted(branches, key=lambda v: v[:2]) for i in branch}
 
 
-def touching_atoms(slab: Atoms, root: NetworkState, ids: Iterable[int]) -> TouchingAtoms:
+def touching_atoms(slab: Atoms, root: NetworkState, ids: Iterable[int], *,
+                   slack_A: float = 0.0) -> TouchingAtoms:
     """Which of ``ids`` -- ligands and surface groups of ``slab``, whose bonds ``root`` has --
     reach each other as each piece turns about the atom that holds it.
 
     A piece is what ``ids`` are joined into without the metals.  An atom ``i`` of one that a
     single atom ``p`` ties to the rest gets as far from ``p`` as it is now, so ``i`` and ``j``
     touch when their ``p`` are no farther apart than those two lengths and the two van der
-    Waals radii.  Which way a ligand happens to point does not matter, and nothing is left to
-    choose.  A piece tied at several atoms does not turn, but what hangs from it by one bond
-    does, about the atom that this bond ends at (:func:`_turning_branches`); its other atoms
-    reach from where they are.  Metals, elements without a radius, and pieces tied to nothing
-    are left out."""
+    Waals radii, plus ``slack_A`` (angstrom, non-negative, for anchor flexing in a
+    transition state).  Which way a ligand happens to point does not matter, and nothing is
+    left to choose.  A piece tied at several atoms does not turn, but what hangs from it by
+    one bond does, about the atom that this bond ends at (:func:`_turning_branches`); its
+    other atoms reach from where they are.  Metals, elements without a radius, and pieces
+    tied to nothing are left out."""
+    if slack_A < 0.0 or not np.isfinite(slack_A):
+        raise ValueError(f"slack_A must be finite and non-negative, not {slack_A}")
     ids = {int(i) for i in ids if not is_metal(root.symbols[int(i)])}
     pivot, held_by = {}, {}
     for piece in connected_pieces(sorted(ids), [b for b in root.bonds if ids.issuperset(b)]):
@@ -95,7 +99,7 @@ def touching_atoms(slab: Atoms, root: NetworkState, ids: Iterable[int]) -> Touch
     span = (np.linalg.norm(minimum_image(x[atoms] - at, cell, pbc), axis=-1)
             + [radius[root.symbols[i]] for i in atoms])
     apart = np.linalg.norm(minimum_image(at[None] - at[:, None], cell, pbc), axis=-1)
-    near = apart <= span[:, None] + span[None]
+    near = apart <= span[:, None] + span[None] + float(slack_A)
     np.fill_diagonal(near, False)
     return TouchingAtoms({i: frozenset(atoms[b] for b in np.flatnonzero(near[a]))
                           for a, i in enumerate(atoms)}, held_by)

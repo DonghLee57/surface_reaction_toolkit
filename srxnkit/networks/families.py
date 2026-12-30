@@ -37,7 +37,7 @@ from ..reactions import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Mapping
 
     from ase import Atoms
 
@@ -65,7 +65,8 @@ ORGANIC_ELEMENTS = frozenset({"H", "C", "N", "O", "F", "S", "Cl", "Br", "I"})
 def bond_change_families(molecules: Iterable[Molecule] = (), *, reach: int,
                          max_doses: int | dict = 1, bimolecular: bool = False,
                          allow_radicals: bool = False,
-                         divalent: Iterable[str] = ()) -> list:
+                         divalent: Iterable[str] = (),
+                         max_bonds: Mapping[str, int] | None = None) -> list:
     """The one family that stands for all templates of the same ``reach``.
 
     A template counts from the metal to the atom it binds; a bond change
@@ -74,7 +75,7 @@ def bond_change_families(molecules: Iterable[Molecule] = (), *, reach: int,
     """
     common = dict(reach=reach + 2, bimolecular=bimolecular,
                   extra_unpaired=2 if allow_radicals else 0,
-                  divalent=frozenset(divalent))
+                  divalent=frozenset(divalent), max_bonds=max_bonds)
     if not isinstance(max_doses, dict):
         return [BondChange(molecules=tuple(molecules), max_doses=max_doses, **common)]
     return [BondChange(molecules=(m,), max_doses=int(max_doses.get(m.formula, 1)), **common)

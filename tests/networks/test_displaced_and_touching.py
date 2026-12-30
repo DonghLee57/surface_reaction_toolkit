@@ -121,3 +121,46 @@ def test_what_hangs_from_an_atom_held_at_several_places_turns():
         # an atom whose piece has changed is not where it was
         changed = root.edit(break_=[(0, 5)])
         assert not touch.joined(changed, 2, 2 + n)
+
+
+def test_ligands_that_do_not_quite_meet_do_with_slack():
+    size = len(molecule("CH3OH"))
+    atoms, root = _two_methoxides(5.2)
+    metals = {i for i, s in root.atoms if s == "Ti"}
+    (donor,) = (i for i, s in root.atoms if s == "O" and i >= size)
+    for slack_A, meet in ((0.0, False), (0.8, True)):
+        net = enumerate_network(
+            root, [BondChange(breaks=1, forms=1, reach=3)], framework=metals, max_depth=1,
+            touching_atoms=touching_atoms(atoms, root, root.symbols, slack_A=slack_A))
+        assert any(root.symbols[j] == "H" for s in net.states.values()
+                   for j in s.neighbors[donor]) is meet
+    for wrong in (-0.1, float("nan"), float("inf")):
+        with pytest.raises(ValueError, match="slack_A"):
+            touching_atoms(atoms, root, root.symbols, slack_A=wrong)
+
+
+def test_a_metal_takes_no_more_bonds_than_it_is_given():
+    slab, roles = _silanol()
+    chloride = Atoms("TiCl4", positions=[[0, 0, 0], [1.25, 1.25, 1.25], [-1.25, -1.25, 1.25],
+                                         [-1.25, 1.25, -1.25], [1.25, -1.25, -1.25]])
+    most = {}
+    for limit in (None, {"Ti": 4}):
+        net = half_reaction_network(slab, chloride, families="bond_change", max_depth=1,
+                                    roles=roles, max_bonds=limit)
+        most[bool(limit)] = max(len(s.neighbors[i]) for s in net.states.values()
+                                for i, e in s.atoms if e == "Ti")
+    assert most[False] > 4 and most[True] == 4
+
+
+def test_settings_that_would_do_nothing_are_refused():
+    slab, roles = _silanol()
+    changes = dict(families="bond_change")
+    for wrong, match in ((dict(changes, touching_slack_A=0.5), "touching=True"),
+                         (dict(changes, touching=True, touching_slack_A=float("nan")), "finite"),
+                         (dict(changes, touching=True, touching_slack_A=-0.5), "finite"),
+                         (dict(max_bonds={"Ti": 4}), "max_bonds needs"),
+                         (dict(families=[BondChange()], max_bonds={"Ti": 4}), "max_bonds needs"),
+                         (dict(changes, max_bonds={"Ti": 0}), "whole numbers"),
+                         (dict(changes, max_bonds={"Ti": 4.5}), "whole numbers")):
+        with pytest.raises(ValueError, match=match):
+            half_reaction_network(slab, molecule("NH3"), roles=roles, **wrong)
