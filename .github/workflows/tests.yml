@@ -52,6 +52,9 @@ jobs:
       - run: python -m pip install build
       - run: python -m build
       - run: |
+          python -m venv /tmp/from-source      # as a user does, from the source with pip alone
+          /tmp/from-source/bin/pip install .
+          cd /tmp && /tmp/from-source/bin/python -c "import srxnkit.studio.server as s; assert s.PAGE.is_file() and 'site-packages' in s.__file__" && cd -
           python -m venv /tmp/pkg-check
           /tmp/pkg-check/bin/python -m pip install dist/*.whl
           /tmp/pkg-check/bin/python -c "import pathlib, srxnkit; root = pathlib.Path(srxnkit.__file__).parent; assert (root / 'studio' / 'page.html').is_file(); assert (root / 'numerics' / 'kernels.cpp').is_file(); print('srxnkit', srxnkit.__version__)"

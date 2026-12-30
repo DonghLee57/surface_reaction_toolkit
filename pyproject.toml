@@ -1,6 +1,7 @@
+# pip fetches this by itself when it installs; nothing has to be there before
 [build-system]
-requires = ["setuptools>=69"]
-build-backend = "setuptools.build_meta"
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
 
 [project]
 name = "srxnkit"
@@ -38,14 +39,15 @@ Changelog = "https://github.com/DonghLee57/surface_reaction_toolkit/blob/main/CH
 [project.scripts]
 srxnkit-studio = "srxnkit.studio.server:main"
 
-[tool.setuptools.dynamic]
-version = {attr = "srxnkit.__version__"}
+[tool.hatch.version]
+path = "srxnkit/__init__.py"
 
-[tool.setuptools.packages.find]
-include = ["srxnkit*"]
+# every file of the package that git does not ignore, the page and the C++ source too
+[tool.hatch.build.targets.wheel]
+packages = ["srxnkit"]
 
-[tool.setuptools.package-data]
-srxnkit = ["numerics/kernels.cpp", "studio/page.html"]
+[tool.hatch.build.targets.sdist]
+only-include = ["srxnkit", "tests", "CHANGELOG.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

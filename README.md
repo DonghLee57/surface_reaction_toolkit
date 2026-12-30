@@ -78,12 +78,19 @@ imports it. The names meant for it are in the
 
 ## Install
 
-Python 3.10 or later:
+Python 3.10 or later, with pip and git:
+
+    pip install "git+https://github.com/DonghLee57/surface_reaction_toolkit.git"
+
+This brings numpy, scipy, ase, spglib and networkx. With extras, here the figures:
+
+    pip install "srxnkit[plot] @ git+https://github.com/DonghLee57/surface_reaction_toolkit.git"
+
+To run the examples or change the code, from a copy of the repository:
 
     git clone https://github.com/DonghLee57/surface_reaction_toolkit.git
     cd surface_reaction_toolkit
-    python -m pip install -e .              # numpy, scipy, ase, spglib, networkx
-    python -m pip install -e ".[dev]"       # also the tests and ruff
+    pip install -e ".[plot]"                # or ".[dev]" for the tests and ruff
 
 The `plot` extra adds pictures of structures, and `draw` structural formulas. The
 `accel` extra (pybind11) and a C++17 compiler build the optional kernels, 6 to 18
