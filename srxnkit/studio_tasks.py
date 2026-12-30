@@ -1,8 +1,9 @@
 """What each step of a workflow does (:data:`srxnkit.studio_workflow.TASKS`).
 
 :data:`RUNS` maps the name of a task to a function ``(files, given)``.  ``files``, a
-:class:`StepFiles`, reads and writes structures, takes the verdicts and says how far it is;
+:class:`~srxnkit.studio_files.StepFiles`, reads and writes structures, takes the verdicts and says how far it is;
 ``given`` are the checked parameters.  A function returns what goes into ``results.json``.
+Those of networks are in :mod:`srxnkit.studio_network`.
 The functions only call the library: what is computed, and what is trusted, is decided
 there.
 """
@@ -10,56 +11,23 @@ there.
 from __future__ import annotations
 
 import json
-from collections import Counter
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any, Protocol
+from typing import Any
 
 import numpy as np
 from ase import Atoms
 
-from .validation.verdicts import GuardReport, Severity, Verdict
+from .studio_files import StepFiles, loaded_calculator
+from .studio_network import network_barriers, network_steps, reaction_network
+from .validation.verdicts import Severity, Verdict
 
-__all__ = ["RUNS", "StepFiles", "export_handoff", "generate_slabs", "minimum_energy_path",
-           "place_adsorbates", "reaction_network", "relax_structures",
-           "surface_sites_and_sterics"]
+__all__ = ["RUNS", "export_handoff", "generate_slabs", "minimum_energy_path",
+           "place_adsorbates", "relax_structures", "surface_sites_and_sterics"]
 
 #: two minima of one composition are one when they fit on each other and differ by less, eV
 SAME_ENERGY_EV = 0.01
-
-
-class StepFiles(Protocol):
-    """What a task is given beside its parameters."""
-
-    report: GuardReport
-    #: what :func:`srxnkit.atoms.load_umlip` says of each calculator used
-    potentials: list
-    #: what each step before kept for a later one, ``{number of the step: (task, record)}``
-    kept: dict
-    #: the number of this step, and the folder of the results
-    step: int
-    out: Path
-
-    def say(self, text: str) -> None:
-        """A line of the log."""
-
-    def structure(self, value: str) -> Atoms:
-        """The one structure ``value`` names."""
-
-    def structures(self, value: str) -> list:
-        """Every frame of what ``value`` names."""
-
-    def output(self, name: str, atoms: Atoms | list) -> str:
-        """Write a structure, or the frames of a list, for the steps after; its path below
-        :attr:`out`."""
-
-    def rows(self, rows: Sequence[Mapping]) -> None:
-        """Rows of the main table."""
-
-    def data(self, name: str) -> Path:
-        """Where the data file ``name`` goes."""
 
 
 def _bulk(files: StepFiles, given: Mapping) -> Atoms:
@@ -212,101 +180,6 @@ def place_adsorbates(files: StepFiles, given: Mapping) -> dict:
     return dict(mode=mode, slab_atoms=len(slab), arrangements=arrangements, candidates=records)
 
 
-def _generated_network(files: StepFiles, given: Mapping) -> tuple:
-    """``(network, structure of its start, molecules by formula)``."""
-    from . import networks
-    from .graphs.roles import attach_roles
-    molecules = [files.structure(given[n]) for n in ("molecule", "second_molecule") if n in given]
-    families = None if given["families"] == "default" else given["families"]
-    shared = dict(families=families, max_depth=given["max_depth"], max_states=given["max_states"])
-    if given["mode"] == "gas_phase":
-        from .networks.compute_gas import reactant_structure
-        return (networks.gas_phase_network(
-            *molecules, allow_radicals=given["include_radicals"],
-            divalent=tuple(given.get("divalent", ())), **shared),
-            reactant_structure(molecules), {})
-    slab = files.structure(given["slab"])
-    if not given["use_roles"]:
-        slab = attach_roles(slab, None)
-    center = given.get("center")
-    if given["mode"] == "decomposition":
-        if center is not None and center.isdecimal():
-            center = int(center)
-        return networks.decomposition_network(
-            slab, center=center, include_radicals=given["include_radicals"], **shared), slab, {}
-    molecule = molecules[0]
-    shared.update(side=given["side"], reach_A=given.get("reach_A"))
-    if given["mode"] == "half_reaction":
-        network = networks.half_reaction_network(slab, molecule, group=given["group"], **shared)
-    else:
-        network = networks.coreactant_network(slab, molecule, center=center or "Al", **shared)
-    return network, slab, {molecule.get_chemical_formula(): molecule}
-
-
-def _state_structures(files: StepFiles, given: Mapping, network: Any, start: Atoms,
-                      molecules: dict) -> dict:
-    """Write a structure of each state; ``{key: whether it has the bonds of its state}``."""
-    from .geometry import network_structures
-    built = network_structures(network, start, molecules, n_workers=given["n_workers"])
-    frames = []
-    for key, made in built.items():
-        frame = made["atoms"].copy()
-        frame.info.update(state=network.describe(key), depth=network.depth[key])
-        frames.append(frame)
-    files.output("structures", frames)
-    wrong = [f"{network.names[k]}: {m['placement'].detail}" for k, m in built.items()
-             if not m["placement"].ok]
-    missing = [network.names[k] for k in network.states if k not in built]
-    files.report.add(Verdict(
-        "network.placements", Severity.WARN if wrong or missing else Severity.PASS,
-        "every state has a structure with the bonds of the state",
-        float(len(wrong) + len(missing)), "0 without",
-        "; ".join([*wrong[:5], *(f"{n}: none built" for n in missing[:5])]),
-        blind_to="energies: nothing is relaxed"))
-    files.say(f"{len(built)} structures, {len(wrong)} with other bonds")
-    return {k: bool(m["placement"].ok) for k, m in built.items()}
-
-
-def reaction_network(files: StepFiles, given: Mapping) -> dict:
-    """A network from bonds alone; ``motif`` of a state is what is on the surface then, and
-    what the gas gained or lost (:meth:`srxnkit.networks.ReactionNetwork.describe`)."""
-    network, start, molecules = _generated_network(files, given)
-    files.report.extend(network.verdicts)
-    files.say(f"{len(network.states)} states, {len(network.edges)} steps"
-              + (", cut off at max_states" if network.truncated else ""))
-    files.report.add(Verdict(
-        "network.steps", Severity.PASS if network.edges else Severity.WARN,
-        "the families of steps apply to these reactants", float(len(network.edges)),
-        "1 or more"))
-    sound = _state_structures(files, given, network, start, molecules) \
-        if given["embed_structures"] else {}
-    if not sound:
-        files.output("structures", [start])
-    reached = {k: next((e.family for e in network.edges if e.target == k
-                        and e.source == network.parents.get(k)), None) for k in network.states}
-    states = [dict(state=network.names[k], depth=network.depth[k], motif=network.describe(k),
-                   reached_by=reached[k], gas=dict(s.gas_dict), sound_structure=sound.get(k))
-              for k, s in network.states.items()]
-    steps = [dict(source=network.names[e.source], target=network.names[e.target],
-                  family=e.family, label=e.label, ways=e.paths, open_shell=e.open_shell)
-             for e in network.edges]
-    files.rows([{k: r[k] for k in ("state", "depth", "motif", "reached_by")} for r in states])
-    files.kept[files.step] = ("reaction_network", dict(states=states, steps=steps))
-    return dict(mode=given["mode"], states=states, steps=steps, truncated=network.truncated,
-                families=dict(Counter(e.family for e in network.edges)))
-
-
-def _loaded(files: StepFiles, spec: str, device: str) -> Any:
-    """The calculator ``spec`` names, once more held to the ones allowed."""
-    from .atoms import load_umlip
-    from .studio_workflow import check_calculator
-    check_calculator(spec)
-    files.say(f"loading {spec}")
-    handle = load_umlip(spec, device="auto" if spec == "emt" else device)
-    files.potentials.append(handle.provenance)
-    return handle
-
-
 def _relaxed_alone(calculator: Any, settings: Any, verify: bool, item: tuple) -> dict:
     from .atoms import relax_to_minimum
     k, atoms = item
@@ -389,7 +262,7 @@ def relax_structures(files: StepFiles, given: Mapping) -> dict:
     (:func:`srxnkit.atoms.relax_to_minimum`)."""
     from .saddles import FollowingSettings
     frames = files.structures(given["structures"])
-    handle = _loaded(files, given["calculator"], given["device"])
+    handle = loaded_calculator(files, given["calculator"], given["device"])
     settings = FollowingSettings(fmax=given["fmax"], max_relax_steps=given["max_steps"],
                                  curvature_method="lanczos")
     relax = _relaxed_on_slab if "slab" in given else _relaxed_each
@@ -428,7 +301,7 @@ def minimum_energy_path(files: StepFiles, given: Mapping) -> dict:
     from .export.msdep_handoff import path_fields
     from .paths import NEBSettings
     from .saddles import FollowingSettings
-    handle = _loaded(files, given["calculator"], given["device"])
+    handle = loaded_calculator(files, given["calculator"], given["device"])
     settings = FollowingSettings(fmax=given["relax_fmax"])
     modes = given["compute_modes"]
     ends: dict = {}
@@ -448,7 +321,7 @@ def minimum_energy_path(files: StepFiles, given: Mapping) -> dict:
     spec, comparison, band = given["calculator"], None, run["images"]
     if "refine_calculator" in given:
         spec = given["refine_calculator"]
-        accurate = _loaded(files, spec, given["device"])
+        accurate = loaded_calculator(files, spec, given["device"])
         files.say("converging the saddle again")
         run = search.refine_barrier_with_calculator(
             run, accurate, fast_calculator=handle, relax_settings=settings,
@@ -481,21 +354,10 @@ def minimum_energy_path(files: StepFiles, given: Mapping) -> dict:
                 zero_point_change_eV=record["dZPE_eV"])
 
 
-def _network_steps(kept: Mapping, common: Mapping, prefix: str) -> list:
-    """The steps of a network for a hand-off file: named, and not computed."""
-    from .export.msdep_handoff import mechanism_fields
-    motif = {s["state"]: s for s in kept["states"]}
-    out = []
-    for n, step in enumerate(kept["steps"]):
-        before, after = motif[step["source"]], motif[step["target"]]
-        gained = {f: after["gas"].get(f, 0) - before["gas"].get(f, 0)
-                  for f in {**before["gas"], **after["gas"]}}
-        out.append(dict(
-            common, step_id=f"{prefix}_{n}", **mechanism_fields(step["family"]),
-            reactant_species=[before["motif"]], product_species=[after["motif"]],
-            gas_byproducts=sorted(f for f, m in gained.items() if m > 0),
-            not_computed_reason="a network of bonds: no energies"))
-    return out
+def _levels_of_theory(record: Mapping) -> list:
+    """Of a path, or of the steps of a network."""
+    computed = [s["computed"] for s in record.get("steps", ()) if "computed" in s]
+    return [r["level_of_theory"] for r in (computed if "steps" in record else [record])]
 
 
 def export_handoff(files: StepFiles, given: Mapping) -> dict:
@@ -504,14 +366,17 @@ def export_handoff(files: StepFiles, given: Mapping) -> dict:
     from .export.msdep_handoff import build_handoff, validate_handoff
     from .studio_ops import replace_text
     chosen = [(k, *kept) for k, kept in files.kept.items() if given.get("step", k) == k]
+    # a network whose barriers were computed is there with them, and not a second time
+    done_again = {r["network"] for _, kind, r in chosen if kind == "network_barriers"}
+    chosen = [one for one in chosen if one[0] not in done_again]
     level = given.get("level_of_theory") or ", ".join(dict.fromkeys(
-        r["level_of_theory"] for _, kind, r in chosen if kind == "minimum_energy_path")) \
+        level for _, _, r in chosen for level in _levels_of_theory(r))) \
         or "none: bond graphs"
     common = dict(channel=given["channel"], provenance="srxnkit workflow")
     steps: list = []
     for k, kind, record in chosen:
-        if kind == "reaction_network":
-            steps += _network_steps(record, common, f"step{k}")
+        if kind != "minimum_energy_path":
+            steps += network_steps(record, common, f"step{k}")
         else:
             steps.append(dict(record, **common, step_id=f"step{k}",
                               mechanism_tag=given["mechanism_tag"], changed_bonds=(
@@ -537,5 +402,6 @@ def export_handoff(files: StepFiles, given: Mapping) -> dict:
 RUNS: dict[str, Callable] = {
     "generate_slabs": generate_slabs, "surface_sites_and_sterics": surface_sites_and_sterics,
     "place_adsorbates": place_adsorbates, "reaction_network": reaction_network,
+    "network_barriers": network_barriers,
     "relax_structures": relax_structures, "minimum_energy_path": minimum_energy_path,
     "export_handoff": export_handoff}

@@ -118,7 +118,7 @@ def _forget_the_last_run(out: Path) -> None:
 
 class WorkflowRun:
     """One run of a checked ``workflow`` below ``root``: what a step is given to read and
-    write with (:class:`srxnkit.studio_tasks.StepFiles`), and what is left at the end."""
+    write with (:class:`srxnkit.studio_files.StepFiles`), and what is left at the end."""
 
     def __init__(self, workflow: dict, root: Path, line: Callable[[str], None]):
         self.workflow, self.root, self._line = workflow, root.resolve(), line
@@ -151,6 +151,8 @@ class WorkflowRun:
             frames = [molecule(name.partition(".")[2])]
         elif name.startswith("$step."):
             _, k, output = name.split(".")
+            if (int(k), output) not in self._made:
+                raise ValueError(f"{value}: that step found none")
             frames = read_frames(self.out / self._made[int(k), output])
         else:
             frames = read_frames(path_below(self.root, name))
