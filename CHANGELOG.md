@@ -130,6 +130,8 @@ numbers that older documents and results name, are on the branch
 
 ### Changed
 
+- The package is built with hatchling in place of setuptools; pip fetches it by itself. The README
+  installs with one command, `pip install "git+https://..."`.
 - What `srxnkit.studio` is made of is in one folder, `srxnkit/studio/`. `python -m srxnkit.studio`
   and `srxnkit-studio` are as before; a workflow runs with `python -m srxnkit.studio.runner`.
 - H2 and F2 are bonded at the length potentials give them. The sum of their covalent radii is a

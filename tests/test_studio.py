@@ -505,5 +505,6 @@ def test_the_page_knows_every_role_and_every_element_it_asks_for():
 
 def test_the_page_is_installed_with_the_package():
     text = (Path(studio.__file__).parents[2] / "pyproject.toml").read_text(encoding="utf-8")
-    assert "studio/page.html" in text.split("package-data]")[1].split("\n[")[0]
+    wheel = text.split("[tool.hatch.build.targets.wheel]")[1].split("\n[")[0]
+    assert 'packages = ["srxnkit"]' in wheel and studio.PAGE.is_file()
     assert 'srxnkit-studio = "srxnkit.studio.server:main"' in text
