@@ -7,13 +7,13 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
-from .studio_workflow import check_calculator
-from .validation.verdicts import GuardReport
+from ..validation.verdicts import GuardReport
+from .workflow import check_calculator
 
 if TYPE_CHECKING:
     from ase import Atoms
 
-    from .atoms import MLIPHandle
+    from ..atoms import MLIPHandle
 
 __all__ = ["StepFiles", "loaded_calculator"]
 
@@ -52,7 +52,7 @@ class StepFiles(Protocol):
 
 def loaded_calculator(files: StepFiles, spec: str, device: str) -> MLIPHandle:
     """The calculator ``spec`` names, once more held to the ones allowed."""
-    from .atoms import load_umlip
+    from ..atoms import load_umlip
     check_calculator(spec)
     files.say(f"loading {spec}")
     handle = load_umlip(spec, device="auto" if spec == "emt" else device)

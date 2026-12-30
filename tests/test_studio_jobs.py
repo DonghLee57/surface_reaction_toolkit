@@ -19,11 +19,14 @@ from ase.constraints import FixAtoms
 from ase.io import read, write
 from every_case import every
 
-from srxnkit import studio, studio_jobs, studio_runner, studio_tasks
 from srxnkit.atoms.mlip import BACKENDS
 from srxnkit.export.msdep_handoff import CHANNELS, MECHANISMS, validate_handoff
-from srxnkit.studio_ops import RequestError
-from srxnkit.studio_workflow import (
+from srxnkit.studio import jobs as studio_jobs
+from srxnkit.studio import runner as studio_runner
+from srxnkit.studio import server as studio
+from srxnkit.studio import tasks as studio_tasks
+from srxnkit.studio.edits import RequestError
+from srxnkit.studio.workflow import (
     CALCULATORS,
     TASKS,
     task_catalog,

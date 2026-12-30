@@ -13,11 +13,14 @@ from ase.io import read, write
 from every_case import every
 from pair_morse import PairMorse
 
-from srxnkit import networks, studio_network, studio_runner, studio_workflow
+from srxnkit import networks
 from srxnkit.export.msdep_handoff import validate_handoff
 from srxnkit.geometry.state_structures import species_of
 from srxnkit.networks import half_reaction_network, released_molecules
-from srxnkit.studio_workflow import validated_workflow
+from srxnkit.studio import network as studio_network
+from srxnkit.studio import runner as studio_runner
+from srxnkit.studio import workflow as studio_workflow
+from srxnkit.studio.workflow import validated_workflow
 
 TICL4 = Atoms("TiCl4", positions=[[0, 0, 0], [1.27, 1.27, 1.27], [-1.27, -1.27, 1.27],
                                   [-1.27, 1.27, -1.27], [1.27, -1.27, -1.27]])

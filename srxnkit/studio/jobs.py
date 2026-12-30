@@ -3,7 +3,7 @@
     JobManager    a queue of workflows below one folder, and what became of each
     Job           one of them
 
-Each run is a program of its own, ``python -m srxnkit.studio_runner``, started without a
+Each run is a program of its own, ``python -m srxnkit.studio.runner``, started without a
 shell, so that a long calculation does not hold up the server and can be ended.  Ending one
 ends every program it started: on Windows they are in one job object, which the system also
 closes when the server itself is killed; elsewhere they are one process group.
@@ -28,15 +28,15 @@ from http import HTTPStatus
 from pathlib import Path
 from typing import Any
 
-from .studio_ops import RequestError, path_below, replace_text
-from .studio_runner import (
+from .edits import RequestError, path_below, replace_text
+from .runner import (
     LOG_FILE,
     WORKFLOW_FILE,
     read_status,
     workflow_text,
     write_status,
 )
-from .studio_workflow import validated_workflow
+from .workflow import validated_workflow
 
 __all__ = ["FINAL", "Job", "JobManager"]
 
@@ -196,7 +196,7 @@ def _environment(temporary: str) -> dict:
     starts in its own folder, where relative entries of ``PYTHONPATH`` would be lost."""
     entries = [str(Path(p).resolve()) for p in os.environ.get("PYTHONPATH", "").split(os.pathsep)
                if p]
-    package = Path(__file__).resolve().parent.parent
+    package = Path(__file__).resolve().parents[2]
     # an installed one is found, and its folder is not to come before the standard library
     if package.name not in ("site-packages", "dist-packages") and str(package) not in entries:
         entries.insert(0, str(package))
@@ -262,7 +262,7 @@ class JobManager:
                 continue
             job.status, job.began = "RUNNING", time.monotonic()
             temporary = tempfile.mkdtemp(prefix="srxnkit_job_")
-            command = [sys.executable, "-m", "srxnkit.studio_runner", str(job.out / WORKFLOW_FILE),
+            command = [sys.executable, "-m", "srxnkit.studio.runner", str(job.out / WORKFLOW_FILE),
                        "--root", str(self.root), "--no-log-file"]
             try:
                 with (job.out / LOG_FILE).open("wb") as log:

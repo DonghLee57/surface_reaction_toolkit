@@ -32,17 +32,17 @@ from uuid import uuid4
 
 import numpy as np
 
-from .graphs.bonds import covalent_distance, covalent_radius, molecule_bonds
-from .graphs.contacts import CONTACT_SCALE, contact_distance, contact_radius
-from .graphs.elements import HYDROGEN_BOND_ELEMENTS
-from .graphs.roles import (
+from ..graphs.bonds import covalent_distance, covalent_radius, molecule_bonds
+from ..graphs.contacts import CONTACT_SCALE, contact_distance, contact_radius
+from ..graphs.elements import HYDROGEN_BOND_ELEMENTS
+from ..graphs.roles import (
     AtomRole,
     StructureRoles,
     attach_roles,
     infer_roles,
     read_roles,
 )
-from .numerics import minimum_image, neighbors_within
+from ..numerics import minimum_image, neighbors_within
 
 if TYPE_CHECKING:
     from ase import Atoms

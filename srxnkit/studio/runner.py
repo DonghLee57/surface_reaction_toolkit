@@ -1,8 +1,8 @@
 """A workflow run from beginning to end, without a browser.
 
-    python -m srxnkit.studio_runner workflow.json [--root folder]
+    python -m srxnkit.studio.runner workflow.json [--root folder]
 
-The steps (:mod:`srxnkit.studio_workflow`) run in order, on Windows and Linux alike, and the
+The steps (:mod:`srxnkit.studio.workflow`) run in order, on Windows and Linux alike, and the
 folder ``out_dir`` of the workflow then holds a result that ``python -m srxnkit.studio``
 shows::
 
@@ -43,10 +43,10 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from .studio_ops import RequestError, path_below, read_frames, replace_text
-from .studio_workflow import split_frame, validated_workflow
-from .validation.provenance import library_state
-from .validation.verdicts import GuardReport, Severity, Verdict
+from ..validation.provenance import library_state
+from ..validation.verdicts import GuardReport, Severity, Verdict
+from .edits import RequestError, path_below, read_frames, replace_text
+from .workflow import split_frame, validated_workflow
 
 if TYPE_CHECKING:
     from ase import Atoms
@@ -118,7 +118,7 @@ def _forget_the_last_run(out: Path) -> None:
 
 class WorkflowRun:
     """One run of a checked ``workflow`` below ``root``: what a step is given to read and
-    write with (:class:`srxnkit.studio_files.StepFiles`), and what is left at the end."""
+    write with (:class:`srxnkit.studio.files.StepFiles`), and what is left at the end."""
 
     def __init__(self, workflow: dict, root: Path, line: Callable[[str], None]):
         self.workflow, self.root, self._line = workflow, root.resolve(), line
@@ -220,7 +220,7 @@ class WorkflowRun:
         replace_text(self.data("table.csv"), text.getvalue())
 
     def _save_manifest(self) -> None:
-        from .numerics import accel_available
+        from ..numerics import accel_available
         replace_text(self._path("manifest.json"), _json(dict(
             name=self.workflow["name"], workflow=WORKFLOW_FILE, srxnkit=library_state(),
             python=platform.python_version(), system=platform.system(),
@@ -238,7 +238,7 @@ class WorkflowRun:
     def run(self) -> bool:
         """Every step in order; whether all of them ran.  A step that fails ends the run,
         with the results of those before it kept."""
-        from .studio_tasks import RUNS
+        from .tasks import RUNS
         done: list = []
         self._save_status()
         try:
@@ -282,7 +282,7 @@ def run_workflow(workflow: Any, root: str | Path, *, stream: Any = None,
 
     Each line of the log goes to ``stream`` (default: standard output) as it is made, and
     with ``log_file`` to ``run.log`` too.  A workflow that is not allowed is a
-    ``ValueError`` or a :class:`~srxnkit.studio_ops.RequestError`, before anything is
+    ``ValueError`` or a :class:`~srxnkit.studio.edits.RequestError`, before anything is
     written.
     """
     root = Path(root).resolve()
@@ -320,7 +320,7 @@ def root_of(file: Path, workflow: Any) -> Path:
 def main(argv: Sequence[str] | None = None) -> int:
     """The command line; the exit code."""
     parser = argparse.ArgumentParser(
-        prog="python -m srxnkit.studio_runner", description="Run a workflow of srxnkit.")
+        prog="python -m srxnkit.studio.runner", description="Run a workflow of srxnkit.")
     parser.add_argument("workflow", type=Path, help="a workflow.json")
     parser.add_argument("--root", type=Path, help="the folder its paths start from")
     parser.add_argument("--no-log-file", action="store_true",

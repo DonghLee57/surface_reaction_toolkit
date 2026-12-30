@@ -18,9 +18,9 @@ from ase.constraints import FixAtoms
 from ase.io import read, write
 from every_case import every
 
-from srxnkit import studio
 from srxnkit.graphs.roles import AtomRole, StructureRoles, attach_roles, read_roles
-from srxnkit.studio_ops import (
+from srxnkit.studio import server as studio
+from srxnkit.studio.edits import (
     ORIGIN,
     UNASSIGNED,
     apply_structure_edit,
@@ -504,6 +504,6 @@ def test_the_page_knows_every_role_and_every_element_it_asks_for():
 
 
 def test_the_page_is_installed_with_the_package():
-    text = (Path(studio.__file__).parents[1] / "pyproject.toml").read_text(encoding="utf-8")
-    assert "studio_ui.html" in text.split("package-data]")[1].split("\n[")[0]
-    assert 'srxnkit-studio = "srxnkit.studio:main"' in text
+    text = (Path(studio.__file__).parents[2] / "pyproject.toml").read_text(encoding="utf-8")
+    assert "studio/page.html" in text.split("package-data]")[1].split("\n[")[0]
+    assert 'srxnkit-studio = "srxnkit.studio.server:main"' in text

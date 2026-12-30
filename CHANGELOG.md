@@ -32,7 +32,7 @@
   and module/function line-count guards in `tests/test_layers.py`.
 - Workflows: steps from slabs to minimum energy paths written as one JSON file
   (`srxnkit.workflow.v1`), put together and run under *Run* in `srxnkit.studio`, or with
-  `python -m srxnkit.studio_runner`. `srxnkit.studio --read-only` saves and runs nothing.
+  `python -m srxnkit.studio.runner`. `srxnkit.studio --read-only` saves and runs nothing.
 - `surrogate`, a layer between `paths` and `atoms`: a Gaussian process with derivatives, on
   Cartesian coordinates or inverse distances, alone or on top of a cheap potential, and a
   search for a saddle on it, a band and then a saddle walk, that computes one structure a
@@ -125,6 +125,8 @@
 
 ### Changed
 
+- What `srxnkit.studio` is made of is in one folder, `srxnkit/studio/`. `python -m srxnkit.studio`
+  and `srxnkit-studio` are as before; a workflow runs with `python -m srxnkit.studio.runner`.
 - H2 and F2 are bonded at the length potentials give them. The sum of their covalent radii is a
   fifth too short, so H2 at 0.75 A and F2 at any length had no bond. `graphs.bonds.MOLECULE_BOND_A`
   now has 0.74 and 1.42 A for them, which every bond rule and `covalent_distance` use: H-H is
