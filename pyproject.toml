@@ -36,7 +36,7 @@ Issues = "https://github.com/DonghLee57/surface_reaction_toolkit/issues"
 Changelog = "https://github.com/DonghLee57/surface_reaction_toolkit/blob/main/CHANGELOG.md"
 
 [project.scripts]
-srxnkit-studio = "srxnkit.studio:main"
+srxnkit-studio = "srxnkit.studio.server:main"
 
 [tool.setuptools.dynamic]
 version = {attr = "srxnkit.__version__"}
@@ -45,7 +45,7 @@ version = {attr = "srxnkit.__version__"}
 include = ["srxnkit*"]
 
 [tool.setuptools.package-data]
-srxnkit = ["numerics/kernels.cpp", "studio_ui.html"]
+srxnkit = ["numerics/kernels.cpp", "studio/page.html"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -1,9 +1,9 @@
-"""What each step of a workflow does (:data:`srxnkit.studio_workflow.TASKS`).
+"""What each step of a workflow does (:data:`srxnkit.studio.workflow.TASKS`).
 
 :data:`RUNS` maps the name of a task to a function ``(files, given)``.  ``files``, a
-:class:`~srxnkit.studio_files.StepFiles`, reads and writes structures, takes the verdicts and says how far it is;
+:class:`~srxnkit.studio.files.StepFiles`, reads and writes structures, takes the verdicts and says how far it is;
 ``given`` are the checked parameters.  A function returns what goes into ``results.json``.
-Those of networks are in :mod:`srxnkit.studio_network`.
+Those of networks are in :mod:`srxnkit.studio.network`.
 The functions only call the library: what is computed, and what is trusted, is decided
 there.
 """
@@ -19,9 +19,9 @@ from typing import Any
 import numpy as np
 from ase import Atoms
 
-from .studio_files import StepFiles, loaded_calculator
-from .studio_network import network_barriers, network_steps, reaction_network
-from .validation.verdicts import Severity, Verdict
+from ..validation.verdicts import Severity, Verdict
+from .files import StepFiles, loaded_calculator
+from .network import network_barriers, network_steps, reaction_network
 
 __all__ = ["RUNS", "export_handoff", "generate_slabs", "minimum_energy_path",
            "place_adsorbates", "relax_structures", "surface_sites_and_sterics"]
@@ -41,7 +41,7 @@ def _bulk(files: StepFiles, given: Mapping) -> Atoms:
 
 def generate_slabs(files: StepFiles, given: Mapping) -> dict:
     """:func:`srxnkit.surfaces.generate_slabs`, each slab repeated in its plane."""
-    from .surfaces import generate_slabs as cut
+    from ..surfaces import generate_slabs as cut
     found = cut(_bulk(files, given), given["miller"], min_thickness_A=given["min_thickness_A"],
                 vacuum_A=given["vacuum_A"], fixed_layers=given["fixed_layers"] or None,
                 oxidation_states=given.get("oxidation_states") or None,
@@ -68,8 +68,8 @@ def generate_slabs(files: StepFiles, given: Mapping) -> dict:
 
 def _sites(atoms: Atoms, given: Mapping) -> list:
     """The sites asked for, each a record with ``orbit``, ``multiplicity`` and ``label``."""
-    from .surfaces import find_adsorption_sites, find_dangling_bonds, find_groups
-    from .symmetry import surface_operations
+    from ..surfaces import find_adsorption_sites, find_dangling_bonds, find_groups
+    from ..symmetry import surface_operations
     operations = surface_operations(atoms)
     if given["sites"] == "groups":
         return find_groups(atoms, given["group"], operations=operations)
@@ -82,13 +82,13 @@ def _sites(atoms: Atoms, given: Mapping) -> list:
 def surface_sites_and_sterics(files: StepFiles, given: Mapping) -> dict:
     """Sites by symmetry, plain and generalized coordination numbers, and when asked for the
     buried volume of each distinct site and which sites a molecule reaches."""
-    from .geometry.exchange import molecule_center
-    from .surfaces import (
+    from ..geometry.exchange import molecule_center
+    from ..surfaces import (
         buried_volume,
         coordination_numbers,
         evaluate_precursor_blocking,
     )
-    from .surfaces.sites import as_site
+    from ..surfaces.sites import as_site
     atoms = files.structure(given["structure"])
     numbers = coordination_numbers(atoms)
     shown = atoms.copy()
@@ -138,7 +138,7 @@ def surface_sites_and_sterics(files: StepFiles, given: Mapping) -> dict:
 
 def place_adsorbates(files: StepFiles, given: Mapping) -> dict:
     """Every symmetry-distinct start of an adsorbate, by the generator of its ``mode``."""
-    from . import surfaces
+    from .. import surfaces
     slab, mode = files.structure(given["slab"]), given["mode"]
     molecule = files.structure(given["molecule"]) if "molecule" in given else None
     height = dict(height_A=given["height_A"]) if "height_A" in given else {}
@@ -181,7 +181,7 @@ def place_adsorbates(files: StepFiles, given: Mapping) -> dict:
 
 
 def _relaxed_alone(calculator: Any, settings: Any, verify: bool, item: tuple) -> dict:
-    from .atoms import relax_to_minimum
+    from ..atoms import relax_to_minimum
     k, atoms = item
     return dict(relax_to_minimum(atoms, calculator, settings=settings, verify=verify,
                                  tag=f"structure {k}"))
@@ -209,7 +209,7 @@ class _OnSlabs:
 def _relaxed_on_slab(files: StepFiles, given: Mapping, frames: list, handle: Any,
                      settings: Any) -> list:
     """Rows and structures of ``frames``, each the atoms of the slab and an adsorbate."""
-    from .surfaces import relax_candidates, slab_sites
+    from ..surfaces import relax_candidates, slab_sites
     slab = files.structure(given["slab"])
     n = len(slab)
     if any(len(a) <= n or (a.numbers[:n] != slab.numbers).any() for a in frames):
@@ -228,8 +228,8 @@ def _relaxed_each(files: StepFiles, given: Mapping, frames: list, handle: Any,
                   settings: Any) -> list:
     """Rows and structures of ``frames`` on their own; equal minima are found by laying one
     on the other."""
-    from .atoms import match_structures
-    from .numerics import calculator_workers, parallel_map
+    from ..atoms import match_structures
+    from ..numerics import calculator_workers, parallel_map
     shared = (handle.calculator, settings, given["check_modes"])
     items = list(enumerate(frames))
     workers = calculator_workers(handle.calculator, given["n_workers"])
@@ -260,7 +260,7 @@ def relax_structures(files: StepFiles, given: Mapping) -> dict:
     """Every structure to a minimum: read back on its slab when that is given
     (:func:`srxnkit.surfaces.relax_candidates`), else each by itself
     (:func:`srxnkit.atoms.relax_to_minimum`)."""
-    from .saddles import FollowingSettings
+    from ..saddles import FollowingSettings
     frames = files.structures(given["structures"])
     handle = loaded_calculator(files, given["calculator"], given["device"])
     settings = FollowingSettings(fmax=given["fmax"], max_relax_steps=given["max_steps"],
@@ -297,10 +297,10 @@ def relax_structures(files: StepFiles, given: Mapping) -> dict:
 def minimum_energy_path(files: StepFiles, given: Mapping) -> dict:
     """:func:`srxnkit.atoms.minimum_energy_path` between two ends, relaxed first when asked,
     and its saddle converged again with ``refine_calculator`` when one is given."""
-    from . import atoms as search
-    from .export.msdep_handoff import path_fields
-    from .paths import NEBSettings
-    from .saddles import FollowingSettings
+    from .. import atoms as search
+    from ..export.msdep_handoff import path_fields
+    from ..paths import NEBSettings
+    from ..saddles import FollowingSettings
     handle = loaded_calculator(files, given["calculator"], given["device"])
     settings = FollowingSettings(fmax=given["relax_fmax"])
     modes = given["compute_modes"]
@@ -363,8 +363,8 @@ def _levels_of_theory(record: Mapping) -> list:
 def export_handoff(files: StepFiles, given: Mapping) -> dict:
     """The paths and networks of the steps before in ``data/handoff.json``, the format of
     :mod:`srxnkit.export.msdep_handoff`."""
-    from .export.msdep_handoff import build_handoff, validate_handoff
-    from .studio_ops import replace_text
+    from ..export.msdep_handoff import build_handoff, validate_handoff
+    from .edits import replace_text
     chosen = [(k, *kept) for k, kept in files.kept.items() if given.get("step", k) == k]
     # a network whose barriers were computed is there with them, and not a second time
     done_again = {r["network"] for _, kind, r in chosen if kind == "network_barriers"}

@@ -30,7 +30,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from .studio_ops import STRUCTURE_SUFFIXES, path_below
+from .edits import STRUCTURE_SUFFIXES, path_below
 
 __all__ = ["CALCULATORS", "SCHEMA_VERSION", "TASKS", "check_calculator", "split_frame",
            "task_catalog", "validated_workflow"]
@@ -477,7 +477,7 @@ def validated_workflow(workflow: Any, root: Path) -> dict:
     """``workflow`` with every default filled in, once all of it is found to be allowed.
 
     A ``ValueError`` says which step and parameter is wrong; a path that leads out of
-    ``root`` is a :class:`~srxnkit.studio_ops.RequestError` 403.  Nothing is written.
+    ``root`` is a :class:`~srxnkit.studio.edits.RequestError` 403.  Nothing is written.
     """
     if not isinstance(workflow, dict) or workflow.get("schema_version") != SCHEMA_VERSION:
         raise ValueError(f"a workflow is a JSON object with schema_version {SCHEMA_VERSION!r}")

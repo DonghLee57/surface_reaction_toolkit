@@ -741,8 +741,8 @@ A workflow is a JSON file, from *Export workflow.json* or written by hand:
 - **Without a browser**, the same on Windows and Linux:
 
   ```sh
-  python -m srxnkit.studio_runner runs/my_job/workflow.json
-  python -m srxnkit.studio_runner workflow.json --root my_folder
+  python -m srxnkit.studio.runner runs/my_job/workflow.json
+  python -m srxnkit.studio.runner workflow.json --root my_folder
   ```
 
   A `workflow.json` in the folder of its results knows where its paths start; for any other
@@ -759,11 +759,11 @@ A workflow is a JSON file, from *Export workflow.json* or written by hand:
 - **When the server ends**, its runs end with it.  For days of computing use the command
   above.
 
-The edits are plain functions in `srxnkit.studio_ops`, for use without a browser:
+The edits are plain functions in `srxnkit.studio.edits`, for use without a browser:
 
 ```python
 from ase.build import fcc111
-from srxnkit.studio_ops import apply_structure_edit, close_contacts
+from srxnkit.studio.edits import apply_structure_edit, close_contacts
 
 slab = fcc111("Cu", (3, 3, 3), vacuum=8.0)
 slab, roles = apply_structure_edit(slab, None, dict(

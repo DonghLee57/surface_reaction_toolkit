@@ -182,7 +182,7 @@ result. What ran is in the folder of the result as `workflow.json`, and runs aga
 browser, on Windows and Linux:
 
 ```sh
-python -m srxnkit.studio_runner runs/my_job/workflow.json
+python -m srxnkit.studio.runner runs/my_job/workflow.json
 ```
 
 The

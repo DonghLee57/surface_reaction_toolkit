@@ -43,6 +43,10 @@ def _declared_dependencies() -> frozenset:
 ALLOWED_TOP = frozenset(sys.stdlib_module_names) | _declared_dependencies() | {"srxnkit"}
 
 
+#: the subpackage beside the layers: it uses them all, and none may import it
+BESIDE = "studio"
+
+
 def _modules():
     for path in sorted(SRC.rglob("*.py")):
         if "__pycache__" in path.parts:
@@ -79,6 +83,8 @@ def _violations(name, package, tree):
         elif (own is not None and t[0] == "srxnkit" and len(t) > 1
               and t[1] in rank and rank[t[1]] > own):
             yield name, target, f"layer {t[1]} is above {parts[1]}"
+        elif own is not None and t[:2] == ["srxnkit", BESIDE]:
+            yield name, target, f"{BESIDE} is beside the layers"
 
 
 def _private_names(name, package, tree):
@@ -135,7 +141,7 @@ def test_two_modules_that_import_each_other_are_seen():
 
 def test_every_layer_is_a_subpackage():
     found = {p.name for p in SRC.iterdir() if (p / "__init__.py").is_file()}
-    assert found == set(srxnkit.LAYERS)
+    assert found == {*srxnkit.LAYERS, BESIDE}
 
 
 def test_each_layer_imports_only_the_layers_below_it():
@@ -149,6 +155,7 @@ def test_each_layer_imports_only_the_layers_below_it():
     ("from ..networks import states", "srxnkit.numerics.probe"),
     ("import srxnkit.networks", "srxnkit.numerics.probe"),
     ("def f():\n    from srxnkit.paths import x", "srxnkit.numerics.probe"),
+    ("from ..studio.edits import path_below", "srxnkit.export.probe"),
     ("import undeclared_package.units", "srxnkit.numerics.probe"),
     ("from pandas import DataFrame", "srxnkit.numerics.probe"),
 ])

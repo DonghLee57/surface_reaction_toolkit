@@ -1,4 +1,4 @@
-"""Declarative cross-platform workflows executed via srxnkit.studio_runner.
+"""Declarative cross-platform workflows executed via srxnkit.studio.runner.
 
     python examples/10_declarative_studio_workflows/run.py [--out DIR] [--quick]
 """
@@ -23,9 +23,9 @@ from _common.bundle import Bundle, arguments, markdown_table
 from _common.plotting import SERIES, bar_values, draw_atoms, panels
 
 from srxnkit.export import validate_handoff
-from srxnkit.studio_ops import RequestError
-from srxnkit.studio_runner import read_status, run_workflow
-from srxnkit.studio_workflow import (
+from srxnkit.studio.edits import RequestError
+from srxnkit.studio.runner import read_status, run_workflow
+from srxnkit.studio.workflow import (
     SCHEMA_VERSION,
     TASKS,
     task_catalog,
@@ -231,7 +231,7 @@ def main(argv: list | None = None) -> int:
     bundle.figure("fig1_pipeline_timings", draw_pipeline_figure(step_rows),
                   "Execution profile of the 5-step declarative Studio workflow.")
     bundle.figure("fig2_pipeline_mep_and_sites", draw_results_figure(saddle, band, step3),
-                  "Saddle structure and minimum energy path produced by studio_runner.")
+                  "Saddle structure and minimum energy path produced by studio.runner.")
 
     bundle.say("Executed workflow steps", markdown_table(step_rows))
     bundle.say(

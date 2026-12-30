@@ -54,6 +54,6 @@ jobs:
       - run: |
           python -m venv /tmp/pkg-check
           /tmp/pkg-check/bin/python -m pip install dist/*.whl
-          /tmp/pkg-check/bin/python -c "import pathlib, srxnkit; root = pathlib.Path(srxnkit.__file__).parent; assert (root / 'studio_ui.html').is_file(); assert (root / 'numerics' / 'kernels.cpp').is_file(); print('srxnkit', srxnkit.__version__)"
+          /tmp/pkg-check/bin/python -c "import pathlib, srxnkit; root = pathlib.Path(srxnkit.__file__).parent; assert (root / 'studio' / 'page.html').is_file(); assert (root / 'numerics' / 'kernels.cpp').is_file(); print('srxnkit', srxnkit.__version__)"
           /tmp/pkg-check/bin/srxnkit-studio --help
-          /tmp/pkg-check/bin/python -m srxnkit.studio_runner --help
+          /tmp/pkg-check/bin/python -m srxnkit.studio.runner --help

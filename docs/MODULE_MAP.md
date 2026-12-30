@@ -1,7 +1,7 @@
 # Module map
 
-What each module answers and which function to call: 140 modules, 23.4 k lines
-of code (35.7 k with docstrings and comments), and 415 lines of C++.  Look here before writing a helper; change the entry with the code.
+What each module answers and which function to call: 153 modules, 25.1 k lines
+of code (38.3 k with docstrings and comments), and 415 lines of C++.  Look here before writing a helper; change the entry with the code.
 
 ## Where things are
 
@@ -20,7 +20,7 @@ of code (35.7 k with docstrings and comments), and 415 lines of C++.  Look here 
 | `surfaces` | 4186 | slabs, sites, coordination, dangling bonds, placement, candidates, coverage; whether a molecule fits, how much room it takes, what an inhibitor blocks |
 | `networks` | 2526 | a network generated, relaxed, pruned, banded, drawn |
 | `export` | 240 | what was computed as one checked file for another program |
-| `studio`, `studio_ops`, `studio_workflow`, `studio_files`, `studio_tasks`, `studio_network`, `studio_runner`, `studio_jobs` | 2410 | beside the layers, imported by none: a page in the browser (`studio_ui.html`) that shows and edits structures and runs workflows; its edits on plain structures; what a workflow may hold; what a step reads and writes with; what each step calls, those of networks by themselves; a workflow run without a browser (`python -m srxnkit.studio_runner`); runs in the background, one at a time |
+| `studio`: `server`, `edits`, `workflow`, `files`, `tasks`, `network`, `runner`, `jobs` | 2410 | beside the layers, imported by none: a page in the browser (`page.html`) that shows and edits structures and runs workflows; its edits on plain structures; what a workflow may hold; what a step reads and writes with; what each step calls, those of networks by themselves; a workflow run without a browser (`python -m srxnkit.studio.runner`); runs in the background, one at a time |
 
 ## Scope
 

@@ -1,7 +1,7 @@
 """The steps of a workflow about reaction networks: :func:`reaction_network` generates one
 from bonds alone, and :func:`network_barriers` relaxes its states and runs a band on each of
 its steps.  They only call :mod:`srxnkit.networks`, as the other tasks
-(:mod:`srxnkit.studio_tasks`) call the rest of the library.
+(:mod:`srxnkit.studio.tasks`) call the rest of the library.
 """
 
 from __future__ import annotations
@@ -14,8 +14,8 @@ from typing import Any
 
 from ase import Atoms
 
-from .studio_files import StepFiles, loaded_calculator
-from .validation.verdicts import GuardReport, Severity, Verdict
+from ..validation.verdicts import GuardReport, Severity, Verdict
+from .files import StepFiles, loaded_calculator
 
 __all__ = ["GeneratedNetwork", "network_barriers", "network_steps", "reaction_network"]
 
@@ -40,13 +40,13 @@ class GeneratedNetwork:
 
 def _generated_network(files: StepFiles, given: Mapping) -> tuple:
     """``(network, structure of its start, molecules by formula)``."""
-    from . import networks
-    from .graphs.roles import attach_roles
+    from .. import networks
+    from ..graphs.roles import attach_roles
     molecules = [files.structure(given[n]) for n in ("molecule", "second_molecule") if n in given]
     families = None if given["families"] == "default" else given["families"]
     shared = dict(families=families, max_depth=given["max_depth"], max_states=given["max_states"])
     if given["mode"] == "gas_phase":
-        from .networks.compute_gas import reactant_structure
+        from ..networks.compute_gas import reactant_structure
         return (networks.gas_phase_network(
             *molecules, allow_radicals=given["include_radicals"],
             divalent=tuple(given.get("divalent", ())), **shared),
@@ -78,7 +78,7 @@ def _state_structures(files: StepFiles, given: Mapping, network: Any, start: Ato
                       molecules: dict) -> tuple:
     """Write a structure of each state; ``{key: whether it has the bonds of its state}``,
     and the structures."""
-    from .geometry import network_structures
+    from ..geometry import network_structures
     built = network_structures(network, start, molecules, normal=_normal(given),
                                n_workers=given["n_workers"])
     frames = []
@@ -135,7 +135,7 @@ def _relaxed_states(files: StepFiles, given: Mapping, made: GeneratedNetwork, ha
                     settings: Any) -> tuple:
     """What :func:`~srxnkit.networks.realize_network` or its counterpart of the gas returns,
     and the molecules with those the steps release."""
-    from . import networks
+    from .. import networks
     network = made.network
     files.say(f"relaxing {len(network.states)} states")
     if made.gas:
@@ -152,9 +152,9 @@ def _bands(files: StepFiles, given: Mapping, made: GeneratedNetwork, kept: Any, 
            molecules: dict, handle: Any, settings: Any, edges: list) -> tuple:
     """The bands of ``edges``, ``{(source, target): record}``, and their verdicts.  Some at a
     time, so that the log says how far it is and what is done is there to look at."""
-    from . import networks
-    from .numerics import calculator_workers
-    from .paths import NEBSettings
+    from .. import networks
+    from ..numerics import calculator_workers
+    from ..paths import NEBSettings
     options = dict(
         neb_settings=NEBSettings(n_images=given["n_images"], fmax=given["fmax"],
                                  max_steps=given["max_steps"]),
@@ -286,7 +286,7 @@ def _computed_step(band: Mapping, calculator: Any, spec: str) -> dict:
 def _refined(files: StepFiles, given: Mapping, bands: dict, handle: Any, settings: Any,
              report: GuardReport) -> dict:
     """The accurate calculator, and in ``bands`` the records it converged again."""
-    from .networks import refine_network_bands
+    from ..networks import refine_network_bands
     accurate = loaded_calculator(files, given["refine_calculator"], given["device"])
     files.say("converging the saddles again")
     got = refine_network_bands(bands, accurate, fast_calculator=handle, identity=given["identity"],
@@ -308,8 +308,8 @@ def network_barriers(files: StepFiles, given: Mapping) -> dict:
     :func:`~srxnkit.networks.prune`, :func:`~srxnkit.networks.network_bands` and their
     counterparts of the gas), its saddles converged again with ``refine_calculator`` when one
     is given.  A step without a barrier is listed with the reason."""
-    from .networks import prune
-    from .saddles import FollowingSettings
+    from ..networks import prune
+    from ..saddles import FollowingSettings
     before = [k for k, (kind, _) in files.kept.items() if kind == "reaction_network"]
     at = given.get("step", before[-1])
     made = files.kept[at][1]["made"]
@@ -378,7 +378,7 @@ def network_barriers(files: StepFiles, given: Mapping) -> dict:
 
 def network_steps(kept: Mapping, common: Mapping, prefix: str) -> list:
     """The steps of a network for a hand-off file: named, with what was computed of them."""
-    from .export.msdep_handoff import mechanism_fields
+    from ..export.msdep_handoff import mechanism_fields
     motif = {s["state"]: s for s in kept["states"]}
     out = []
     for n, step in enumerate(kept["steps"]):

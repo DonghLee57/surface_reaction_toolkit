@@ -6,7 +6,7 @@ browser.
 
 Lists the structures below a folder (``.extxyz``, ``.xyz``, ``.cif``) and the result
 folders with a ``manifest.json``, draws them, edits atoms and their roles, and runs
-workflows (:mod:`srxnkit.studio_workflow`) in the background.  The server is the one of the standard library and the page a single file that loads nothing
+workflows (:mod:`srxnkit.studio.workflow`) in the background.  The server is the one of the standard library and the page a single file that loads nothing
 from elsewhere.  On a computer without a screen::
 
     python -m srxnkit.studio runs/ --no-browser          # there
@@ -48,8 +48,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from .studio_jobs import JobManager
-from .studio_ops import (
+from .edits import (
     STRUCTURE_SUFFIXES,
     RequestError,
     atoms_from_payload,
@@ -60,14 +59,15 @@ from .studio_ops import (
     path_below,
     save_structure,
 )
-from .studio_workflow import task_catalog
+from .jobs import JobManager
+from .workflow import task_catalog
 
 __all__ = ["StudioServer", "main", "read_bundle", "scan_workspace"]
 
 logger = logging.getLogger("srxnkit.studio")
 
 #: the page, beside this module
-PAGE = Path(__file__).with_name("studio_ui.html")
+PAGE = Path(__file__).with_name("page.html")
 #: the pictures that are served, by the end of their name
 PICTURES = {".png": "image/png", ".svg": "image/svg+xml"}
 #: the largest request that is read, bytes
@@ -491,7 +491,3 @@ def main(argv: Sequence[str] | None = None) -> int:
         except KeyboardInterrupt:
             print("ended")
     return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())
