@@ -127,6 +127,8 @@ def _by_path(initial, final, movable, perm, record, scale, keep_numbering) -> li
     """``perm`` followed by the renumbering of least path; ``record`` updated.
     When the numbering asks for a motion (``declined``), which ligand goes
     where is kept, and only equal atoms inside each are renumbered."""
+    if not movable:
+        return perm
     first = final[perm]
     still = sorted(set(range(len(initial))) - set(movable))
     cell, pbc = np.asarray(initial.get_cell(), float), np.asarray(initial.pbc, bool)
@@ -164,8 +166,8 @@ def match_endpoint(initial: Atoms, final: Atoms, movable: Iterable[int], *,
     numberings that keep every bond :func:`match_ligands` then takes the one
     with the least path -- when a motion is kept, of those that send each
     ligand where the caller's does.  The record gives the ``path_price`` of both
-    (``least_motion``, ``taken``; ``None`` when the pieces at the two ends
-    cannot be compared, and least motion stands)."""
+    (``least_motion``, ``taken``; ``None`` when nothing is ``movable`` or the pieces
+    at the two ends cannot be compared, and least motion stands)."""
     movable = sorted(int(i) for i in movable)
     perm, record = least_motion_relabeling(
         initial.get_chemical_symbols(), initial.get_positions(), final.get_positions(),

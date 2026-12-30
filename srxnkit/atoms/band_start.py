@@ -65,7 +65,7 @@ def fragment_images(initial: Atoms, final: Atoms, n_images: int, movable: Iterab
     """``n_images + 2`` images from ``initial`` to ``final`` (both ends
     included; ``final`` labeled and unwrapped onto ``initial``), in which the
     ligands of ``movable`` go around their metal; every other atom is
-    substrate.  Roles kept with ``initial`` say which piece is a ligand and what
+    substrate, and goes straight.  Roles kept with ``initial`` say which piece is a ligand and what
     is in the way (:func:`~srxnkit.graphs.roles.read_roles`)."""
     movable = {int(i) for i in movable}
     x = ligand_images(

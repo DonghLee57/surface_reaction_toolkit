@@ -141,6 +141,9 @@
 
 ### Fixed
 
+- `interpolation="fragments"`, and `"idpp"` where its images are not sound, stopped with
+  `ValueError` when every atom counts as substrate, as a metal atom on its own metal does. The
+  images are then straight, polished by IDPP and checked as the others.
 - `eigenvector_following` measures the curvature along the mode before it calls itself
   converged on a Hessian made of updates; it had called a flat place without a negative
   curvature a saddle.
