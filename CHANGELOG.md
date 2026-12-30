@@ -157,6 +157,8 @@
 
 ### Fixed
 
+- A job of the studio that is cancelled is recorded as cancelled. On Linux and macOS it could read
+  as failed, when the end of its worker processes reached the run before its own.
 - `interpolation="fragments"`, and `"idpp"` where its images are not sound, stopped with
   `ValueError` when every atom counts as substrate, as a metal atom on its own metal does. The
   images are then straight, polished by IDPP and checked as the others.

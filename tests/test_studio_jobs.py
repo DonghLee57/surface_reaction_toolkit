@@ -319,3 +319,22 @@ def test_the_end_of_the_server_is_the_end_of_its_runs(root):
     assert {jobs.job(j["job_id"])["status"] for j in (first, second)} == {"CANCELLED"}
     with pytest.raises(RequestError):
         jobs.submit(workflow(SLAB, out_dir="runs/third"))
+
+
+@every("when, ends_as", [("by the cancelling", "CANCELLED"), ("before it", "FAILED")])
+def test_a_run_that_failed_by_being_cancelled_was_cancelled(tmp_path, monkeypatch, when, ends_as):
+    """The end of its worker processes reaches a run as an error, at times before its own."""
+    jobs = studio_jobs.JobManager(tmp_path)
+    job = jobs._jobs[jobs.submit(workflow(SLAB, out_dir=f"runs/{ends_as}"))["job_id"]]
+    said = dict(status="FAILED", error="a worker process ended", current_step=1)
+
+    def read_status(out):
+        return dict(said) if job.cancelled or when == "before it" else dict(status="RUNNING")
+
+    monkeypatch.setattr(studio_jobs, "read_status", read_status)
+    record = jobs.cancel(job.job_id)
+    assert record["status"] == ends_as and record["current_step"] == 1
+    assert record["error"] == (None if ends_as == "CANCELLED" else said["error"])
+    if ends_as == "CANCELLED":
+        written = studio_runner.read_status(job.out)
+        assert written["status"] == "CANCELLED" and written["error"] is None
