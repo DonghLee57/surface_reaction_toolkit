@@ -29,3 +29,31 @@ jobs:
         run: python -m srxnkit.numerics.build_kernels
       - run: python -m ruff check srxnkit tests examples
       - run: python -m pytest -q -n auto -rs
+
+  test-windows:
+    name: test (windows, 3.12)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -e ".[dev,plot]"
+      - run: python -m pytest -q -n auto -m "not slow" -rs
+
+  packaging:
+    name: packaging (wheel & sdist)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: python -m pip install build
+      - run: python -m build
+      - run: |
+          python -m venv /tmp/pkg-check
+          /tmp/pkg-check/bin/python -m pip install dist/*.whl
+          /tmp/pkg-check/bin/python -c "import pathlib, srxnkit; root = pathlib.Path(srxnkit.__file__).parent; assert (root / 'studio_ui.html').is_file(); assert (root / 'numerics' / 'kernels.cpp').is_file(); print('srxnkit', srxnkit.__version__)"
+          /tmp/pkg-check/bin/srxnkit-studio --help
+          /tmp/pkg-check/bin/python -m srxnkit.studio_runner --help

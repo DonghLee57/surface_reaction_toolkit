@@ -22,7 +22,7 @@ from hydroxyl_ring import FRAMEWORK, ring_operations, ring_surface, tma
 
 from srxnkit.graphs.bonds import reached_atoms
 from srxnkit.networks import enumerate_gas_network, enumerate_network
-from srxnkit.networks.from_structures import coreactant_families, default_families
+from srxnkit.networks.families import coreactant_families, default_families
 from srxnkit.reactions import (
     BondChange,
     LigandExchange,
@@ -428,13 +428,13 @@ def test_atoms_that_turn_about_one_bond_are_not_held_against_a_place():
     pytest.importorskip("ase")
     from ase import Atoms
 
-    from srxnkit.networks.from_structures import _Placeable
+    from srxnkit.networks.contacts import Placeable
     x = [[0, 0, 0], [5, 0, 0], [-1, 0, -1.3], [1, 0, -1.3], [4, 0, -1.3], [6, 0, -1.3]]
     slab = Atoms("O2Si4", positions=x)
     for bonds, fits in (([(0, 2), (1, 4)], True), ([(0, 2), (0, 3), (1, 4), (1, 5)], False)):
         root = _slab_of(slab.get_chemical_symbols(), bonds)
         bridging = root.edit(add_atoms={6: "Al"}, form=[(6, 0), (6, 1)])
-        assert _Placeable(slab, root, range(6))(bridging) is fits
+        assert Placeable(slab, root, range(6))(bridging) is fits
 
 
 @pytest.mark.parametrize("oxidant", ["O3", "N2O"])

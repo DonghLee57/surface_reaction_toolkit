@@ -175,6 +175,21 @@ def realize_network(network: ReactionNetwork, slab: Atoms, molecules: dict,
     built = parallel_tree(_relaxed_state, parents, {root: dict(state=clean)}, network,
                           molecules, calculator, settings, normal, fixed, saved, tag,
                           n_workers=n_workers)
+    wrong, reacted, errors = _collect_realized_states(
+        network, parents, built, out, calculator, report, items)
+    levels = {key: math.inf for key in network.states}      # left out: pruned
+    for key, r in out.items():
+        st = network.states[key]
+        level = r.energy_eV + sum(n * gas_e[names[k]] for k, n in st.ledger.items()) - e_root
+        levels[key] = level if r.survived else math.inf
+    _add_surface_realize_verdicts(network, root, out, wrong, reacted, errors,
+                                  len(parents), items, resume, calculator, report)
+    return dict(states=out, levels_eV=levels, gas_energies_eV=gas_e, guards=report)
+
+
+def _collect_realized_states(network, parents: dict, built: dict, out: dict,
+                             calculator, report: GuardReport, items: list) -> tuple:
+    """Gather parallel state-relaxation results into ``out`` and diagnostics."""
     wrong, reacted, errors = {}, {}, {}
     for key in parents:
         if key not in built:
@@ -198,11 +213,14 @@ def realize_network(network: ReactionNetwork, slab: Atoms, molecules: dict,
             wrong[key] = one["misplaced"]
         if one["changed"]:
             reacted[key] = one["changed"]
-    levels = {key: math.inf for key in network.states}      # left out: pruned
-    for key, r in out.items():
-        st = network.states[key]
-        level = r.energy_eV + sum(n * gas_e[names[k]] for k, n in st.ledger.items()) - e_root
-        levels[key] = level if r.survived else math.inf
+    return wrong, reacted, errors
+
+
+def _add_surface_realize_verdicts(network, root: str, out: dict, wrong: dict,
+                                  reacted: dict, errors: dict, n_states: int,
+                                  items: list, resume: bool, calculator,
+                                  report: GuardReport) -> None:
+    """Append embedding, role-integrity, relaxation, failure, and spin verdicts."""
     report.add(Verdict(
         "network.embedding", Severity.WARN if wrong else Severity.PASS,
         "every embedded guess has its state's bonds", float(len(wrong)),
@@ -230,11 +248,10 @@ def realize_network(network: ReactionNetwork, slab: Atoms, molecules: dict,
         float(len(away)), "the relaxed graph is the state's graph",
         f"relaxed away: {away}" if away else "",
         blind_to="whether a surviving graph is the lowest minimum with that graph"))
-    report.add(failure_verdict(errors, len(parents), "states"))
+    report.add(failure_verdict(errors, n_states, "states"))
     if resume:
         report.add(resume_verdict(items, "molecules and states"))
     report.extend(spin_verdicts(network, calculator))
-    return dict(states=out, levels_eV=levels, gas_energies_eV=gas_e, guards=report)
 
 
 def _relaxed_state(network, molecules, calculator, settings, normal, fixed, saved, tag, key,

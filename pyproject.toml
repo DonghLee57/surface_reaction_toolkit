@@ -29,6 +29,12 @@ accel = ["pybind11>=2.12"]
 # ruff is pinned: its default rule set changes between versions
 dev = ["pytest>=7", "pytest-xdist>=3", "ruff==0.16.4"]
 
+[project.urls]
+Homepage = "https://github.com/DonghLee57/surface_reaction_toolkit"
+Repository = "https://github.com/DonghLee57/surface_reaction_toolkit"
+Issues = "https://github.com/DonghLee57/surface_reaction_toolkit/issues"
+Changelog = "https://github.com/DonghLee57/surface_reaction_toolkit/blob/main/CHANGELOG.md"
+
 [project.scripts]
 srxnkit-studio = "srxnkit.studio:main"
 

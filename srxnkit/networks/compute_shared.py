@@ -30,6 +30,7 @@ if TYPE_CHECKING:
     from ase.calculators.calculator import Calculator
 
     from ..paths.neb import NEBSettings
+    from ..reactions import NetworkState
     from ..saddles.artn import ARTnSettings
     from ..saddles.following import FollowingSettings
     from .enumeration import ReactionNetwork
@@ -38,11 +39,31 @@ __all__ = [
     "BandEnds",
     "artn_coverage",
     "artn_saddles",
+    "atom_subset",
     "edge_bands",
     "explored",
+    "piece_state",
     "relaxed_copy",
     "spin_verdicts",
 ]
+
+
+def piece_state(state: NetworkState, piece: Iterable[int]) -> NetworkState:
+    """Subgraph of ``state`` keeping only the atom ids in ``piece``."""
+    keep = set(piece)
+    return state.edit(remove=[i for i, _ in state.atoms if i not in keep])
+
+
+def atom_subset(atoms: Atoms, ids: Iterable[int], keep: Iterable[int]) -> tuple:
+    """Isolated, unconstrained copy of ``atoms`` restricted to ``keep`` ids."""
+    id_list = list(ids)
+    kept = set(keep)
+    rows = [k for k, i in enumerate(id_list) if i in kept]
+    sub = atoms[rows]
+    sub.set_constraint()
+    sub.set_pbc(False)
+    sub.set_cell(None)
+    return sub, [id_list[k] for k in rows]
 
 
 @dataclass
