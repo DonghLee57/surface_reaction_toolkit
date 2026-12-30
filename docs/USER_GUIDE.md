@@ -380,10 +380,13 @@ only within `reach` and leaves every bond of the slab alone:
   atoms tie one to the slab, as a silicon on two N, it stays, and what hangs from it by one
   bond turns: the H of its methyl about the carbon, while a Cl stays in place.  The places are
   those of the slab given, so an atom reaches nothing in this way once its own ligand has
-  changed.
+  changed.  `touching_slack_A` adds to the radii, for atoms that give way in the step; more
+  of it also joins ligands that never meet.
 - `displace_groups=True`: a group held by one atom of the slab may leave as that atom bonds
   to something else, as in `Si-OH + NH3 -> Si-NH2 + H2O`, also where roles call the atom
   substrate.  It keeps its other bonds.
+
+A metal takes any number of bonds in these steps; `max_bonds={"Ti": 6}` limits it.
 
 With only end states to compare, look at the edge's `label` too: a proton passed on through
 a surface group ends in the same state as one that moves directly.

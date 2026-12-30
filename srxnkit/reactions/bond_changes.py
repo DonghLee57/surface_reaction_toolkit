@@ -38,7 +38,7 @@ Pure data in and out: symbols by atom id, bonds as id pairs.
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import cache, lru_cache
 from itertools import combinations, permutations, product
@@ -48,6 +48,7 @@ from typing import TYPE_CHECKING
 from ..graphs.bonds import bonded_neighbors, haptic_donors
 from ..graphs.elements import STANDARD_VALENCE
 from ..graphs.roles import StructureRoles
+from .edit_symmetry import EditOrbits, state_operations
 from .states import doses_taken, gas_species
 from .valence import (
     check_divalent,
@@ -346,7 +347,8 @@ def enumerate_bond_edits(symbols: Mapping, bonds: Iterable, *, breaks: int = 2,
                          lone_pairs: Mapping = LONE_PAIRS,
                          max_bonds: Mapping | None = None, extra_unpaired: int = 0,
                          min_ring: int = 4,
-                         divalent: Iterable[str] = ()) -> Iterator[BondEdit]:
+                         divalent: Iterable[str] = (),
+                         operations: Iterable[Sequence[int]] = ()) -> Iterator[BondEdit]:
     """The elementary steps of a structure's connectivity.
 
     ``active`` -- atoms whose bonds may change (``None``: all).  ``held`` --
@@ -358,7 +360,9 @@ def enumerate_bond_edits(symbols: Mapping, bonds: Iterable, *, breaks: int = 2,
     metal.  ``extra_unpaired`` -- unpaired electrons a step may add: 0 keeps
     closed shells closed, 2 admits homolysis.  ``min_ring`` -- the smallest
     ring of non-metals a new bond may close.  ``divalent`` -- elements that may
-    keep a lone pair and two bonds: ``("Si",)`` for silylenes.
+    keep a lone pair and two bonds: ``("Si",)`` for silylenes.  ``operations`` --
+    permutations of the atoms that leave all of this as it is: of the edits they make of
+    each other one is given, its ``multiplicity`` counting them all.
     """
     divalent = check_divalent(divalent)
     if breaks < 0 or forms < 0 or breaks + forms == 0:
@@ -380,16 +384,16 @@ def enumerate_bond_edits(symbols: Mapping, bonds: Iterable, *, breaks: int = 2,
         return formable is None or any(
             formable(a, b) for a in classes.get(i, (i,)) for b in classes.get(j, (j,)))
 
-    seen = set()
+    seen, orbits = set(), EditOrbits(operations, classes)
 
-    def new_edit(broken, formed):
-        """The step, unless an equivalent one was seen."""
+    def new_edit(broken, formed, count):
+        """The step, which stands for ``count``, unless an equivalent one was seen."""
         images = _images(broken, formed, classes)
         first = min(images)
         if first in seen:
             return []
         seen.add(first)
-        return [BondEdit(*first, multiplicity=len(images))]
+        return [BondEdit(*first, multiplicity=count * len(images))]
 
     rank = {i: c.index(i) for i, c in classes.items()}
     cuttable = [(i, j) for i, j in sorted(bonds)
@@ -403,6 +407,9 @@ def enumerate_bond_edits(symbols: Mapping, bonds: Iterable, *, breaks: int = 2,
             broken = tuple(sorted({b for unit in chosen for b in unit}))
             if len(broken) < sum(map(len, chosen)):
                 continue                  # a bond and the pi system it is part of
+            alike, keeping = orbits.of(broken)
+            if not alike:
+                continue
             nb = dict(before)
             for i, j in broken:
                 nb[i], nb[j] = nb[i] - {j}, nb[j] - {i}
@@ -416,14 +423,20 @@ def enumerate_bond_edits(symbols: Mapping, bonds: Iterable, *, breaks: int = 2,
                 for formed in combinations(pairs, m):
                     if bare - {i for b in formed for i in b}:
                         continue
+                    alike_formed, _ = orbits.of(formed, keeping)
+                    if not alike_formed:
+                        continue
                     after = room.with_formed(formed, nb)
                     if after is not None and _one_closed_step(
                             broken, formed, before, after, short, lacking, shared, metal,
                             extra_unpaired, min_ring, lone):
-                        yield from new_edit(broken, formed)
+                        yield from new_edit(broken, formed, alike * alike_formed)
     for broken, formed in _slips(symbols, before, metal, active, breakable,
                                  lambda i, j: room(i, before[i], j in metal) and near(i, j)):
-        yield from new_edit(broken, formed)
+        alike, keeping = orbits.of(broken)
+        count = alike * orbits.of(formed, keeping)[0]
+        if count:
+            yield from new_edit(broken, formed, count)
 
 
 def _slips(symbols, neighbors, metal, active, breakable, joinable) -> Iterator[tuple]:
@@ -554,13 +567,15 @@ class BondChange:
 
         closed = frozenset() if self.roles is None else self.roles.protected()
         touching = {i for c in state.contacts for i in c}
+        active = {i for i in symbols if ctx.may_react(i) and i not in closed}
         for edit in enumerate_bond_edits(
                 symbols, [*state.bonds, *added_bonds], breaks=self.breaks,
-                forms=self.forms, active={i for i in symbols if ctx.may_react(i) and i not in closed},
+                forms=self.forms, active=active,
                 held=ctx.framework | touching, breakable=breakable,
                 formable=formable, valence=self.valence, lone_pairs=self.lone_pairs,
                 max_bonds=self.max_bonds, extra_unpaired=self.extra_unpaired,
-                min_ring=self.min_ring, divalent=self.divalent):
+                min_ring=self.min_ring, divalent=self.divalent,
+                operations=state_operations(state, ctx.operations, active, opened)):
             if added:
                 if not any((i in added) != (j in added) for i, j in edit.formed):
                     continue

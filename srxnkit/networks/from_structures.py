@@ -262,7 +262,8 @@ def half_reaction_network(slab: Atoms | None, precursor: Atoms | None, *,
                           beam: int | None = None, score: Callable | None = None,
                           max_states: int = 5000, scale: float = BOND_SCALE,
                           fit_sites: bool = True, reach_A: float | None = None,
-                          touching: bool = False, displace_groups: bool = False,
+                          touching: bool = False, touching_slack_A: float = 0.0,
+                          max_bonds: dict | None = None, displace_groups: bool = False,
                           bimolecular: bool = False,
                           reactive_roles: Iterable = REACTIVE_ROLES,
                           roles: StructureRoles | None = None,
@@ -287,7 +288,8 @@ def half_reaction_network(slab: Atoms | None, precursor: Atoms | None, *,
         group=group, side=side, families=families, max_depth=max_depth, reach=reach,
         max_doses=max_doses, symmetry=symmetry, beam=beam, score=score,
         max_states=max_states, scale=scale, fit_sites=fit_sites, reach_A=reach_A,
-        touching=touching, displace_groups=displace_groups,
+        touching=touching, touching_slack_A=touching_slack_A, max_bonds=max_bonds,
+        displace_groups=displace_groups,
         bimolecular=bimolecular, reactive_roles=reactive_roles))
     families = opt.families
     surf = _prepare_group_surface(slab, opt, roles)
@@ -296,7 +298,8 @@ def half_reaction_network(slab: Atoms | None, precursor: Atoms | None, *,
     if families == BOND_CHANGE:
         families = bond_change_families([molecule], reach=opt.reach,
                                         max_doses=opt.max_doses,
-                                        bimolecular=opt.bimolecular)
+                                        bimolecular=opt.bimolecular,
+                                        max_bonds=opt.max_bonds)
     elif families is None and is_organic(precursor):
         families = organic_families(molecule, parent=surf.parent_el,
                                     terminal=surf.terminal_el,
@@ -309,7 +312,8 @@ def half_reaction_network(slab: Atoms | None, precursor: Atoms | None, *,
                                     max_doses=opt.max_doses)
     _only_for_bond_changes(families, touching=opt.touching, displace_groups=opt.displace_groups)
     near = [] if opt.reach_A is None else proximity_pairs(slab, surf.parent_atoms, opt.reach_A)
-    touch = (touching_atoms(slab, surf.root, surf.parent_atoms | surf.terminals | surf.loose)
+    touch = (touching_atoms(slab, surf.root, surf.parent_atoms | surf.terminals | surf.loose,
+                            slack_A=opt.touching_slack_A)
              if opt.touching else None)
     return _enumerated(slab, surf.root, families, framework=surf.framework,
                        fit_sites=opt.fit_sites, permutations=surf.perms,
@@ -370,7 +374,8 @@ def coreactant_network(slab: Atoms | None, coreactant: Atoms | None, *,
                        beam: int | None = None, score: Callable | None = None,
                        max_states: int = 5000, scale: float = BOND_SCALE,
                        fit_sites: bool = True, reach_A: float | None = None,
-                       touching: bool = False, bimolecular: bool = False,
+                       touching: bool = False, touching_slack_A: float = 0.0,
+                       max_bonds: dict | None = None, bimolecular: bool = False,
                        reactive_roles: Iterable = REACTIVE_ROLES,
                        roles: StructureRoles | None = None,
                        options: CoreactantSettings | None = None) -> ReactionNetwork:
@@ -389,7 +394,7 @@ def coreactant_network(slab: Atoms | None, coreactant: Atoms | None, *,
         center=center, side=side, families=families, max_depth=max_depth, reach=reach,
         max_doses=max_doses, symmetry=symmetry, beam=beam, score=score,
         max_states=max_states, scale=scale, fit_sites=fit_sites, reach_A=reach_A,
-        touching=touching,
+        touching=touching, touching_slack_A=touching_slack_A, max_bonds=max_bonds,
         bimolecular=bimolecular, reactive_roles=reactive_roles))
     families = opt.families
     roles, perms = roles_and_symmetry(slab, roles, opt.symmetry)
@@ -412,13 +417,15 @@ def coreactant_network(slab: Atoms | None, coreactant: Atoms | None, *,
     if families == BOND_CHANGE:
         families = bond_change_families([molecule], reach=opt.reach,
                                         max_doses=opt.max_doses,
-                                        bimolecular=opt.bimolecular)
+                                        bimolecular=opt.bimolecular,
+                                        max_bonds=opt.max_bonds)
     elif families is None:
         families = coreactant_families(molecule, center=opt.center, reach=opt.reach,
                                        max_doses=opt.max_doses)
     _only_for_bond_changes(families, touching=opt.touching)
     near = [] if opt.reach_A is None else proximity_pairs(slab, ligands, opt.reach_A)
-    touch = touching_atoms(slab, root, mobile) if opt.touching else None
+    touch = (touching_atoms(slab, root, mobile, slack_A=opt.touching_slack_A)
+             if opt.touching else None)
     return _enumerated(slab, root, families, framework=framework, fit_sites=opt.fit_sites,
                        permutations=perms, reactive=reactive,
                        max_depth=opt.max_depth, beam=opt.beam, score=opt.score,
@@ -434,7 +441,8 @@ def coadsorbed_network(slab: Atoms | None, molecules: Sequence[Atoms] | None, *,
                        beam: int | None = None, score: Callable | None = None,
                        max_states: int = 5000, scale: float = BOND_SCALE,
                        fit_sites: bool = True, reach_A: float | None = 4.0,
-                       touching: bool = False, displace_groups: bool = False,
+                       touching: bool = False, touching_slack_A: float = 0.0,
+                       max_bonds: dict | None = None, displace_groups: bool = False,
                        include_decomposition: bool = True,
                        include_coadsorbate_reactions: bool = True,
                        allow_radicals: bool = False,
@@ -462,7 +470,8 @@ def coadsorbed_network(slab: Atoms | None, molecules: Sequence[Atoms] | None, *,
         group=group, side=side, families=families, max_depth=max_depth, reach=reach,
         max_doses=max_doses, symmetry=symmetry, beam=beam, score=score,
         max_states=max_states, scale=scale, fit_sites=fit_sites, reach_A=reach_A,
-        touching=touching, displace_groups=displace_groups,
+        touching=touching, touching_slack_A=touching_slack_A, max_bonds=max_bonds,
+        displace_groups=displace_groups,
         include_decomposition=include_decomposition,
         include_coadsorbate_reactions=include_coadsorbate_reactions,
         allow_radicals=allow_radicals,
@@ -481,7 +490,8 @@ def coadsorbed_network(slab: Atoms | None, molecules: Sequence[Atoms] | None, *,
     if families == BOND_CHANGE:
         families = bond_change_families(mols, reach=opt.reach, max_doses=opt.max_doses,
                                         bimolecular=opt.bimolecular,
-                                        allow_radicals=opt.allow_radicals)
+                                        allow_radicals=opt.allow_radicals,
+                                        max_bonds=opt.max_bonds)
     elif families is None:
         acceptors = _acceptors(surf.root, surf.cations, surf.free, surf.parent_el)
         families = coadsorbed_families(
@@ -492,7 +502,8 @@ def coadsorbed_network(slab: Atoms | None, molecules: Sequence[Atoms] | None, *,
             allow_radicals=opt.allow_radicals)
     _only_for_bond_changes(families, touching=opt.touching, displace_groups=opt.displace_groups)
     near = [] if opt.reach_A is None else proximity_pairs(slab, surf.parent_atoms, opt.reach_A)
-    touch = (touching_atoms(slab, surf.root, surf.parent_atoms | surf.terminals | surf.loose)
+    touch = (touching_atoms(slab, surf.root, surf.parent_atoms | surf.terminals | surf.loose,
+                            slack_A=opt.touching_slack_A)
              if opt.touching else None)
     return _enumerated(slab, surf.root, families, framework=surf.framework,
                        fit_sites=opt.fit_sites, permutations=surf.perms,

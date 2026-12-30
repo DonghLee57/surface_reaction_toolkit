@@ -4,6 +4,10 @@
 
 ### Added
 
+- `touching_slack_A` of the networks from a slab, `slack_A` of
+  `networks.contacts.touching_atoms`: ligands that stay that far apart beyond their van der
+  Waals radii may still react. `max_bonds` with `families="bond_change"`: the most bonds of
+  a metal.
 - CI checks on `windows-latest` (`test (windows, 3.12)`) and wheel/sdist packaging
   verification (`packaging (wheel & sdist)`), plus `[project.urls]` in `pyproject.toml`
   and module/function line-count guards in `tests/test_layers.py`.
@@ -102,6 +106,10 @@
 
 ### Changed
 
+- `families="bond_change"` tries steps that the symmetry of a state makes of each other
+  once, and counts them all: one step of Al(CH3)3 on a 2x2 cell of hydroxylated alumina
+  takes 2.3 s instead of 45. States and paths are the same; a search cut off by
+  `max_states` may stop with others of its last step.
 - `networks.families`, `networks.contacts` and `networks.gas_artn` are split out of
   `networks.from_structures` and `networks.compute_gas`. What is imported from
   `srxnkit.networks` is as before. Of the modules themselves, the functions that give
