@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from ..graphs.bonds import BOND_SCALE, bond_pairs, bonded_neighbors, radii_of
+from ..graphs.bonds import BOND_SCALE, bond_pairs, bonded_neighbors, covalent_distance
 from ..graphs.roles import AtomRole, read_roles
 from ..numerics import check_positions, minimum_image
 
@@ -96,7 +96,7 @@ def find_groups(atoms: Atoms, pattern: str = "O-H", *, side: str = "top",
     cell = np.asarray(atoms.cell, float)
     pbc = np.asarray(atoms.pbc, bool)
     mid = middle_height_A(atoms)
-    r = radii_of(symbols)
+    longest = scale * covalent_distance(parent_el, terminal_el)
     parents = np.array([i for i, s in enumerate(symbols) if s == parent_el], int)
     pairs = []
     for t, s in enumerate(symbols):
@@ -106,7 +106,7 @@ def find_groups(atoms: Atoms, pattern: str = "O-H", *, side: str = "top",
             continue
         near = parents[parents != t]
         dist = np.linalg.norm(minimum_image(x[t] - x[near], cell, pbc), axis=1)
-        dist[dist >= scale * (r[near] + r[t])] = np.inf
+        dist[dist >= longest] = np.inf
         if len(near) and np.isfinite(dist.min()):
             pairs.append((int(near[dist.argmin()]), t))
     pairs.sort()

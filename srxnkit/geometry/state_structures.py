@@ -46,7 +46,14 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from ..graphs.bonds import BOND_SCALE, bond_pairs, graph_data, radii_of
+from ..graphs.bonds import (
+    BOND_SCALE,
+    bond_lengths,
+    bond_pairs,
+    covalent_distance,
+    graph_data,
+    radii_of,
+)
 from ..graphs.elements import HYDROGEN_BOND_A, HYDROGEN_BOND_ELEMENTS, is_metal
 from ..graphs.roles import StructureRoles, attach_roles, molecule_roles
 from ..numerics import minimum_image, parallel_tree
@@ -230,8 +237,7 @@ def has_place(x: np.ndarray, symbols: Sequence[str], atom: int, partners: Sequen
     polar, turn = np.arccos(1 - 2 * k / _DIRECTIONS), np.pi * (1 + 5**0.5) * k
     sphere = np.column_stack([np.cos(turn) * np.sin(polar), np.sin(turn) * np.sin(polar),
                               np.cos(polar)])
-    r = radii_of(symbols)
-    reach = BOND_SCALE * (r + r[atom])
+    reach = BOND_SCALE * bond_lengths(symbols, [symbols[atom]])[:, 0]
     points = np.concatenate([x[partners[0]] + s * reach[partners[0]] * sphere
                              for s in (0.7, 0.8, 0.9, 0.99)])
 
@@ -357,7 +363,7 @@ def build_structure(parent: Atoms, parent_state: NetworkState, target: NetworkSt
             shift = np.array([0.0, 0.0, top + 3.0 * normal]) - xm.mean(axis=0)
         else:
             m, a = bonded
-            d = float(radii_of([target.symbols[m], target.symbols[a]]).sum())
+            d = covalent_distance(target.symbols[m], target.symbols[a])
             u = _free_direction(x_parent, a, parent_state.neighbors[a], normal,
                                 parent.get_cell(), parent.get_pbc())
             shift = x_parent[a] + u * d - xm[m - base]

@@ -1,12 +1,13 @@
 """Bond graphs of structures: who is bonded to whom, as plain data.
 
 Two atoms are bonded when they are closer than ``scale`` times the sum of
-their covalent radii, measured to the nearest periodic image; a carbon that
+their covalent radii, measured to the nearest periodic image (H2 and F2 are longer
+than that sum and have their own length, :data:`MOLECULE_BOND_A`); a carbon that
 has its four bonds without a metal is not bonded to one, and two metals with a
 bridging atom between them are not bonded to each other.  This module is
 the one place that rule lives: :data:`BOND_SCALE`, the radii
 (:func:`covalent_radius`, :func:`radii_of`), the bond length a new bond is
-built at (:func:`covalent_distance`), and the bonded pairs of a structure
+built at (:func:`covalent_distance`, :func:`bond_lengths` of many pairs), and the bonded pairs of a structure
 (:func:`bond_pairs`) or of a molecule inside one (:func:`molecule_bonds`),
 and whether two bond graphs are one molecule with atoms exchanged
 (:func:`bond_graph_mapping`).  The walks over a graph are here too: who is
@@ -44,9 +45,11 @@ if TYPE_CHECKING:
 
 __all__ = [
     "BOND_SCALE",
+    "MOLECULE_BOND_A",
     "SCREENING_ANGLE_DEG",
     "bond_graph_isomorphisms",
     "bond_graph_mapping",
+    "bond_lengths",
     "bond_pairs",
     "bonded_neighbors",
     "bridge_bonds",
@@ -64,6 +67,11 @@ __all__ = [
 
 #: two atoms closer than this times the sum of their covalent radii are bonded
 BOND_SCALE = 1.2
+
+#: the bonds, A, that the covalent radii make too short by a fifth: H has its radius
+#: from bonds to other elements, and the lone pairs of two F push each other away.  By
+#: the radii alone H2 ends at 0.744 A, inside the scatter of what potentials give it
+MOLECULE_BOND_A = {("F", "F"): 1.42, ("H", "H"): 0.74}
 
 #: a non-metal bonded to two metals is between them when it sees them at this
 #: angle or a wider one.  At 90 degrees it is on the sphere that has the two at
@@ -91,8 +99,31 @@ def radii_of(symbols: Sequence[str], radii: dict | None = None) -> np.ndarray:
 
 def covalent_distance(a: str, b: str, radii: dict | None = None) -> float:
     """The length a new bond between elements ``a`` and ``b`` is built at: the
-    sum of their covalent radii, A."""
+    sum of their covalent radii, A, or that of their molecule
+    (:data:`MOLECULE_BOND_A`) unless ``radii`` has the element."""
+    own = MOLECULE_BOND_A.get((a, b))
+    if own is not None and not (radii and a in radii):
+        return own
     return covalent_radius(a, radii) + covalent_radius(b, radii)
+
+
+def _lengths_by_element(symbols, radii):
+    """``(kind of each atom, length by two kinds)``."""
+    names = sorted(set(symbols))
+    number = {s: k for k, s in enumerate(names)}
+    table = np.array([[covalent_distance(a, b, radii) for b in names] for a in names], float)
+    return (np.array([number[s] for s in symbols], int),
+            table.reshape(len(names), len(names)))
+
+
+def bond_lengths(symbols: Sequence[str], others: Sequence[str] | None = None,
+                 radii: dict | None = None) -> np.ndarray:
+    """:func:`covalent_distance` of each of ``symbols`` to each of ``others`` (themselves
+    when not given), A."""
+    symbols = list(symbols)
+    others = symbols if others is None else list(others)
+    kind, table = _lengths_by_element(symbols + others, radii)
+    return table[np.ix_(kind[:len(symbols)], kind[len(symbols):])]
 
 
 #: from here on a search of what is near is quicker than comparing all pairs
@@ -123,20 +154,20 @@ def bond_pairs(positions: ArrayLike, symbols: Sequence[str],
     symbols = list(symbols)
     x = check_positions(positions, len(symbols), empty=True)
     check_settings(positive=dict(scale=scale))
-    r = radii_of(symbols, radii)
+    kind, length = _lengths_by_element(symbols, radii)
     pbc = np.asarray(pbc, bool)
     if pbc.any() and cell is None:
         raise ValueError("a periodic structure needs its cell")
     if len(x) > MANY_ATOMS:
-        i, j, shift = neighbors_within(x, 2 * scale * r.max(), cell=cell, pbc=pbc)
-        near = np.linalg.norm(x[j] - x[i] + shift, axis=1) < scale * (r[i] + r[j])
+        i, j, shift = neighbors_within(x, scale * length.max(), cell=cell, pbc=pbc)
+        near = np.linalg.norm(x[j] - x[i] + shift, axis=1) < scale * length[kind[i], kind[j]]
         bonded = np.zeros((len(x), len(x)), bool)
         bonded[i[near], j[near]] = bonded[j[near], i[near]] = True
     else:
         # the shortest image, not the rounded one (they differ in a skewed cell)
         d = x[:, None, :] - x[None, :, :]
         dist = np.linalg.norm(minimum_image(d, cell, pbc) if pbc.any() else d, axis=2)
-        bonded = dist < scale * (r[:, None] + r[None, :])
+        bonded = dist < scale * length[np.ix_(kind, kind)]
     np.fill_diagonal(bonded, False)
     metal = np.array([is_metal(q) for q in symbols], bool)
     full = (np.array([q == "C" for q in symbols], bool)

@@ -75,9 +75,9 @@ SAME_DISPLACEMENT_A = 0.5
 #: covalent radii's sum: looser than the rule new bonds are built by
 #: (:data:`~srxnkit.graphs.bonds.BOND_SCALE`, 1.2), because an adsorbed
 #: molecule stretches its bonds and is still whole -- H2 is 0.75 A in the gas
-#: on 7net-omni (1.21 x 0.62 A, past the building rule), 0.95 A on Fe(110)
-#: top (an elongated dihydrogen, 1.53 x); the H of a split H2 sit 1.5 A apart
-#: or more.  1.6 x cuts H-H at 0.99 A.
+#: on 7net-omni, 0.95 A on Fe(110) top (an elongated dihydrogen, 1.28 x the 0.74 A
+#: of :data:`~srxnkit.graphs.bonds.MOLECULE_BOND_A`); the H of a split H2 sit 1.5 A
+#: apart or more.  1.6 x cuts H-H at 1.18 A.
 PIECE_BOND_SCALE = 1.6
 #: characters of a candidate's name in its file's name: the name of a crowded
 #: arrangement lists every site, and paths have a length limit

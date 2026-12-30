@@ -82,7 +82,7 @@ induces.
 
 | Name | Value | Decides |
 |---|---|---|
-| `graphs.bonds.BOND_SCALE` | 1.2 | bonded: closer than this times the sum of the covalent radii |
+| `graphs.bonds.BOND_SCALE` | 1.2 | bonded: closer than this times the sum of the covalent radii, or for H2 and F2 the length of the molecule (`MOLECULE_BOND_A`) |
 | `graphs.contacts.CONTACT_SCALE` | 0.8 | nearest approach of atoms not bonded, over the van der Waals sum |
 | `geometry.APART_SCALE` | 1.3 | a built structure keeps pairs that are not bonded beyond this, clear of 1.2 |
 | `validation.transition_checks.IMAGINARY_FLOOR_MEV` | 1.0 meV | an imaginary mode below it is not counted |
