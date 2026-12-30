@@ -25,7 +25,7 @@ from ..numerics.units import MEV
 from .verdicts import Severity, Verdict
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Mapping
     from typing import Any
 
     from numpy.typing import ArrayLike
@@ -142,13 +142,35 @@ def no_flat_direction(energies_meV: ArrayLike, expected_zero: int,
                  "a curvature")
 
 
+#: what a side that is not the end it was meant for is to it, in words
+_MISSED = {
+    "symmetric": "the {end} state moved by a symmetry of the held atoms: the same barrier",
+    "same_sites": "the {end} state on other, like sites: the ends lie one more move apart",
+    "same_bonds": "bound to the substrate in another way than the {end} state: a minimum "
+                  "lies between them, and the path has more than one step",
+    "undecided": "not to be told from the {end} state by its bonds"}
+
+
+def _missed_ends(relations: Mapping[str, tuple]) -> str:
+    said = [f"{'+' if side == 'plus' else '-'}mode ends in " + _MISSED[relation].format(end=end)
+            for side, (relation, end) in relations.items() if relation in _MISSED]
+    return ("By its bonds or by symmetry this saddle is of the step asked for, but it "
+            "does not join the two structures given; " + "; ".join(said) + ".")
+
+
 def connects_endpoints(matches: dict | None, label: str = "saddle",
-                       endpoints: Iterable[str] = ("initial", "final")) -> Verdict:
+                       endpoints: Iterable[str] = ("initial", "final"), *,
+                       step: str | None = None,
+                       relations: Mapping[str, tuple] | None = None) -> Verdict:
     """``matches``: ``{"plus": name or None, "minus": name or None}``; ``endpoints``: the
     names of those that were given, both or one.
 
     ``None`` for the whole mapping means there were no endpoints to compare
     with, which is recorded rather than judged.
+
+    ``step`` and ``relations``, ``{side: (relation, end)}``, are what
+    :func:`srxnkit.atoms.end_relations.end_relations` found.  They word the interpretation;
+    the severity follows from ``matches`` alone.
     """
     if matches is None:
         return Verdict(
@@ -163,6 +185,13 @@ def connects_endpoints(matches: dict | None, label: str = "saddle",
     ok = found == wanted
     if ok:
         interpretation = ""
+    elif step == "yes" and relations:
+        interpretation = _missed_ends(relations)
+    elif step == "no" and relations and len(one := {end for _, end in relations.values()}) == 1 \
+            and None not in one:
+        interpretation = (f"Both sides are the {one.pop()} state, there or on like sites: the "
+                          "bonds the step asked for changes stay as they are across this "
+                          "saddle, and its energy is not this reaction's barrier.")
     elif not found:
         interpretation = ("Neither side reaches an endpoint: this saddle belongs to a "
                           "different event, and its energy is not this reaction's barrier.")
@@ -172,7 +201,8 @@ def connects_endpoints(matches: dict | None, label: str = "saddle",
     else:
         interpretation = ("Only one side reaches an endpoint: the path has an intermediate "
                           "minimum, so the process is two steps and this barrier is one of "
-                          "them; or that descent stopped before its minimum.")
+                          "them; or that descent stopped before its minimum, or in the same "
+                          "state on another site.")
     return Verdict(
         "transition.connects_endpoints",
         Severity.PASS if ok else Severity.FAIL,

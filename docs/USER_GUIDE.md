@@ -1077,6 +1077,15 @@ back.
 | `network.refined_ends` | the accurate potential has other minima | the barrier is of another step; build its ends again |
 | `law.atom_balance` | atoms lost or gained | an error in the input or a family; do not use the network |
 
+A saddle that misses an end may still be of the step asked for.  `path["saddle"]["step_of_ends"]`
+is `"yes"` when the bonds that break and form across it are those of the two ends, and each side
+of `path["descent"]` has a `relation` to the end it is `related_to`: `"symmetric"`, the same
+state moved by a symmetry of the held atoms, which moves the other end along; `"same_sites"`, on other sites of the same kind;
+`"same_bonds"`, held by the surface in another way, so that a minimum lies between.  Then
+`connected_path` joins the rest.  A step in which only bonds to the surface change, a hop or an
+adsorption, is `"yes"` when the ends or their images under one symmetry operation were reached,
+and otherwise `"no_change"`: the bonds among the molecules say nothing of it.
+
 The log says the same while a calculation runs.  `vib.imaginary_modes` fails only what
 should be a minimum; at a saddle `transition.stationary_order` counts the modes.
 `modes_from_calculator` on a saddle of your own takes `expected_order=1`.

@@ -24,6 +24,7 @@ from ..validation import mode_checks as vibration_guards
 from ..validation import modes as vib_est
 from ..validation import transition_checks as transition_guards
 from ..validation.verdicts import GuardReport, Severity, Verdict
+from .end_relations import end_relations
 from .objective import largest_displacement, zero_modes
 from .vibrations import modes_from_calculator
 
@@ -188,7 +189,8 @@ def same_minimum(objective: AtomsObjective, identity: str, rigid: str) -> Callab
 def descend_and_match(objective: AtomsObjective, saddle: SaddleResult, *, rigid: str,
                       endpoints: dict | None, displacement_A: float = 0.1,
                       fmax: float = 0.01, max_steps: int = 5000,
-                      true_minima: bool = True, identity: str = "positions") -> dict:
+                      true_minima: bool = True, identity: str = "positions",
+                      endpoint_energies: dict | None = None) -> dict:
     """Relax off ``saddle`` both ways and name the minima that were reached.
 
     ``endpoints`` maps ``"initial"``/``"final"`` to atoms objects; a side that
@@ -202,6 +204,11 @@ def descend_and_match(objective: AtomsObjective, saddle: SaddleResult, *, rigid:
     leaves any negative one (:func:`~srxnkit.saddles.descend_from_saddle`),
     so a descent that kept a mirror plane of the saddle does not end on a
     stationary point of the torsion out of it.
+
+    With both ends given each side also has its ``relation`` to the end it is
+    ``related_to``, and ``step`` says whether the reaction of the ends happens between the
+    sides (:func:`~.end_relations.end_relations`); neither changes what is ``reached``.
+    ``endpoint_energies`` gives each side its energy over that end.
     """
     from ..saddles import FollowingSettings
 
@@ -230,8 +237,24 @@ def descend_and_match(objective: AtomsObjective, saddle: SaddleResult, *, rigid:
                          converged=result.converged, force_calls=result.force_calls,
                          barrier_eV=saddle.energy_eV - result.energy_eV,
                          descent_fmax=fmax, escaped_saddles=result.escaped_saddles,
-                         reached=None if matches is None else matches[side])
+                         reached=None if matches is None else matches[side],
+                         positions_A=objective.positions(result.x).tolist())
               for side, result in sides.items()}
+    if endpoints and set(endpoints) == {"initial", "final"}:
+        found = end_relations(
+            endpoints, {side: objective.structure(r.x) for side, r in sides.items()}, matches,
+            objective.active, tolerance_A=MATCH_TOLERANCE_A, by_bonds=identity == "bond_graph")
+        step = found["step"] if all(r.converged for r in sides.values()) else "undecided"
+        for side, said in found["sides"].items():
+            energy = (endpoint_energies or {}).get(said["to"])
+            record[side].update(
+                relation=said["relation"], related_to=said["to"],
+                energy_over_end_eV=None if energy is None
+                else record[side]["energy_eV"] - energy)
+    else:
+        found = step = None
     verdict = transition_guards.connects_endpoints(
-        matches, endpoints=endpoints or ())
-    return dict(sides=record, results=sides, matches=matches, verdict=verdict)
+        matches, endpoints=endpoints or (), step=step,
+        relations=None if found is None else
+        {side: (said["relation"], said["to"]) for side, said in found["sides"].items()})
+    return dict(sides=record, results=sides, matches=matches, step=step, verdict=verdict)

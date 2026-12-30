@@ -121,13 +121,13 @@ def surrogate_transition_state(
         regression=regression)
     saddle = found.saddle
     verification = _order_verdicts(report, found, objective, tag)
+    first, last = (float(found.band.energies_eV[k]) for k in (0, -1))
+    ends = {"initial": first, "final": last}
     record, _, descent, frames = saddle_record(
         objective, saddle, kind, report, verify=False, descend=descend,
         endpoints={"initial": initial, "final": final}, delta_A=settings.delta_A,
         floor_meV=transition_guards.IMAGINARY_FLOOR_MEV, tag=tag,
-        settings_fmax=settings.fmax, identity=identity)
-    first, last = (float(found.band.energies_eV[k]) for k in (0, -1))
-    ends = {"initial": first, "final": last}
+        settings_fmax=settings.fmax, identity=identity, endpoint_energies=ends)
     surface = found.surface
     artifact = artifact_record(
         "transition_state", tag, objective, kind,

@@ -982,3 +982,36 @@ barriers are the same within 0.3 meV, that of DIPAS is 7 meV higher:
 | No. | Where | What went wrong | Cause | What was done | Held by | State |
 |---|---|---|---|---|---|---|
 | F150 | `minimum_energy_path(interpolation="fragments")`, a Cu atom on Cu(100) | `ValueError: max() arg is an empty sequence`; `"idpp"` did the same where its images were not sound | found: bonds do not tell the atom from the slab, so no piece was left to turn; the numbering of the ends had met the same error and passed over it as another one | nothing to turn is a straight motion, then polished and checked as before; nothing to number is said first | `test_an_atom_that_counts_as_substrate_still_gets_a_band` | fixed |
+
+## C38: what a descent that missed its end has reached
+
+Of 38 saddles found for seven steps with a small machine-learned potential, an independent check
+calls 34 right. `trusted` was false for 12 of them, all by `transition.connects_endpoints`, and
+for all of the 4 wrong ones.
+
+| Step | Not trusted, though right | What the missed side is |
+|---|---|---|
+| H2 on Cu(111) | 2 | the given end moved by a symmetry of the slab, within 0.01 A and 1 meV |
+| CH4 on Pt(111) | 2 | the pieces on like sites, another pair of them, 25 meV higher |
+| N2 on Ru(0001) | 8 | on both sides an intermediate: N2 lying on the metal, 0.13 eV over the end, and two N that share two Ru, 0.75 eV over it |
+
+| No. | Where | What went wrong | Cause | What was done | Held by | State |
+|---|---|---|---|---|---|---|
+| F151 | `transition.connects_endpoints` | "an intermediate minimum" for a mirror image of the end, "a different event" for a saddle of the step between two intermediates | found: the verdict knew only that an end was missed | `end_relations`: the relation of each side to its end, and whether the bonds that change are those of the step. All 34 right ones are of the step and none of the 4 wrong ones; `trusted` is as it was | `tests/atoms/test_end_relations.py`, `test_a_missed_end_is_worded_by_what_was_reached_and_fails_all_the_same` | fixed |
+| F152 | `graphs.bonds.molecule_bonds` | H2 at its length of 0.75 A has no bond | found: 1.2 times the radii is 0.744 A | nothing here: the relations use lengths of their own, 1.25 and 1.40 | | open |
+
+- **The two lengths were chosen on these 38 results**, where no pair but of metals lies between 1.21
+  and 1.45 of the radii. No answer changed with 1.25 and 1.30 for the first and 1.40 to 1.60 for
+  the second; with 1.21 and less for the first, H2 becomes `"undecided"`, and nothing wrong.
+- **One operation for both ends**: with one of its own for each side, a hop to a near site passed for
+  the hop to a far one, as all sites are alike. For Au on Cu(110) (EMT) the hop along the row is
+  now `"yes"` for the hop the other way, and not for the one across the row. An end off the
+  substrate, H2 above the slab, has no site and is compared by its bonds.
+- **`"same"` is no closer than `reached`**: these searches compared ends with
+  `identity="bond_graph"`, which exchanges active surface atoms too. One side of a wrong H2 saddle
+  is `"same"` as the final end from another site, 0.21 eV below it: read `energy_over_end_eV`.
+- **Not told apart**: other steps in which only bonds to the substrate change (`"no_change"`), and like
+  sites that differ below the first layer, fcc and hcp hollows, which are both `"same_sites"`. The
+  energy over the end is given beside it.
+- **Atoms that count as substrate**, as a metal atom on its own metal, have no bonds to compare:
+  the relation is `"same"`, `"symmetric"` or `"undecided"`.
