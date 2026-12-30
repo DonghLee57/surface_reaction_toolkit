@@ -926,7 +926,10 @@ started well.  `modes`: vibrational modes from a finite-displacement Hessian,
 whole or over an active region.  `active_regions`: the atoms to displace.
 `mode_localization`: how many atoms a mode moves.  `mode_checks`: the verdicts on modes.
 `mode_reduction`: the displacements a symmetric structure needs.  `provenance`,
-`records`: versions, hashes, and records written without losing the previous one.
+`records`: versions, hashes, and records written without losing the previous one.  In a
+record `srxnkit` is the version and commit of the library that computed it, `dirty` when its
+files were changed since, `"unknown"` for an installed copy; `working_folder` is the commit
+of the folder the run was started in (`git` in older records).
 `role_checks`: did the atoms that should not react keep their bonds.
 
 ### symmetry

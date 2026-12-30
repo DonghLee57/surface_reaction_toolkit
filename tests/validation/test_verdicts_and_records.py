@@ -8,6 +8,7 @@ import subprocess
 
 import pytest
 
+import srxnkit
 from srxnkit.validation import provenance, records
 from srxnkit.validation.verdicts import GuardReport, Severity, Verdict
 
@@ -102,20 +103,61 @@ def test_a_folder_outside_a_repository_and_a_machine_without_git_say_so(tmp_path
     provenance._git_state.cache_clear()
     described = provenance.git_describe(tmp_path)
     assert described["commit"] is None and described["note"]
+    unknown = provenance._library_state(tmp_path)
+    assert unknown["commit"] == "unknown" and unknown["version"] == srxnkit.__version__
     provenance._git_state.cache_clear()
+
+
+def _commit(folder, name):
+    """A repository in ``folder`` with the file ``name`` in it; its commit."""
+    def git(*args):
+        return subprocess.run(["git", "-c", "user.name=a", "-c", "user.email=a@example.org",
+                               *args], cwd=folder, check=True, capture_output=True, text=True)
+    git("init")
+    git("add", name)
+    git("commit", "-m", "one file")
+    return git("rev-parse", "HEAD").stdout.strip()
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
+def test_the_commit_of_the_library_is_not_that_of_the_folder_of_the_run(tmp_path, monkeypatch):
+    (tmp_path / "input").write_text("text")
+    theirs = _commit(tmp_path, "input")
+    at_home = provenance.record({})["srxnkit"]
+    monkeypatch.chdir(tmp_path)
+    out = provenance.record({})
+    assert out["working_folder"]["commit"] == theirs and "git" not in out
+    assert out["srxnkit"] == at_home and at_home["version"] == srxnkit.__version__
+    assert at_home["commit"] not in (theirs, None, "")
+
+    # installed below that repository, which does not have it: not of its commit
+    package = tmp_path / "env" / "srxnkit"
+    package.mkdir(parents=True)
+    (package / "__init__.py").write_text("")
+    installed = provenance._library_state(package)
+    assert installed["commit"] == installed["dirty"] == "unknown" and installed["note"]
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
+def test_a_changed_library_is_said_to_be_changed(tmp_path):
+    package = tmp_path / "srxnkit"
+    package.mkdir()
+    (package / "__init__.py").write_text("")
+    commit = _commit(tmp_path, "srxnkit")
+    (tmp_path / "notes").write_text("beside the package")
+    assert provenance._library_state(package) == dict(
+        version=srxnkit.__version__, commit=commit, dirty=False)
+    (package / "__init__.py").write_text("changed = True")
+    provenance._library_state.cache_clear()
+    assert provenance._library_state(package)["dirty"] is True
 
 
 @pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
 def test_describing_a_repository_does_not_write_to_it(tmp_path):
     """A plain ``git status`` takes the index lock to store what it found;
     stopped at that moment, it leaves the repository locked."""
-    def git(*args):
-        subprocess.run(["git", "-c", "user.name=a", "-c", "user.email=a@example.org", *args],
-                       cwd=tmp_path, check=True, capture_output=True)
-    git("init")
     (tmp_path / "file").write_text("text")
-    git("add", "file")
-    git("commit", "-m", "one file")
+    _commit(tmp_path, "file")
     os.utime(tmp_path / "file", (1e9, 1e9))            # same text, another time
     index = (tmp_path / ".git" / "index").read_bytes()
     described = provenance.git_describe(tmp_path)

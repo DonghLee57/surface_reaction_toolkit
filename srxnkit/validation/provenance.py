@@ -13,6 +13,11 @@ calculator, model or package version is not the same number.  The versions of
 every third-party package loaded are recorded, with what the caller supplies
 about its backend: :func:`runtime_metadata` and :func:`calculator_record` for
 an ASE calculator.  Potential-file hashes are recorded alongside.
+
+**Two folders, two commits.**  ``srxnkit`` in a record is the code that computed:
+:func:`library_state`, the same wherever the run is started.  ``working_folder`` is the folder
+it was started in, which may be a repository of its own, with scripts and inputs.  Records
+written before this was told apart have the latter alone, under the name ``git``.
 """
 
 from __future__ import annotations
@@ -27,6 +32,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from .. import __version__
 from ..numerics import MODEL_RECORD
 
 if TYPE_CHECKING:
@@ -36,7 +42,7 @@ if TYPE_CHECKING:
     from ase.calculators.calculator import Calculator
 
 __all__ = ["calculator_record", "check_unread", "environment", "git_describe",
-           "package_versions", "record", "runtime_metadata", "sha256"]
+           "library_state", "package_versions", "record", "runtime_metadata", "sha256"]
 
 
 #: how long what git said about a folder is taken to hold, s
@@ -77,6 +83,34 @@ def _git_state(cwd: str, _period: int) -> dict:
         return dict(commit=None, dirty=None, note=str(exc))
 
 
+def library_state() -> dict:
+    """The srxnkit that is running: ``version``, and of the repository that has its files the
+    ``commit`` and whether the package is changed since, ``dirty``; both ``"unknown"``, with a
+    ``note``, for an installed copy.  Asked of git once in a process, whose code is what it
+    was at the start."""
+    return dict(_library_state(Path(__file__).resolve().parents[1]))
+
+
+@lru_cache(maxsize=16)
+def _library_state(package: Path) -> dict:
+    def git(*args: str) -> subprocess.CompletedProcess:
+        return subprocess.run(["git", "--no-optional-locks", *args], cwd=package,
+                              capture_output=True, text=True, timeout=20, check=False)
+
+    unknown = dict(version=__version__, commit="unknown", dirty="unknown")
+    try:
+        # an environment inside another repository is not of that repository's commit
+        if git("ls-files", "--error-unmatch", "__init__.py").returncode != 0:
+            return dict(unknown, note="not run from a git repository of srxnkit")
+        head, changed = git("rev-parse", "HEAD"), git("status", "--porcelain", "--", ".")
+        if head.returncode != 0 or changed.returncode != 0:
+            return dict(unknown, note=(head.stderr or changed.stderr).strip())
+        return dict(version=__version__, commit=head.stdout.strip(),
+                    dirty=bool(changed.stdout.strip()))
+    except Exception as exc:  # noqa: BLE001 -- provenance records what it cannot read
+        return dict(unknown, note=str(exc))
+
+
 def package_versions() -> dict:
     """``{name: version}`` of every third-party package loaded in this
     process (top-level modules outside the standard library that carry a
@@ -107,12 +141,14 @@ def record(args: dict, potentials: Any = None, runtime: dict | None = None,
     ``args`` must contain **only** parameters the run actually consumed.
     ``potentials`` is a sequence of objects with a ``provenance()`` record,
     e.g. a potential file and its hash.  ``runtime`` is supplied by the
-    backend that executed the calculation.
+    backend that executed the calculation.  ``cwd`` is the folder of the run,
+    the current one if not given.
     """
     return dict(
         utc=datetime.now(timezone.utc).isoformat(timespec="seconds"),
         args=dict(args),
-        git=git_describe(cwd),
+        srxnkit=library_state(),
+        working_folder=git_describe(cwd),
         environment=environment(runtime),
         potentials=[p.provenance() for p in (potentials or [])],
         **(extra or {}))

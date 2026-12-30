@@ -924,3 +924,12 @@ less accurate, or that something was left out, stays a warning.
   `verify=False` nothing counts its modes; `trusted` then speaks of the checks that ran.
 - **A `workdir` of a network run made before** keeps the old severities when it is taken up
   with `resume`: its records are read, not judged again.
+
+## C35: which srxnkit made a result
+
+| No. | Where | What went wrong | Cause | What was done | Held by | State |
+|---|---|---|---|---|---|---|
+| F142 | `validation.provenance.record` | a run started in another repository carried that repository's commit, and nothing said which commit of srxnkit computed it | found: git was asked about the current folder | `srxnkit` has the version, commit and `dirty` of the library's own files, `working_folder` those of the folder; an installed copy says `unknown`, also below a repository that does not hold it | `test_the_commit_of_the_library_is_not_that_of_the_folder_of_the_run`, `test_a_changed_library_is_said_to_be_changed` | fixed |
+
+- **`resume` still compares the version, not the commit**: between two commits of one version a
+  network run takes up what the first computed. The record of each item now says which.

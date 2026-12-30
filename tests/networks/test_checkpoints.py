@@ -5,6 +5,7 @@ and which are read, and that a run in pieces ends as one without a stop."""
 
 from __future__ import annotations
 
+import json
 import math
 
 import pytest
@@ -142,6 +143,10 @@ def test_a_record_of_other_input_is_computed_again_and_not_lost(tmp_path):
     assert item(2, resume=True) == dict(x=2, origin="changed")
     assert len(list(tmp_path.glob("states/*/.history/*"))) == 1
     folder, = tmp_path.glob("states/*")
+    kept = json.loads((folder / "record.json").read_text(encoding="utf-8"))
+    assert kept.pop("srxnkit")["commit"]
+    (folder / "record.json").write_text(json.dumps(kept), encoding="utf-8")    # as before
+    assert item(2, resume=True)["origin"] == "read"
     (folder / "record.json").write_text("{", encoding="utf-8")    # cut short
     assert item(2, resume=True)["origin"] == "computed"
     with pytest.raises(ValueError, match="workdir"):
