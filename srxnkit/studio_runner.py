@@ -224,7 +224,7 @@ class WorkflowRun:
             python=platform.python_version(), system=platform.system(),
             accel_available=accel_available(), potentials=self.potentials,
             started=self._status["started"], finished=_now(), trusted=self.report.trusted,
-            files=sorted(self._files))))
+            n_checks=len(self.report.verdicts), files=sorted(self._files))))
 
     def _say_verdicts(self, since: int) -> None:
         """Those of a step that are no good news."""
@@ -267,9 +267,9 @@ class WorkflowRun:
             self._save_status(status="FAILED", finished=_now(), error=said)
             return False
         self._save_manifest()
-        worst = self.report.worst.name
         self.say(f"{len(done)} steps in {time.monotonic() - self._began:.1f} s; "
-                 f"{len(self.report.verdicts)} checks, the worst {worst}")
+                 + (f"{len(self.report.verdicts)} checks, the worst {self.report.worst.name}"
+                    if self.report.checked else "nothing was checked"))
         self._save_status(status="SUCCEEDED", finished=_now(), trusted=self.report.trusted)
         return True
 

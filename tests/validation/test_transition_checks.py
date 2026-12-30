@@ -22,12 +22,16 @@ def test_connection_is_judged_side_by_side():
     assert g.connects_endpoints({"plus": "final", "minus": "initial"}).severity \
         is Severity.PASS
     one = g.connects_endpoints({"plus": "final", "minus": None})
-    assert one.severity is Severity.WARN and "intermediate" in one.interpretation
+    assert one.severity is Severity.FAIL and "intermediate" in one.interpretation
     neither = g.connects_endpoints({"plus": None, "minus": None})
-    assert "different event" in neither.interpretation
+    assert neither.severity is Severity.FAIL and "different event" in neither.interpretation
     same = g.connects_endpoints({"plus": "initial", "minus": "initial"})
-    assert same.severity is Severity.WARN
+    assert same.severity is Severity.FAIL and "to itself" in same.interpretation
     assert g.connects_endpoints(None).severity is Severity.INFO
+    # with one end given there is one to reach
+    given = dict(endpoints=("initial",))
+    assert g.connects_endpoints({"plus": None, "minus": "initial"}, **given).ok
+    assert not g.connects_endpoints({"plus": None, "minus": None}, **given).ok
 
 
 def test_a_saddle_below_an_end_does_not_join_it():

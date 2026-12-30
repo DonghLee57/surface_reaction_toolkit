@@ -9,6 +9,7 @@
   "imaginary_modes": null,
   "reached": null,
   "trusted": true,
+  "trusted_basis": "as stored: no saddle",
   "joins": null
  },
  {
@@ -21,6 +22,7 @@
   "imaginary_modes": 1,
   "reached": "final and initial",
   "trusted": true,
+  "trusted_basis": "judged again from reached",
   "joins": true
  },
  {
@@ -33,6 +35,7 @@
   "imaginary_modes": null,
   "reached": null,
   "trusted": true,
+  "trusted_basis": "as stored: no saddle",
   "joins": null
  },
  {
@@ -45,6 +48,7 @@
   "imaginary_modes": 1,
   "reached": "final and initial",
   "trusted": true,
+  "trusted_basis": "judged again from reached",
   "joins": true
  },
  {
@@ -56,7 +60,8 @@
   "reaction_eV": -0.46,
   "imaginary_modes": 1,
   "reached": "None and initial",
-  "trusted": true,
+  "trusted": false,
+  "trusted_basis": "judged again from reached",
   "joins": true
  },
  {
@@ -69,6 +74,7 @@
   "imaginary_modes": 1,
   "reached": "final and initial",
   "trusted": true,
+  "trusted_basis": "judged again from reached",
   "joins": true
  },
  {
@@ -81,6 +87,7 @@
   "imaginary_modes": 1,
   "reached": "final and initial",
   "trusted": true,
+  "trusted_basis": "judged again from reached",
   "joins": true
  },
  {
@@ -93,6 +100,7 @@
   "imaginary_modes": 1,
   "reached": "final and initial",
   "trusted": true,
+  "trusted_basis": "judged again from reached",
   "joins": true
  },
  {
@@ -104,7 +112,8 @@
   "reaction_eV": -0.9143,
   "imaginary_modes": 1,
   "reached": "final and final",
-  "trusted": true,
+  "trusted": false,
+  "trusted_basis": "judged again from reached",
   "joins": false
  }
 ]

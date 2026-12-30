@@ -13,6 +13,7 @@
   "imaginary_modes": 1,
   "reached": "final and initial",
   "trusted": true,
+  "trusted_basis": "judged again from reached",
   "difference_eV": -0.1849,
   "downhill": "broken and whole",
   "breaks_bond": true
@@ -31,6 +32,7 @@
   "imaginary_modes": 1,
   "reached": "final and initial",
   "trusted": true,
+  "trusted_basis": "judged again from reached",
   "difference_eV": 0.0855,
   "downhill": "broken and whole",
   "breaks_bond": true
@@ -48,7 +50,8 @@
   "angle_deg": 134.2896,
   "imaginary_modes": 1,
   "reached": "None and initial",
-  "trusted": true,
+  "trusted": false,
+  "trusted_basis": "judged again from reached",
   "difference_eV": 0.0681,
   "downhill": "broken and whole",
   "breaks_bond": true
@@ -66,7 +69,8 @@
   "angle_deg": 86.7829,
   "imaginary_modes": 1,
   "reached": "None and None",
-  "trusted": true,
+  "trusted": false,
+  "trusted_basis": "judged again from reached",
   "difference_eV": -0.3432,
   "downhill": "broken and whole",
   "breaks_bond": true

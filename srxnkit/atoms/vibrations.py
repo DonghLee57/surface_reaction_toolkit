@@ -34,7 +34,7 @@ def modes_from_calculator(atoms: Atoms, calculator: Calculator | None = None,
                           delta_A: float = DEFAULT_DELTA_A,
                           expected_zero_modes: int | None = None, label: str = "ase",
                           operations: Iterable[SymmetryOperation] | None = None,
-                          verify_symmetry: bool = True) -> dict:
+                          verify_symmetry: bool = True, expected_order: int = 0) -> dict:
     """The Hessian of ``atoms`` by finite displacement, and its modes.
 
     For a structure ASE is already holding -- a relaxed molecule, a slab from a
@@ -51,6 +51,10 @@ def modes_from_calculator(atoms: Atoms, calculator: Calculator | None = None,
     supply, and rebuilds the rest (:mod:`srxnkit.validation.mode_reduction`).
     With ``verify_symmetry`` one omitted column is also computed directly and
     compared, two force calls that catch operations the relaxation broke.
+
+    ``expected_order`` is 0 for a minimum, where an imaginary mode is a failure, and 1 for a
+    transition state, where the caller counts them
+    (:func:`srxnkit.validation.transition_checks.stationary_order`).
 
     The atoms object's positions are restored before returning, including on
     failure: a half-displaced structure left behind is a defect in whatever runs
@@ -84,7 +88,7 @@ def modes_from_calculator(atoms: Atoms, calculator: Calculator | None = None,
     masses = np.asarray(atoms.get_masses(), float)[list(plan.active)]
     modes = vib_est.modes_from_hessian(h["hessian_eV_per_A2"], masses, plan, h)
     report = vibration_guards.analyze_modes(
-        modes, label, expected_zero_modes=expected_zero_modes)
+        modes, label, expected_zero_modes=expected_zero_modes, expected_order=expected_order)
     # only the moving atoms have to be stationary: a partial Hessian is
     # taken with the rest frozen wherever they are, forces and all
     report.add(vibration_guards.reference_is_stationary(

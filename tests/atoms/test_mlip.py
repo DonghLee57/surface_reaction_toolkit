@@ -13,6 +13,7 @@ from every_case import every
 
 pytest.importorskip("ase")
 
+from ase import Atoms
 from ase.build import add_adsorbate, fcc100
 from ase.calculators.calculator import Calculator, all_changes
 from ase.calculators.emt import EMT
@@ -27,12 +28,19 @@ from srxnkit.atoms import (
     relax_to_minimum,
     spin_coverage,
 )
-from srxnkit.networks import decomposition_network, read_bands, refine_network_bands
-from srxnkit.networks.compute_shared import edge_bands, spin_verdicts
+from srxnkit.networks import (
+    compute_shared,
+    decomposition_network,
+    read_bands,
+    refine_network_bands,
+    refined_bands,
+)
+from srxnkit.networks.compute_shared import BandEnds, edge_bands, spin_verdicts
 from srxnkit.numerics import calculator_parallel_safe, calculator_workers
 from srxnkit.saddles import EigenvectorFollowingSettings
 from srxnkit.validation.provenance import calculator_record
-from srxnkit.validation.verdicts import Severity
+from srxnkit.validation.transition_checks import connects_endpoints
+from srxnkit.validation.verdicts import GuardReport, Severity, Verdict
 
 
 class LiftedEMT(Calculator):
@@ -159,7 +167,7 @@ def test_radicals_without_spin_are_reported():
     network = decomposition_network(bound(TMA), include_radicals=True)
     plain = load_umlip("emt")
     verdict, = spin_verdicts(network, plain.calculator)
-    assert verdict.id == "mlip.spin_coverage" and verdict.severity is Severity.WARN
+    assert verdict.id == "mlip.spin_coverage" and verdict.severity is Severity.FAIL
     assert verdict.blind_to == "spin polarization and radical open-shell electronic states"
     assert "homolysis" in verdict.detail and verdict.value == 1
     with_spin = load_umlip("emt", spin_polarized=True)
@@ -247,6 +255,45 @@ def test_a_search_out_of_steps_begins_again_and_radicals_are_noted(hop):
     with pytest.raises(ValueError, match="15 active coordinates"):
         refine_barrier_with_calculator(step, EMT(), initial=initial, final=final,
                                        initial_hessian=np.eye(3))
+
+
+def test_a_band_whose_ends_became_other_states_is_no_barrier_of_its_step(hop, monkeypatch):
+    step, initial, final = hop
+    band = dict(edge="a->b", family="hop", barrier_eV=0.4, reaction_energy_eV=0.0, initial=initial,
+                saddle=step["atoms"], final=final)
+    bonded = final.copy()
+    bonded += Atoms("H", positions=[final.positions[-1] + [0, 0, 1.5]])
+    band["final"] = bonded
+    apart = bonded.copy()
+    apart.positions[-1, 2] += 2.0
+    sound = dict(initial_barrier_eV=0.4,
+                 endpoint_energies_eV=dict(initial=0.0, final=0.0), saddle=dict(converged=True),
+                 descent={}, comparison=dict(saddle_moved_A=0.0),
+                 guards=GuardReport().add(Verdict("x", Severity.PASS, "")).to_dict())
+    for last, trusted in ((bonded, True), (apart, False)):
+        monkeypatch.setattr("srxnkit.atoms.refine_barrier_with_calculator", lambda *_a, images=(
+            initial, step["atoms"], last), **_k: dict(sound, images=images))
+        got = refined_bands._computed(EMT(), None, {}, "t", band)
+        assert GuardReport("t", got["verdicts"]).trusted is trusted
+        assert got["record"]["ends_kept"] is trusted
+
+
+def test_a_chain_answers_for_a_band_that_missed_the_ends(hop, monkeypatch):
+    step, initial, final = hop
+    missed = connects_endpoints({"plus": "final", "minus": None})
+    chain = GuardReport().add(Verdict("connected_path.joined", Severity.PASS, "")).to_dict()
+    edge = SimpleNamespace(source="a", target="b", family="hop", paths=1)
+    ends = BandEnds(initial, final, 0.0, 0.0)
+    for connected in (False, True):
+        found = dict(path=dict(guards=GuardReport("", [missed]).to_dict(), images=[initial, final]),
+                     chain=dict(guards=chain, atoms=[initial, final]) if connected else None,
+                     connected=connected, barrier_eV=0.4, ts_atoms=step["atoms"], elementary=False,
+                     converged=True, steps=[], intermediates_below_endpoints=[])
+        monkeypatch.setattr("srxnkit.atoms.barrier_between", lambda *_a, found=found, **_k: found)
+        got = compute_shared._computed_band(
+            {"a": None}, lambda *_: ends, None, {}, None, "t", "a->b", edge, (None, "hop"))
+        assert GuardReport("t", got["verdicts"]).trusted is connected
+        assert "transition.connects_endpoints" in {v.id for v in got["verdicts"]}
 
 
 def test_the_bands_of_a_network_are_refined_kept_and_read_again(hop, tmp_path, monkeypatch):

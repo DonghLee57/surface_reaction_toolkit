@@ -142,8 +142,10 @@ def no_flat_direction(energies_meV: ArrayLike, expected_zero: int,
                  "a curvature")
 
 
-def connects_endpoints(matches: dict | None, label: str = "saddle") -> Verdict:
-    """``matches``: ``{"plus": name or None, "minus": name or None}``.
+def connects_endpoints(matches: dict | None, label: str = "saddle",
+                       endpoints: Iterable[str] = ("initial", "final")) -> Verdict:
+    """``matches``: ``{"plus": name or None, "minus": name or None}``; ``endpoints``: the
+    names of those that were given, both or one.
 
     ``None`` for the whole mapping means there were no endpoints to compare
     with, which is recorded rather than judged.
@@ -156,23 +158,32 @@ def connects_endpoints(matches: dict | None, label: str = "saddle") -> Verdict:
             f"{label}: no endpoints were given; the two minima the descent "
             "reached are recorded instead",
             blind_to="everything: nothing was compared")
-    found = {matches.get("plus"), matches.get("minus")}
-    ok = found == {"initial", "final"}
-    partial = bool(found & {"initial", "final"}) and not ok
+    wanted, sides = set(endpoints), [matches.get("plus"), matches.get("minus")]
+    found = wanted & set(sides)
+    ok = found == wanted
+    if ok:
+        interpretation = ""
+    elif not found:
+        interpretation = ("Neither side reaches an endpoint: this saddle belongs to a "
+                          "different event, and its energy is not this reaction's barrier.")
+    elif sides[0] == sides[1]:
+        interpretation = (f"Both sides reach the {sides[0]} state: the saddle joins it to "
+                          "itself, and its energy is not this reaction's barrier.")
+    else:
+        interpretation = ("Only one side reaches an endpoint: the path has an intermediate "
+                          "minimum, so the process is two steps and this barrier is one of "
+                          "them; or that descent stopped before its minimum.")
     return Verdict(
         "transition.connects_endpoints",
-        Severity.PASS if ok else Severity.WARN,
+        Severity.PASS if ok else Severity.FAIL,
         "the saddle joins the endpoints the barrier is quoted between",
-        float(len(found & {"initial", "final"})), "both endpoints, one per side",
-        f"{label}: descending +mode reached {matches.get('plus') or 'another minimum'}, "
-        f"-mode reached {matches.get('minus') or 'another minimum'}",
-        interpretation="" if ok else
-        ("Only one side reaches an endpoint: the path has an intermediate "
-         "minimum, so the process is two steps and this barrier is one of "
-         "them." if partial else
-         "Neither side reaches an endpoint: this saddle belongs to a "
-         "different event, and its energy is not this reaction's barrier."),
-        blind_to="a lower saddle between the same minima")
+        float(len(found)),
+        "both endpoints, one per side" if len(wanted) > 1 else "the one endpoint given",
+        f"{label}: descending +mode reached {sides[0] or 'another minimum'}, "
+        f"-mode reached {sides[1] or 'another minimum'}",
+        interpretation=interpretation,
+        blind_to="a lower saddle between the same minima"
+                 + ("" if len(wanted) > 1 else "; the minimum on the other side"))
 
 
 def saddle_above_ends(barriers_eV: dict, label: str = "saddle") -> Verdict:

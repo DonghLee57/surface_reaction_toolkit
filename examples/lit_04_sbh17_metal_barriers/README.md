@@ -50,6 +50,14 @@ followed: CH3 and H settle in other hollows, N2 stands upright on a ruthenium at
 of two N atoms stops on top of a metal atom. These are other minima of the same reaction, so
 the check was changed, and the last column keeps the first one.
 
+**`trusted` is false for these two.** The barrier is quoted between the built ends and the saddle
+does not join them, though it breaks the bond. `computed.json` had `true`, from a time when a
+missed end was only a warning; the four were judged again from the stored `reached`, and
+nothing was computed again (`trusted_basis`). Only this check could be judged again: the other
+verdicts were not stored. Comparing by bonds does not help here, the runs did so already
+(`identity="bond_graph"`): molecule and atoms are bonded to other surface atoms than at the ends.
+A new `--stage compute` of these two ends with a failed check for the same reason.
+
 None of the four is within the 1 kcal/mol (0.04 eV) called chemical accuracy. The potential is
 trained on another functional than the ones fitted for SBH17; how much of the difference comes
 from that, and how much from the cell, was not separated. The cells are small (2 x 2 for H2 and N2, 3 x 3 for CH4), and the

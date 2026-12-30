@@ -60,7 +60,14 @@ not tested. The order of the two SiH4 paths is therefore not a result to rely on
 The bands of both aminosilane steps were stopped at 300 steps, unconverged (0.47 and 0.19 eV/A);
 their tops were good enough to find the saddles from. The descent from the amine saddle first
 stopped on a shelf where silicon has five neighbors, so `reached` names one end only; followed on
-to 0.02 eV/A it goes to the product. The other steps reached both ends by themselves.
+to 0.02 eV/A it goes to the product. The other steps but Si2H6 reached both ends by themselves.
+
+**`trusted` is false for the loss of the amine and for Si2H6.** `computed.json` had `true`, from a
+time when a missed end was only a warning; the steps with a saddle were judged again from the
+stored `reached`, and nothing was computed again (`trusted_basis`). `joins` of the amine step stays
+`true`, which its `reached` does not say: it rests on the descent followed on afterwards.
+The two adducts have no saddle and keep what was stored; other verdicts were not stored and
+could not be judged again.
 
 Si2H6 is not in the table. The saddle found (0.17 eV) leads to the product on both sides, so it
 is not the barrier of the step, and the run reports the check as failed.

@@ -162,7 +162,7 @@ def realize_network(network: ReactionNetwork, slab: Atoms, molecules: dict,
         root_atoms, root_ids, {}, network.framework,
         allow_metal_surface_bonds=reads_metal_surface_bonds(network))) == root
     report.add(Verdict(
-        "network.clean_surface", Severity.PASS if clean_ok else Severity.WARN,
+        "network.clean_surface", Severity.PASS if clean_ok else Severity.FAIL,
         "the clean surface keeps its graph on relaxation", None,
         "the relaxed slab has the root's bonds",
         "" if clean_ok else "the slab relaxed to another graph",

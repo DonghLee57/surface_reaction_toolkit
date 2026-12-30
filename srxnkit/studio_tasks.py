@@ -406,9 +406,12 @@ def relax_structures(files: StepFiles, given: Mapping) -> dict:
     files.output("lowest", lowest["atoms"])
     left = [r["index"] for r in rows if not r["converged"] or r["minimum"] is False]
     files.report.add(Verdict(
-        "relaxation.minima", Severity.WARN if left else Severity.PASS,
+        "relaxation.minima", Severity.FAIL if lowest["index"] in left else
+        Severity.WARN if left else Severity.PASS,
         "every structure reached a minimum", float(len(left)), "0 that did not",
         f"structures {left[:10]}" if left else "",
+        interpretation="The lowest is one of them: its energy is not that of a minimum."
+        if lowest["index"] in left else "",
         blind_to="" if "slab" in given or given["check_modes"]
         else "imaginary modes beyond the lowest: check_modes counts them"))
     shown = [{k: v for k, v in r.items() if k != "atoms"} for r in rows]

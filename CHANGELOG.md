@@ -135,6 +135,18 @@
 - `find_groups` on a slab with an inhibitor on it: the atoms of the inhibitor lifted the
   mean height above the groups, and none was found on the upper side. When the slab
   carries roles, the sides are now those of the solid.
+- `trusted` was true beside verdicts that say the number is not the one asked for. Now a
+  failure: `transition.connects_endpoints` when a descent misses an end,
+  `network.clean_surface`, `network.reactants`, `network.refined_ends`, `mlip.spin_coverage`
+  of a calculator known to have no spin, and `relaxation.minima` when the lowest structure is
+  no minimum. Of a step joined by `connected_path` the chain is judged, not the first band.
+  Stored results of `lit_04` and `lit_05` were judged again: four are no longer trusted.
+- `GuardReport.trusted` is false, and `worst` of its record `None`, when nothing was checked;
+  `GuardReport.checked`. A `connected_path` stopped before its end had said `trusted: true`.
+- `atoms.find_saddle` with one of `initial` and `final` asks for that one only, and of two ends
+  with the same bonds a descent is named after the nearer (`identity="bond_graph"`).
+- A sound saddle no longer logs a failure of `vib.imaginary_modes`: `expected_order` in
+  `atoms.modes_from_calculator` and `validation.mode_checks.analyze_modes`.
 
 ## 0.1.0
 

@@ -126,7 +126,7 @@ def _computed(calculator, fast, options, tag, band) -> dict:
                                                 ("final", band["final"], images[-1]))
                if _bonds_that_react(before, band) != _bonds_that_react(after, band)]
     report.add(Verdict(
-        "network.refined_ends", Severity.WARN if changed else Severity.PASS,
+        "network.refined_ends", Severity.FAIL if changed else Severity.PASS,
         "both ends keep their bonds with the accurate calculator", float(len(changed)),
         "0 ends with other bonds", f"{name}: {', '.join(changed)}" if changed else name,
         interpretation="" if not changed else
