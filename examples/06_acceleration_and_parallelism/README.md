@@ -5,6 +5,31 @@ two and four processes, and when no process is started although some are asked f
 Times depend on the machine and are only reported; what is checked is that the
 numbers are the same.
 
+<!-- results: fig1_cpp_speedup; Compiled loops -->
+## Result
+
+![Left: how much faster the compiled loops are than Python, on one, two and four threads. Right: the largest difference of any number between the two.](results/figures/fig1_cpp_speedup.png)
+
+*Left: how much faster the compiled loops are than Python, on one, two and four threads. Right: the largest difference of any number between the two.*
+
+**Compiled loops**
+
+| function | python_ms | cpp_1_threads_ms | speedup_1_threads | cpp_2_threads_ms | speedup_2_threads | cpp_4_threads_ms | speedup_4_threads | largest_difference |
+|---|---|---|---|---|---|---|---|---|
+| neighbors_within, 1024 atoms, skewed cell | 17.715 | 2.106 | 8.410 | 1.621 | 10.925 | 1.275 | 13.900 | 0.000 |
+| neighbors_within, 1024 atoms, orthogonal | 15.660 | 2.327 | 6.731 | 1.523 | 10.284 | 1.127 | 13.895 | 0.000 |
+| minimum_image, 100,000 vectors, skewed | 19.907 | 3.484 | 5.715 | 1.780 | 11.182 | 0.961 | 20.707 | 0.000 |
+| bond_pairs, 349 atoms | 4.417 | 3.324 | 1.329 | 2.816 | 1.569 | 2.649 | 1.667 | 0.000 |
+| coordination_numbers, 1024 atoms | 11.552 | 5.673 | 2.036 | 5.421 | 2.131 | 4.981 | 2.319 | 0.000 |
+| embed_graph, 349 atoms, 49 move | 58.521 | 104.762 | 0.559 | 77.495 | 0.755 | 97.104 | 0.603 | 0.000 |
+
+All tables, figures and checks of this run: [results/summary.md](results/summary.md).
+
+<!-- end of results -->
+
+These times were taken while other programs kept the processors busy, so the speedups are not
+those of an idle computer. That both ways give the same numbers does not depend on it.
+
 ## How it works
 
 1. **Same arithmetic.** The compiled loops add and multiply in the order the

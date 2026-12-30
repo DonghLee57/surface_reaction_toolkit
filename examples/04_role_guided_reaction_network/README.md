@@ -3,6 +3,28 @@
 Pt(111) with three hydroxyls and a methoxy that keeps a precursor off; TiCl4
 and Al(CH3)3 from the gas. No energy is computed.
 
+<!-- results: fig2_reaction_network; Without and with roles -->
+## Result
+
+![Left: the surface from above, by role. Right: the network of TiCl4 on it, states that the symmetry of the surface makes alike drawn once; steps backward are not drawn.](results/figures/fig2_reaction_network.png)
+
+*Left: the surface from above, by role. Right: the network of TiCl4 on it, states that the symmetry of the surface makes alike drawn once; steps backward are not drawn.*
+
+**Without and with roles**
+
+| precursor | roles | states | inhibitor_changed | seconds |
+|---|---|---|---|---|
+| TiCl4 | without | 376 | 118 | 2.257 |
+| TiCl4 | with | 58 | 0 | 0.063 |
+| Al(CH3)3 | without | 459 | 107 | 2.096 |
+| Al(CH3)3 | with | 74 | 0 | 0.211 |
+
+Without roles the first such step gives the verdict `roles.inhibitor_intact`: **FAIL**, broken: O14-C15; formed: Pt4-C15.
+
+All tables, figures and checks of this run: [results/summary.md](results/summary.md).
+
+<!-- end of results -->
+
 ## How it works
 
 1. **State.** A structure is a graph: atoms and bonds. A step breaks and forms at

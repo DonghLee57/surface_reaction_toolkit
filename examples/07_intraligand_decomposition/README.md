@@ -4,6 +4,21 @@ Zr(NEtMe)3, Al(CH3)2 and Ti(OiPr)3, each on an oxygen of a small silica cluster,
 (HO)3Si-O-. First which steps there are and what they lead to, without an energy;
 then, with a potential you have installed, their barriers.
 
+<!-- results: fig1_decomposition_mechanisms; First images -->
+## Result
+
+![Left: distinct first steps of each precursor by mechanism; like ligands and hydrogens are counted once. Right: the network of the zirconium amide; red steps make radicals.](results/figures/fig1_decomposition_mechanisms.png)
+
+*Left: distinct first steps of each precursor by mechanism; like ligands and hydrogens are counted once. Right: the network of the zirconium amide; red steps make radicals.*
+
+**First images**
+
+Of 37 steps, 37 have sound first images when the ligands go around, 34 by IDPP.
+
+All tables, figures and checks of this run: [results/summary.md](results/summary.md).
+
+<!-- end of results -->
+
 ## How it works
 
 1. **Start.** Each precursor is built from its bonds alone (`embed_graph`). Roles say

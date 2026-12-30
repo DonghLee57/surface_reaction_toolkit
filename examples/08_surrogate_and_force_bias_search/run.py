@@ -82,6 +82,18 @@ def cu100_endpoints(quick: bool) -> tuple[Atoms, Atoms]:
     return at(0.5 * spacing), at(1.5 * spacing)
 
 
+def true_profile(images: list[Atoms], calculator) -> list[float]:
+    """Energies of the images of a band on the surface itself, above the first.  The band of
+    a surrogate search carries the predictions of the surrogate, which are wrong where it
+    computed nothing; these calls are for the figure and are not counted."""
+    energies = []
+    for image in images:
+        frame = image.copy()
+        frame.calc = calculator
+        energies.append(float(frame.get_potential_energy()))
+    return [e - energies[0] for e in energies]
+
+
 def compare_saddle_searches(quick: bool) -> tuple[list[dict], dict[str, list[float]], Atoms, list[Atoms]]:
     """Direct CI-NEB + P-RFO against GP surrogate searches in two coordinate systems."""
     initial, final = cu100_endpoints(quick)
@@ -100,14 +112,7 @@ def compare_saddle_searches(quick: bool) -> tuple[list[dict], dict[str, list[flo
         imaginary_modes=int(direct["verification"]["order"]),
         trusted=bool(direct["trusted"]),
     )]
-    calc_emt = EMT()
-    e0_direct = float(direct["endpoint_energies_eV"]["initial"])
-    direct_prof = []
-    for im in direct["images"]:
-        frame = im.copy()
-        frame.calc = calc_emt
-        direct_prof.append(float(frame.get_potential_energy()) - e0_direct)
-    profiles = {"direct": direct_prof}
+    profiles = {"direct": true_profile(direct["images"], EMT())}
 
     s_settings = SurrogateSearchSettings(fmax=0.02, max_evaluations=45)
     for coord in ("cartesian", "inverse_distances"):
@@ -115,8 +120,7 @@ def compare_saddle_searches(quick: bool) -> tuple[list[dict], dict[str, list[flo
             initial, final, EMT(), coordinates=coord, settings=s_settings,
             band=NEBSettings(n_images=5), descend=True, tag=f"cu100_{coord}"
         )
-        e0 = float(run["endpoint_energies_eV"]["initial"])
-        profiles[coord] = [float(e) - e0 for e in run["band"]["energies_eV"]]
+        profiles[coord] = true_profile(run["images"], EMT())
         rows.append(dict(
             method=f"GP surrogate ({coord})",
             coordinates=coord,
@@ -165,11 +169,11 @@ def draw_surrogate_figure(rows: list[dict], profiles: dict[str, list[float]]):
         xs = np.linspace(0.0, 1.0, len(values))
         ax_p.plot(xs, values, marker=markers[key], color=SERIES[idx],
                   label=labels[key], markersize=4.5)
-    ax_p.set_title("a  Adatom hop energy profile")
+    ax_p.set_title("a  Images of each band, true energy")
     ax_p.set_xlabel("Normalized path coordinate")
     ax_p.set_ylabel("Energy above start (eV)")
     ax_p.grid(axis="y")
-    ax_p.legend(loc="upper right")
+    ax_p.legend(loc="lower center")
 
     names = ["Direct\nNEB+RFO", "GP\nCartesian", "GP\nInverse 1/r"]
     calls = [r["search_calls"] for r in rows]
@@ -198,11 +202,11 @@ def draw_tfmc_figure(tfmc_data: dict):
     ax_w.set_xlabel("Walk step (1 force call / step)")
     ax_w.set_ylabel("Potential energy (eV)")
     ax_w.grid(axis="y")
+    ax_w.set_ylim(top=1.5 * max(energies))
     ax_w.legend(loc="upper right")
 
     ts = tfmc_data["saddle"]
-    e0 = float(ts["endpoint_energies_eV"]["initial"])
-    band_e = [float(e) - e0 for e in ts["band"]["energies_eV"]]
+    band_e = true_profile(ts["images"], DoubleWellTransfer())
     xs = np.linspace(0.0, 1.0, len(band_e))
     ax_b.plot(xs, band_e, marker="o", color=SERIES[2], markersize=4.5)
     ax_b.axhline(0.18, color=MUTED, linestyle=":", linewidth=1.1,
@@ -255,7 +259,10 @@ def main(argv: list | None = None) -> int:
                  value=ts_err, expected="<= 0.002 eV")
 
     bundle.figure("fig1_surrogate_efficiency", draw_surrogate_figure(rows, profiles),
-                  "Cu(100) adatom hop: energy profile and oracle search evaluations.")
+                  "Cu(100) adatom hop. Left: the images of each band, their energies computed with EMT. "
+                  "A surrogate search ends at the saddle, not with a relaxed band, so its other images "
+                  "lie off the path; the barriers are those of the checked saddles. Right: evaluations "
+                  "of the search, the Hessian check not counted.")
     bundle.figure("fig2_tfmc_rearrangement", draw_tfmc_figure(tfmc_data),
                   "Force-biased walk discovering proton transfer and its verified saddle.")
 

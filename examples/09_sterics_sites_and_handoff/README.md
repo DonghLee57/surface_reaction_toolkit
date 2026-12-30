@@ -26,6 +26,26 @@ from `srxnkit`:
    second-order or incomplete step `converged=False` with its exact failed
    checks.
 
+<!-- results: fig2_blocking_and_handoff; Species steric primitives -->
+## Result
+
+![Spatial TiCl4 blocking map and msdep handoff convergence audit.](results/figures/fig2_blocking_and_handoff.png)
+
+*Spatial TiCl4 blocking map and msdep handoff convergence audit.*
+
+**Species steric primitives**
+
+| name | n_atoms | formula | R_eff_A | V_bur_pct | footprint_nm2 | open_solid_angle_sr |
+|---|---|---|---|---|---|---|
+| H | 1 | H | 0.960 | 0.000 | 0.029 | 6.283 |
+| CH3 | 4 | CH3 | 1.781 | 11.272 | 0.092 | 6.283 |
+| SiMe3 | 13 | C3H9Si | 2.820 | 39.396 | 0.234 | 1.374 |
+| Me3SiNMe2 | 22 | C5H15NSi | 2.902 | 59.672 | 0.258 | 1.473 |
+
+All tables, figures and checks of this run: [results/summary.md](results/summary.md).
+
+<!-- end of results -->
+
 ## Run
 
 ```sh

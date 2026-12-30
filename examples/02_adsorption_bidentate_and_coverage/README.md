@@ -3,6 +3,28 @@
 How many ways there are to put molecules on Cu(111) and Cu(100), how few of
 them differ, and which of those are still different after relaxation.
 
+<!-- results: fig2_relaxed_spectrum; Arrangements -->
+## Result
+
+![The distinct minima from above and from the side (Cu tan, O red, C dark gray, H white), and their energies, each group from its own lowest. Starts that ended in the same structure are counted on one level.](results/figures/fig2_relaxed_spectrum.png)
+
+*The distinct minima from above and from the side (Cu tan, O red, C dark gray, H white), and their energies, each group from its own lowest. Starts that ended in the same structure are counted on one level.*
+
+**Arrangements**
+
+| case | kind | arrangements | too_near | distinct | multiplicities |
+|---|---|---|---|---|---|
+| CO, Cu(111) 3x3 | one site | 594 | 0 | 18 | 9 54 27 27 27 54 54 27 54 27 9 54 27 27 9 27 54 27 |
+| HCOO, Cu(111) 3x3 | two sites | 378 | 0 | 10 | 54 54 27 27 54 27 54 27 27 27 |
+| C2H4, Cu(100) 3x3 | two sites | 72 | 0 | 2 | 36 36 |
+| 2 O, Cu(100) 2x2 | coverage | 120 | 64 | 9 | 2 4 2 16 16 4 4 4 4 |
+| O + H, Cu(100) 2x2 | coverage | 240 | 112 | 12 | 8 4 4 16 16 16 16 8 8 8 8 16 |
+| CO + O, Cu(111) 2x2 | coverage | 552 | 480 | 10 | 4 4 4 4 4 4 12 12 12 12 |
+
+All tables, figures and checks of this run: [results/summary.md](results/summary.md).
+
+<!-- end of results -->
+
 ## How it works
 
 1. **One site.** On one site of each orbit the molecule is tilted and turned

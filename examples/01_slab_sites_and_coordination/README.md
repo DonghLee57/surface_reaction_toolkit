@@ -3,6 +3,26 @@
 Cu(111), (100), (110) and stepped (211), MgO(100) and (111), TiO2(110). Only
 geometry and symmetry: no energy is computed.
 
+<!-- results: fig1_sites_and_gcn; Copper facets -->
+## Result
+
+![Outer atoms of Cu(111) and Cu(211) from above, by generalized coordination number, and the sites of one cell. The numbers are those of the site table.](results/figures/fig1_sites_and_gcn.png)
+
+*Outer atoms of Cu(111) and Cu(211) from above, by generalized coordination number, and the sites of one cell. The numbers are those of the site table.*
+
+**Copper facets**
+
+| facet | atoms | top | bridge | hollow | orbits | CN | GCN | exact |
+|---|---|---|---|---|---|---|---|---|
+| Cu(111) | 5 | 1 | 3 | 2 | 4 | 9 | 7.500 | 7.500 |
+| Cu(100) | 6 | 1 | 2 | 1 | 3 | 8 | 6.667 | 6.667 |
+| Cu(110) | 8 | 1 | 2 | 1 | 4 | 7 | 5.833 | 5.833 |
+| Cu(211) | 12 | 3 | 8 | 5 | 14 | 7 | 5.500 | 5.500 |
+
+All tables, figures and checks of this run: [results/summary.md](results/summary.md).
+
+<!-- end of results -->
+
 ## How it works
 
 1. **Cut.** `generate_slabs` takes the smallest integer vectors in the plane

@@ -221,7 +221,7 @@ def draw_sterics_figure(steric_rows: list[dict], curves: dict[str, tuple], spaci
     ax_r.set_ylabel("Clash-free orientation fraction")
     ax_r.set_ylim(-0.04, 1.06)
     ax_r.grid(axis="y")
-    ax_r.legend(loc="lower right")
+    ax_r.legend(loc="upper center", bbox_to_anchor=(0.5, -0.2), ncols=4)
 
     ax_g.plot(spacing.distances_A, spacing.pair_correlation, color=SERIES[0],
               label="Disordered silanols")
@@ -230,6 +230,7 @@ def draw_sterics_figure(steric_rows: list[dict], curves: dict[str, tuple], spaci
     ax_g.set_xlabel("In-plane distance r (Å)")
     ax_g.set_ylabel("Pair correlation g(r)")
     ax_g.grid(axis="y")
+    ax_g.set_ylim(top=1.35 * max(spacing.pair_correlation))
     ax_g.legend(loc="upper right")
     return fig
 
@@ -253,6 +254,7 @@ def draw_blocking_and_handoff(inhibited: Atoms, blocking, handoff: dict):
     ax_m.set_title(f"a  TiCl₄ blocking efficiency: {100 * blocking.blocking_efficiency:.1f}%")
     ax_m.set_xlabel("x (Å)")
     ax_m.set_ylabel("y (Å)")
+    ax_m.set_ylim(top=ax_m.get_ylim()[1] + 5.0)      # room for the legend
     ax_m.legend(loc="upper right")
 
     steps = handoff["reactions"]

@@ -8,6 +8,9 @@ numbers that older documents and results name, are on the branch
 
 ### Added
 
+- Each example shows its result: a figure and the main numbers in its README, all tables,
+  figures and checks in `results/`. `examples/_common/publish.py` renews them from a full run
+  and refuses one of which a check failed.
 - `network_barriers`, a step of the workflows and of *Run* in `srxnkit.studio`: the states of a
   network relaxed and a band on each of its steps, with the reason where there is no barrier. The
   hand-off file takes the energies.

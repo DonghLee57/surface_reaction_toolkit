@@ -14,6 +14,28 @@ Written to `runs/half_reaction_network/`: one structure per state
 picture with the atoms whose bonds changed in color (`states.png`, the `plot`
 extra), and `verification.md`.
 
+## Result
+
+![The eight states from above](results/figures/states.png)
+
+*The states within two steps of the clean surface, from above; what the molecule brought and
+the atoms whose bonds changed are in blue outlines.*
+
+| State | Steps from the clean surface | Leaves | Paths |
+|---|---|---|---|
+| S1 | Si-O adduct | - | 16 |
+| S2 | Si-N adds across a Si-O bond of the surface | - | 16 |
+| S3 | Si-H adds across a Si-O bond of the surface | - | 48 |
+| S4 | S1, then the amine takes the proton | HN(iPr)2 | 1 |
+| S5 | S1, then H2 forms | H2 | 3 |
+| S6 | S2, then H2 forms | H2 | 3 |
+| S7 | S3, then the amine takes the proton | HN(iPr)2 | 1 |
+| S8 | S3, then H2 forms | H2 | 2 |
+
+`Paths` is the number of placements the symmetry of the slab makes equivalent. All three
+checks passed: atoms conserved in every state, the bonds of the state in every structure, and
+the protonolysis product found (S4). No energy is computed. Run on 2026-12-30.
+
 ## What is checked
 
 * Every state conserves atoms.

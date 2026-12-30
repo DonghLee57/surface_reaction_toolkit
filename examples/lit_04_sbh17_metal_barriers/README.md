@@ -3,6 +3,28 @@
 H2 on Cu(111), CH4 on Pt(111) and Ni(111), N2 on Ru(0001): first the structures, without an
 energy; then, with a potential you have installed, the saddles.
 
+<!-- results: fig1_sbh17_barriers; Computed barriers; system, potential, barrier_eV, sbh17_eV, difference_eV, bond_A, imaginary_modes, reached, trusted -->
+## Result
+
+![Left: the published reference barriers. Right: barriers found with a machine learned potential beside them; the band is the accuracy claimed for SBH17.](results/figures/fig1_sbh17_barriers.png)
+
+*Left: the published reference barriers. Right: barriers found with a machine learned potential beside them; the band is the accuracy claimed for SBH17.*
+
+**Computed barriers**
+
+| system | potential | barrier_eV | sbh17_eV | difference_eV | bond_A | imaginary_modes | reached | trusted |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| H2 + Cu(111) | sevennet:7net-omni | 0.443 | 0.628 | -0.185 | 0.888 | 1 | final and initial | yes |
+| CH4 + Pt(111) | sevennet:7net-omni | 0.900 | 0.815 | 0.086 | 1.506 | 1 | final and initial | yes |
+| CH4 + Ni(111) | sevennet:7net-omni | 1.083 | 1.015 | 0.068 | 1.594 | 1 | None and initial | no |
+| N2 + Ru(0001) | sevennet:7net-omni | 1.497 | 1.840 | -0.343 | 1.737 | 1 | None and None | no |
+
+Computed before with `--stage compute` and kept in `computed.json`; not run now.
+
+All tables, figures and checks of this run: [results/summary.md](results/summary.md).
+
+<!-- end of results -->
+
 ## Where the expected values come from
 
 Tchakoua, Gerrits, Smeets, Kroes, J. Chem. Theory Comput. 19, 245 (2023), read in full. Its

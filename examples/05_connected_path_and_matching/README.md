@@ -4,6 +4,26 @@ An atom on a surface of five wells, where the straight way between two of them
 is not the easy one; and an adsorbate moved by operations that change nothing,
 and by some that do.
 
+<!-- results: fig1_landscape_and_chain; The two chains -->
+## Result
+
+![Left: the five wells (dark is deep), the minima (numbered) and saddles found, joined as each saddle descends. Right: energies along the first chain found and along the one with the lowest highest saddle.](results/figures/fig1_landscape_and_chain.png)
+
+*Left: the five wells (dark is deep), the minima (numbered) and saddles found, joined as each saddle descends. Right: energies along the first chain found and along the one with the lowest highest saddle.*
+
+**The two chains**
+
+| search | bands | minima | saddles | steps | barrier_eV | force_calls |
+|---|---|---|---|---|---|---|
+| first chain | 1 | 3 | 2 | 2 | 0.907 | 1106 |
+| lower_routes=True | 8 | 5 | 5 | 3 | 0.631 | 5945 |
+
+Flooding a grid of the surface gives -0.5605 eV for the lowest pass; the highest saddle of the chain is at -0.5606 eV.
+
+All tables, figures and checks of this run: [results/summary.md](results/summary.md).
+
+<!-- end of results -->
+
 ## How it works
 
 The surface is
