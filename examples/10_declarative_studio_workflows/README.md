@@ -9,6 +9,27 @@ on Windows and Linux through `srxnkit.studio.runner`:
 python -m srxnkit.studio.runner workflow.json
 ```
 
+<!-- results: fig2_pipeline_mep_and_sites; Executed workflow steps -->
+## Result
+
+![Saddle structure and minimum energy path produced by studio.runner.](results/figures/fig2_pipeline_mep_and_sites.png)
+
+*Saddle structure and minimum energy path produced by studio.runner.*
+
+**Executed workflow steps**
+
+| step | task | seconds | outputs |
+|---|---|---|---|
+| 0 | generate_slabs | 0.280 | 2 |
+| 1 | surface_sites_and_sterics | 0.840 | 1 |
+| 2 | place_adsorbates | 0.160 | 2 |
+| 3 | minimum_energy_path | 1.360 | 4 |
+| 4 | export_handoff | 0.020 | 0 |
+
+All tables, figures and checks of this run: [results/summary.md](results/summary.md).
+
+<!-- end of results -->
+
 ## How the pipeline stays portable and safe
 
 * **Whitelisted task catalog** (`srxnkit.studio.workflow.TASKS`,

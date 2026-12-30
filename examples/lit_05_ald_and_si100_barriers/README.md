@@ -4,6 +4,33 @@ Al(CH3)3 on Al-OH and water on Al-CH3, the two ways out of diisopropylaminosilan
 and SiH4 and Si2H6 on the dimers of Si(100): the ends and first images without an energy, then
 the saddles with a potential you have installed.
 
+<!-- results: fig1_oxide_steps; Computed barriers; what, potential, barrier_eV, over_separated_eV, reaction_eV, imaginary_modes, reached, trusted -->
+## Result
+
+![Left: published ranges over both half reactions. Right: the two ways out of the aminosilane; no published H2 barrier was found.](results/figures/fig1_oxide_steps.png)
+
+*Left: published ranges over both half reactions. Right: the two ways out of the aminosilane; no published H2 barrier was found.*
+
+**Computed barriers**
+
+| what | potential | barrier_eV | over_separated_eV | reaction_eV | imaginary_modes | reached | trusted |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| TMA + Al-OH -> adduct | sevennet:7net-omni | - | - | -0.523 | - | - | yes |
+| adduct -> Al-O-AlMe2 + CH4 | sevennet:7net-omni | 0.230 | - | -1.191 | 1 | final and initial | yes |
+| H2O + Al-CH3 -> adduct | sevennet:7net-omni | - | - | -0.670 | - | - | yes |
+| adduct -> Al-OH + CH4 | sevennet:7net-omni | 0.413 | - | -0.792 | 1 | final and initial | yes |
+| DIPAS + Si-OH -> amine | sevennet:7net-omni | 0.374 | 0.185 | -0.460 | 1 | None and initial | no |
+| DIPAS + Si-OH -> H2 | sevennet:7net-omni | 1.357 | 1.300 | -0.920 | 1 | final and initial | yes |
+| SiH4 on one dimer | sevennet:7net-nano | 0.302 | 0.103 | -1.036 | 1 | final and initial | yes |
+| SiH4 across two dimers | sevennet:7net-nano | 0.253 | 0.065 | -0.977 | 1 | final and initial | yes |
+| Si2H6 on one dimer | sevennet:7net-nano | 0.170 | -0.285 | -0.914 | 1 | final and final | no |
+
+Computed before with `--stage compute` and kept in `computed.json`; not run now.
+
+All tables, figures and checks of this run: [results/summary.md](results/summary.md).
+
+<!-- end of results -->
+
 ## Where the expected values come from
 
 | Quantity | eV | Source |

@@ -176,6 +176,25 @@ PUBLISHED = {"lit_01": published_counts, "lit_02": published_volumes,
              "lit_05": published_deposition}
 
 
+def test_what_the_readmes_show_is_what_was_published(monkeypatch):
+    """The text between the markers comes from the summary, and every figure is there."""
+    monkeypatch.syspath_prepend(str(FOLDER / "_common"))
+    publish = importlib.import_module("publish")
+    for name in NUMBERED:
+        summary = (FOLDER / name / "results/summary.md").read_text(encoding="utf-8")
+        found = publish.MARKED.findall((FOLDER / name / "README.md").read_text(encoding="utf-8"))
+        assert len(found) == 1, name
+        _, figure, heading, columns, text, _ = found[0]
+        assert text == publish.shown(summary, figure, heading, columns or None), name
+        assert "All checks passed: **yes**" in summary, name
+    for page in [*FOLDER.rglob("results/summary.md"), *FOLDER.glob("*/README.md")]:
+        for link in re.findall(r"!\[[^\]]*\]\(([^)]+)\)", page.read_text(encoding="utf-8")):
+            assert (page.parent / link).is_file(), f"{page}: {link}"
+    wide = "| a | trusted |\n|---|---|\n| 1 | no |"
+    with pytest.raises(ValueError, match="trusted"):
+        publish.with_columns(wide, "a")
+
+
 @pytest.mark.parametrize("name", NUMBERED)
 def test_a_numbered_example_runs_and_writes_its_files(name, tmp_path):
     pytest.importorskip("matplotlib")

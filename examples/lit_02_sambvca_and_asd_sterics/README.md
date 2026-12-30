@@ -4,6 +4,38 @@ The percentage of a sphere about a metal that a ligand fills, for five phosphine
 carbenes, beside the published numbers; and how much room three silanes need whole and as
 the silyl group they leave on a surface.
 
+<!-- results: fig1_sambvca_parity_and_quadrants; Buried volume, %; ligand, distance_A, percent_buried, published, difference -->
+## Result
+
+![Sphere of 3.5 Å, radii of Bondi times 1.17, no hydrogen. The band is the spread of published numbers for one ligand in different structures.](results/figures/fig1_sambvca_parity_and_quadrants.png)
+
+*Sphere of 3.5 Å, radii of Bondi times 1.17, no hydrogen. The band is the spread of published numbers for one ligand in different structures.*
+
+**Buried volume, %**
+
+| ligand | distance_A | percent_buried | published | difference |
+| --- | --- | --- | --- | --- |
+| PH3 | 2.000 | 19.539 | - | - |
+| PH3 | 2.280 | 17.637 | - | - |
+| PMe3 | 2.000 | 27.096 | 27.300 | -0.204 |
+| PMe3 | 2.280 | 23.092 | 23.300 | -0.208 |
+| PEt3 | 2.000 | 32.530 | 31.700 | 0.830 |
+| PEt3 | 2.280 | 27.838 | 27.100 | 0.738 |
+| PPh3 | 2.000 | 36.168 | 34.800 | 1.368 |
+| PPh3 | 2.280 | 31.101 | 29.900 | 1.201 |
+| PtBu3 | 2.000 | 44.282 | 43.900 | 0.382 |
+| PtBu3 | 2.280 | 38.495 | 38.100 | 0.395 |
+| IMes | 2.000 | 36.783 | 36.500 | 0.283 |
+| IMes | 2.280 | 31.704 | - | - |
+| IPr | 2.000 | 45.227 | 45.400 | -0.173 |
+| IPr | 2.280 | 39.703 | - | - |
+
+No published number was found for PH3, nor for the carbenes at 2.28 A.
+
+All tables, figures and checks of this run: [results/summary.md](results/summary.md).
+
+<!-- end of results -->
+
 ## Where the expected values come from
 
 | Quantity | Source |

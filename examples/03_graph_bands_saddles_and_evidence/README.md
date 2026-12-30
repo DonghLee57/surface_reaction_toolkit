@@ -4,6 +4,27 @@ A copper adatom hops and exchanges on Cu(100) and hops along the step of
 Cu(211), with EMT; then the first images of Ti(CH3)4 between two placements,
 made three ways.
 
+<!-- results: fig1_mep_and_modes; Barriers and their evidence -->
+## Result
+
+![Left: bands of a copper adatom, the refined saddles, and the minima reached by going down from them to both sides. Right: the vibrational modes at each saddle; exactly one is imaginary (red).](results/figures/fig1_mep_and_modes.png)
+
+*Left: bands of a copper adatom, the refined saddles, and the minima reached by going down from them to both sides. Right: the vibrational modes at each saddle; exactly one is imaginary (red).*
+
+**Barriers and their evidence**
+
+| process | barrier_eV | symmetric_structure_eV | imaginary_modes | imaginary_meV | descends_to | force_calls |
+|---|---|---|---|---|---|---|
+| Cu(100) hop | 0.420 | 0.420 | 1 | 7.283 | initial and final | 87 |
+| Cu(100) exchange | 1.022 | 1.022 | 1 | 7.064 | initial and final | 157 |
+| Cu(211) step hop | 0.231 | 0.231 | 1 | 2.724 | initial and final | 172 |
+
+A dimer search of the Cu(100) hop without a band: 0.420 eV.
+
+All tables, figures and checks of this run: [results/summary.md](results/summary.md).
+
+<!-- end of results -->
+
 ## How it works
 
 1. **Number the atoms alike.** `match_endpoint` pairs the atoms of the two ends

@@ -49,6 +49,40 @@ These have their own output, described in each:
 | [tfmc_tma_al2o3_poc.py](tfmc_tma_al2o3_poc.py) | Al(CH3)3 on hydroxylated alumina: steps found by a force-biased walk and by molecular dynamics for the same evaluations; needs `sevennet` |
 | [tma_al2o3_handoff.py](tma_al2o3_handoff.py) | Al(CH3)3 and water on alumina, computed and written as a hand-off file; needs `sevennet` |
 
+Results of the two scripts, computed with SevenNet (7net-omni) and earlier versions of the
+library:
+
+| `tma_al2o3_handoff.py`, 2026-12-28 | Forward, eV | Reverse, eV | Imaginary modes | Converged |
+|---|---|---|---|---|
+| Al(CH3)3 on OH, methane leaves | 0.460 | 1.726 | 1 | yes |
+| H2O on Al-CH3, methane leaves | 0.739 | 1.498 | 1 | yes |
+| the two adducts form | - | - | - | no: no barrier was found |
+
+These differ from the barriers of `lit_05`, whose models of the surface and settings of the
+potential are not the same.
+
+| `tfmc_tma_al2o3_poc.py`, 2026-12-29 | Walks in which bonds changed, from the physisorbed molecule | From the adduct |
+|---|---|---|
+| Langevin dynamics | 4 of 6 | 3 of 4 |
+| force-biased, exponential | 1 of 6 | 0 of 4 |
+| force-biased, tent | 2 of 6 | 0 of 4 |
+
+At equal numbers of evaluations (24000 and 16000 for each method) the force-biased walk lost to
+molecular dynamics, and none of the ten pairs of minima tried gave a verified saddle.
+
+## Results
+
+The README of each example shows one figure and its main numbers. `results/` beside it holds
+the summary of the full run with all figures and checks. To renew one:
+
+    python examples/01_slab_sites_and_coordination/run.py --out runs/sites
+    python examples/_common/publish.py runs/sites
+
+`publish.py` refuses a quick run and one of which a check failed. The computed barriers of
+`lit_04` and `lit_05` are read from `computed.json`, and the column `trusted` says which of
+them passed every check. `study_figures.py` draws the figures of `ligand_images` and
+`saddle_search_cost`.
+
 ## Run
 
     pip install ".[plot]"
@@ -70,4 +104,5 @@ The exit code is 0 when every check passed, 1 otherwise.
 
 A new run into the same folder removes the files the last one listed in its
 manifest, and nothing else. `_common/` holds what they share: `bundle.py`
-writes these files, `plotting.py` the style of the figures.
+writes these files, `plotting.py` holds the style of the figures, and `publish.py` copies a
+run to `results/`.

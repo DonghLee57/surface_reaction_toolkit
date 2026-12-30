@@ -19,6 +19,8 @@ Each stage writes to `runs/mo_cpme/` (`runs/mo_cpme_<model>/` with
 `--model nano` or `nano-d3`) and the next starts from there; the stages and
 their options are in the docstring of `run.py`.
 
+No result is kept here: this study has not been computed again with the present version.
+
 Needs SevenNet (`sevenn`; 7net-omni, or 7net-nano-6.0 with `--model nano`),
 RDKit for `build`, and `torch_dftd` for `--model nano-d3`. Every stage is a
 calculation of minutes to hours on a CPU.

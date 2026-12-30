@@ -23,6 +23,22 @@ images, so that the two causes can be told apart.
 
 `runs/ligand_images/review.html` plays any two combinations side by side.
 
+## Result
+
+![Which starts are sound, for each complex, numbering and way of making images](results/figures/fig1_sound_starts.png)
+
+*Green: a sound start. "torn": the bonds the numbering tears. "no": no bond torn, but an atom
+comes too near to the metal or to another, or a bond is stretched or squeezed too far.*
+
+| Sound starts, images made | numbered as given | by element | by fragment | by path |
+|---|---|---|---|---|
+| straight | 0 of 8 | 0 of 7 | 3 of 7 | 3 of 8 |
+| IDPP | 0 of 8 | 0 of 7 | 3 of 7 | 6 of 8 |
+| ligands | 0 of 8 | 1 of 7 | 4 of 7 | 8 of 8 |
+
+Numbered by path and with ligands that go around the metal, 8 of 8 are sound. Not every
+numbering applies where the atoms are asked for as they are. Run on 2026-12-30, without energies.
+
 ## What is measured
 
 A start is *sound* when no atom comes nearer to the metal than 0.85 of a bond,

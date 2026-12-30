@@ -18,6 +18,25 @@ Two ways to spend fewer evaluations of a potential when searching a surface:
    collects pairs of relaxed minima whose bond graphs differ, which can then be
    handed straight to a saddle search.
 
+<!-- results: fig1_surrogate_efficiency; Saddle search comparison -->
+## Result
+
+![Cu(100) adatom hop. Left: the images of each band, their energies computed with EMT. A surrogate search ends at the saddle, not with a relaxed band, so its other images lie off the path; the barriers are those of the checked saddles. Right: evaluations of the search, the Hessian check not counted.](results/figures/fig1_surrogate_efficiency.png)
+
+*Cu(100) adatom hop. Left: the images of each band, their energies computed with EMT. A surrogate search ends at the saddle, not with a relaxed band, so its other images lie off the path; the barriers are those of the checked saddles. Right: evaluations of the search, the Hessian check not counted.*
+
+**Saddle search comparison**
+
+| method | coordinates | search_calls | hessian_calls | barrier_eV | fmax_eV_A | imaginary_modes | trusted |
+|---|---|---|---|---|---|---|---|
+| direct CI-NEB + P-RFO | cartesian | 147 | 61 | 0.423 | 0.009 | 1 | yes |
+| GP surrogate (cartesian) | cartesian | 18 | 60 | 0.423 | 0.010 | 1 | yes |
+| GP surrogate (inverse_distances) | inverse_distances | 11 | 60 | 0.423 | 0.015 | 1 | yes |
+
+All tables, figures and checks of this run: [results/summary.md](results/summary.md).
+
+<!-- end of results -->
+
 ## What runs
 
 * **Copper adatom hop on Cu(100)** (ASE EMT): compares direct climbing-image NEB

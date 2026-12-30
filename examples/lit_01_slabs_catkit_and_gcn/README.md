@@ -4,6 +4,30 @@ Terminations and polarity of five ionic surfaces, adsorption sites of metals, an
 generalized coordination numbers of platinum, each beside a number that was not made
 with this library.
 
+<!-- results: fig1_catkit_site_parity; Platinum atoms -->
+## Result
+
+![Left: tops, bridges, hollows and pairs of tops in one cell, larger dots where several surfaces share a point. Right: the sites of one cell of Pd3Cu(111).](results/figures/fig1_catkit_site_parity.png)
+
+*Left: tops, bridges, hollows and pairs of tops in one cell, larger dots where several surfaces share a point. Right: the sites of one cell of Pd3Cu(111).*
+
+**Platinum atoms**
+
+| surface | what | expected | srxnkit | agree |
+|---|---|---|---|---|
+| Pt | terrace (111) | 7.500 | 7.500 | yes |
+| Pt | beside a vacancy | 6.500 | 6.500 | yes |
+| Pt | terrace (100) | 6.667 | 6.667 | yes |
+| Pt | ridge (110) | 5.833 | 5.833 | yes |
+| Pt | step edge (211) | 5.500 | 5.500 | yes |
+| Pt | kink (321) | 4.833 | 4.833 | yes |
+
+Expected: counted on the fcc lattice in integers.
+
+All tables, figures and checks of this run: [results/summary.md](results/summary.md).
+
+<!-- end of results -->
+
 ## Where the expected values come from
 
 | Quantity | Source |

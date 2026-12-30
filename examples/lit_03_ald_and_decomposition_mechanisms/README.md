@@ -3,6 +3,36 @@
 Which steps of the literature the general rules for bonds find: trimethylaluminum with
 ozone, and the thermal decomposition of two amides, -Ti(NMe2)3 and -Zr(NEtMe)3.
 
+<!-- results: fig1_literature_mechanism_recall; Groups and gases seen -->
+## Result
+
+![Left: the published steps of trimethylaluminum and ozone, all found, with the published activation free energies. Right: what experiments saw and what finds it; ethylene, seen in small amounts, is not found.](results/figures/fig1_literature_mechanism_recall.png)
+
+*Left: the published steps of trimethylaluminum and ozone, all found, with the published activation free energies. Right: what experiments saw and what finds it; ethylene, seen in small amounts, is not found.*
+
+**Groups and gases seen**
+
+| group | ozone_needed |
+|---|---|
+| -OCH3 | 1 |
+| -OH | 2 |
+| -OCHO | 3 |
+| -OCO2H | 4 |
+
+| gas | found | source |
+|---|---|---|
+| CH4 | families | goldstein2008 |
+| CO | bond changes | goldstein2008 |
+| CO2 | families | goldstein2008 |
+| H2O | families | rose2010 |
+| C2H4 | not found | goldstein2008 |
+
+CO comes from no family for oxidants, only from the search over all bond changes; its published barrier, 3.39 eV, says why it is little. Ethylene, seen in small amounts, needs a C-C bond between two methyls, which neither search is given.
+
+All tables, figures and checks of this run: [results/summary.md](results/summary.md).
+
+<!-- end of results -->
+
 ## Where the expected values come from
 
 | Quantity | Source |
