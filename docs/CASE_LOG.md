@@ -976,3 +976,9 @@ barriers are the same within 0.3 meV, that of DIPAS is 7 meV higher:
 - **Not seen without a full Hessian**: a methyl torsion of 1.5 to 6 meV, whose Cartesian curvature is
   within the noise.  The order check finds it, and the pushes off it that follow cost several
   hundred calls more, as before.
+
+## C37: a band for an atom that counts as substrate
+
+| No. | Where | What went wrong | Cause | What was done | Held by | State |
+|---|---|---|---|---|---|---|
+| F150 | `minimum_energy_path(interpolation="fragments")`, a Cu atom on Cu(100) | `ValueError: max() arg is an empty sequence`; `"idpp"` did the same where its images were not sound | found: bonds do not tell the atom from the slab, so no piece was left to turn; the numbering of the ends had met the same error and passed over it as another one | nothing to turn is a straight motion, then polished and checked as before; nothing to number is said first | `test_an_atom_that_counts_as_substrate_still_gets_a_band` | fixed |
