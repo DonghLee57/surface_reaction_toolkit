@@ -38,13 +38,14 @@ that `load_umlip` knows and you have installed.
 
 ## Larger studies
 
-Three larger studies have their own output, described in each:
+These have their own output, described in each:
 
 | Study | Shows |
 |---|---|
 | [gas_ligand_exchange](gas_ligand_exchange/README.md) | ligand exchange in the gas phase, from networks to structures |
 | [half_reaction_network](half_reaction_network/README.md) | an aminosilane on hydroxylated SiO2: states and their structures |
 | [ligand_images](ligand_images/README.md) | first images of real complexes, three ways |
+| [saddle_search_cost](saddle_search_cost/README.md) | evaluations a saddle takes: searches on the surface itself, on a Gaussian process and on three linear surrogates |
 | [tfmc_tma_al2o3_poc.py](tfmc_tma_al2o3_poc.py) | Al(CH3)3 on hydroxylated alumina: steps found by a force-biased walk and by molecular dynamics for the same evaluations; needs `sevennet` |
 | [tma_al2o3_handoff.py](tma_al2o3_handoff.py) | Al(CH3)3 and water on alumina, computed and written as a hand-off file; needs `sevennet` |
 

@@ -830,7 +830,7 @@ band and saddle with 7net-nano, then `refine_barrier_with_calculator` with 7net-
 
 ## C28: saddles on a Gaussian process
 
-Model surfaces and metal adatoms (EMT), `benchmarks/bench_surrogate_ts.py`; the numbers are
+Model surfaces and metal adatoms (EMT), `examples/saddle_search_cost/bench_surrogate_ts.py`; the numbers are
 in `docs/surrogate_ts_report.md`.
 
 | No. | Where | What went wrong | Cause | What was done | Held by | State |
