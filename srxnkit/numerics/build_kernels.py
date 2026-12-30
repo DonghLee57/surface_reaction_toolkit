@@ -1,9 +1,10 @@
 """Compile the optional inner loops: ``python -m srxnkit.numerics.build_kernels``.
 
 Needs pybind11 and a C++17 compiler: ``CXX``, or ``g++`` or ``c++`` on the path.
-On Windows a g++ of MSYS2 (UCRT64) does, whose runtime, OpenMP's too, is put
-into the module, so that it loads without the compiler's DLLs.  Where the
-compiler has no OpenMP the loops run on one thread.
+On Windows a g++ of MSYS2 (UCRT64) does, with its folder on the path or its
+file named in ``CXX``; its runtime, OpenMP's too, is put into the module, so
+that it loads without the compiler's DLLs.  Where the compiler has no OpenMP
+the loops run on one thread.
 """
 
 from __future__ import annotations
@@ -27,8 +28,6 @@ FLAGS = ("-O3", "-std=c++17", "-ffp-contract=off", "-fno-math-errno", "-fno-trap
 
 def _compiler() -> str:
     places = [os.environ.get("CXX"), shutil.which("g++"), shutil.which("c++")]
-    if sys.platform == "win32":
-        places.append(r"C:\msys64\ucrt64\bin\g++.exe")
     for place in places:
         found = place and shutil.which(place)
         if found:
