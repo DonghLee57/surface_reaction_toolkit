@@ -1086,6 +1086,12 @@ state moved by a symmetry of the held atoms, which moves the other end along; `"
 adsorption, is `"yes"` when the ends or their images under one symmetry operation were reached,
 and otherwise `"no_change"`: the bonds among the molecules say nothing of it.
 
+Of these only `"symmetric"` counts as reached for `trusted`: the operation that moved the ends
+leaves the energies and the barrier as they are, whichever `identity` compares the ends.  The
+verdict then reads "Passed by symmetry".  The saddle lies between the images, so do not put its
+coordinates between the two ends given: `reached` stays `None` on that side, and
+`barrier_between`, networks and the hand-off do not call the step elementary.
+
 The log says the same while a calculation runs.  `vib.imaginary_modes` fails only what
 should be a minimum; at a saddle `transition.stationary_order` counts the modes.
 `modes_from_calculator` on a saddle of your own takes `expected_order=1`.

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 from every_case import every
@@ -114,7 +116,8 @@ def test_the_saddle_of_a_hop_is_that_of_a_like_hop_and_of_no_other():
     from ase.constraints import FixAtoms
 
     from srxnkit.atoms import minimum_energy_path, relax_to_minimum
-    from srxnkit.atoms.verify import MATCH_TOLERANCE_A
+    from srxnkit.atoms.objective import AtomsObjective
+    from srxnkit.atoms.verify import MATCH_TOLERANCE_A, descend_and_match
 
     def hollow(across, along):
         slab = fcc110("Cu", (3, 3, 2), vacuum=7.0)
@@ -149,3 +152,17 @@ def test_the_saddle_of_a_hop_is_that_of_a_like_hop_and_of_no_other():
         assert "symmetric" not in {s["relation"] for s in other["sides"].values()}
         # nor when the bonds say that both ends were reached
         assert against(name, end, by_bonds=True)["step"] == "no_change"
+
+    # and so say the descents themselves: `reached` names no image, the verdict takes it
+    path = found["along"]
+    objective = AtomsObjective(path["atoms"], EMT(), active)
+    saddle = SimpleNamespace(x=objective.x_of(path["atoms"]),
+                             mode=np.ravel(path["saddle"]["mode"]),
+                             **{k: path["saddle"][k] for k in ("curvature_eV_A2", "energy_eV")})
+    for identity in ("positions", "bond_graph"):
+        for end, passes in (("along", True), ("back", True), ("across", False)):
+            got = descend_and_match(objective, saddle, rigid="none", identity=identity,
+                                    endpoints=dict(initial=start, final=hops[end]))
+            assert got["verdict"].ok == passes, (identity, end)
+            assert ("final" in got["matches"].values()) == (end == "along")
+            assert ("image" in got["verdict"].detail) == (end == "back")

@@ -41,14 +41,36 @@ def test_a_missed_end_is_worded_by_what_was_reached_and_fails_all_the_same():
         assert verdict.severity is Severity.FAIL
         return verdict.interpretation
 
-    mirror = said("yes", ("same", "initial"), ("symmetric", "final"), "initial")
-    assert "symmetry" in mirror and "minimum" not in mirror and "+mode" not in mirror
+    half = said("yes", ("same_sites", "initial"), ("symmetric", "final"))
+    assert "moved by a symmetry" in half and "different event" not in half
     between = said("yes", ("same_bonds", "initial"), ("same_sites", "final"))
     assert "+mode ends in bound" in between and "a minimum lies between" in between
     assert "different event" not in between
     both = said("no", ("same", "final"), ("symmetric", "final"), "final")
     assert "Both sides are the final state" in both and "intermediate" not in both
     assert "different event" in said("no", ("same_bonds", "initial"), ("different", None))
+
+
+def test_ends_that_one_operation_has_moved_are_reached_and_said_to_be_images():
+    def judged(step, plus, minus, reached=None):
+        return g.connects_endpoints({"plus": reached, "minus": None}, step=step,
+                                    relations=dict(plus=plus, minus=minus))
+
+    one = judged("yes", ("same", "initial"), ("symmetric", "final"), "initial")
+    both = judged("yes", ("symmetric", "initial"), ("symmetric", "final"))
+    for verdict, images in ((one, "the final state"), (both, "the final and the initial state")):
+        assert verdict.severity is Severity.PASS and verdict.value == 2.0
+        assert images in verdict.interpretation and "do not join" in verdict.interpretation
+    assert "-mode reached an image of final" in one.detail
+    assert "+mode reached initial" in one.detail
+    # no operation makes a step of one end twice, of another site or of an unsure answer
+    for step, plus, minus in (("yes", "symmetric final", "symmetric final"),
+                              ("yes", "symmetric initial", "same_sites final"),
+                              ("yes", "symmetric initial", "same_bonds final"),
+                              ("undecided", "symmetric initial", "symmetric final"),
+                              ("no", "symmetric initial", "symmetric final"),
+                              ("yes", "same_sites initial", "same_sites final")):
+        assert not judged(step, tuple(plus.split()), tuple(minus.split())).ok
 
 
 def test_a_saddle_below_an_end_does_not_join_it():
