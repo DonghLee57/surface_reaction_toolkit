@@ -904,3 +904,32 @@ after it, with the system known.
 |---|---|---|---|---|---|---|
 | F134 | HCl, CH4 or H2 from a silicon on two or three N and an NH2 near it | six steps not made, with an H 2.0 and 2.4 A from its partner | found: `touching` left out every ligand that several atoms tie to the slab, and with the silicon its Cl and CH3; a metal is no part of a ligand, so titanium amides did not show it | what hangs by one bond from such a ligand turns about its end of the bond, the rest reaches from where it is; no threshold was changed | `test_what_hangs_from_an_atom_held_at_several_places_turns` | fixed for three of the six |
 | F135 | the other three: CH4 from Si on two N, from Si on three N, and from two neighboring Si-CH3 | not made | found: 0.42, 0.50 and 0.81 A beyond the van der Waals radii with the silicon in its place | none; the radii were left as they are | none | open |
+
+## C34: what `trusted` said of results its own verdicts denied
+
+Found by reading every verdict that is a warning, and the stored results of `lit_04` and `lit_05`.
+A verdict that says the number is not the one asked for is a failure; one that says it may be
+less accurate, or that something was left out, stays a warning.
+
+| No. | Where | What went wrong | Cause | What was done | Held by | State |
+|---|---|---|---|---|---|---|
+| F136 | `transition.connects_endpoints` | `trusted: true` for N2 + Ru(0001), whose descents reach neither end, beside "its energy is not this reaction's barrier"; four stored results in all | found: a missed end was a warning, and only failures count | a failure; the four judged again from the stored `reached`, no energy changed | `test_connection_is_judged_side_by_side`, `test_a_hop_with_a_rest_half_way_has_a_saddle_on_each_side` | fixed |
+| F137 | levels and barriers of networks, spin, the lowest relaxed structure | the same with `network.clean_surface`, `network.reactants`, `network.refined_ends`, `mlip.spin_coverage`, `relaxation.minima` | found: as F136 | failures; the last only when the lowest structure is no minimum | `test_levels_over_a_surface_that_changed_are_not_trusted`, `test_levels_over_reactants_that_fall_apart_are_not_trusted`, `test_a_band_whose_ends_became_other_states_is_no_barrier_of_its_step`, `test_radicals_without_spin_are_reported`, `test_the_lowest_structure_has_to_be_a_minimum` | fixed |
+| F138 | a step joined by a chain | after F136 the first band, which missed an end, would have failed a barrier that is the chain's | found: the verdicts of both are kept | the band's miss is noted, the chain is judged | `test_a_chain_answers_for_a_band_that_missed_the_ends` | fixed |
+| F139 | an empty `GuardReport` | trusted, as in the file of a `connected_path` stopped half way | found: the worst of no verdicts is `PASS` | not trusted; `checked`; the studio shows `UNKNOWN` | `test_a_report_without_a_check_is_not_one_that_passed`, `test_a_run_that_checked_nothing_did_not_pass` | fixed |
+| F140 | two ends with the same bonds, `identity="bond_graph"` | both descents of a sound hop were named `initial` | found: the first end that was alike was taken | the nearer of the two | `test_only_a_minimum_is_failed_for_an_imaginary_mode` | fixed |
+| F141 | the log of a sound saddle | `FAIL vib.imaginary_modes`, then `True` | found: the check for minima ran and logged before its verdict was dropped | it is not asked at a saddle (`expected_order`) | the same test | fixed |
+
+- **Not covered**: with `descend=False` nothing says whether the saddle joins the ends, and with
+  `verify=False` nothing counts its modes; `trusted` then speaks of the checks that ran.
+- **A `workdir` of a network run made before** keeps the old severities when it is taken up
+  with `resume`: its records are read, not judged again.
+
+## C35: which srxnkit made a result
+
+| No. | Where | What went wrong | Cause | What was done | Held by | State |
+|---|---|---|---|---|---|---|
+| F142 | `validation.provenance.record` | a run started in another repository carried that repository's commit, and nothing said which commit of srxnkit computed it | found: git was asked about the current folder | `srxnkit` has the version, commit and `dirty` of the library's own files, `working_folder` those of the folder; an installed copy says `unknown`, also below a repository that does not hold it | `test_the_commit_of_the_library_is_not_that_of_the_folder_of_the_run`, `test_a_changed_library_is_said_to_be_changed` | fixed |
+
+- **`resume` still compares the version, not the commit**: between two commits of one version a
+  network run takes up what the first computed. The record of each item now says which.

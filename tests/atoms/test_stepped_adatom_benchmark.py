@@ -132,13 +132,13 @@ def test_a_hop_with_a_rest_half_way_has_a_saddle_on_each_side(metal):
     assert expected[0] == pytest.approx(expected[1], abs=1e-3)
     assert expected[0] > rest.get_potential_energy() - start + 5e-4
     out = minimum_energy_path(initial, final, EMT(), settings=NEBSettings(n_images=5))
-    assert out["trusted"]
+    assert not out["trusted"]
     assert out["atoms"].info["energy_eV"] - start == pytest.approx(expected[0], abs=3e-3)
     assert min(np.linalg.norm(out["atoms"].positions - s.positions, axis=1).max()
                for s in saddles) < 0.05
-    (ends,) = [v for v in out["guards"]["verdicts"]
-               if v["id"] == "transition.connects_endpoints"]
-    assert ends["severity"] == "WARN"
+    # and nothing else is wrong with it
+    assert [v["id"] for v in out["guards"]["verdicts"] if v["severity"] in ("FAIL", "LAW")] \
+        == ["transition.connects_endpoints"]
 
 
 @pytest.mark.slow

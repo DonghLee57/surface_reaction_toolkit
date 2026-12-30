@@ -201,6 +201,78 @@ def _adapted_trust(trust: float, largest: float, change: float, predicted: float
     return trust
 
 
+class _FollowingState:
+    """Mutable state of one :func:`eigenvector_following` search."""
+
+    def __init__(self, obj, x: np.ndarray, order: int, mode_hint, hessian,
+                 initial_hessian, fmax: float, trust_radius_A: float,
+                 recompute_every: int, delta_A: float, max_refreshes: int):
+        self.obj = obj
+        self.x = x
+        self.energy, self.forces = obj(x)
+        self.start_energy = self.energy
+        self.order = order
+        self.mode_hint = mode_hint
+        self.fmax = fmax
+        self.trust_radius_A = trust_radius_A
+        self.trust = trust_radius_A
+        self.recompute_every = recompute_every
+        self.delta_A = delta_A
+        self.max_refreshes = max_refreshes
+        self.known = TrackedHessian(
+            hessian or (lambda y: finite_difference_hessian(obj, y, delta_A)),
+            x, initial_hessian)
+        self.following = self._hinted()
+        self.known.strayed(self.x, self.energy, self.forces)
+
+    def _hinted(self, stale: bool = False) -> FollowedMode:
+        hint = (None if self.order == 0 or self.mode_hint is None else
+                unit_vector(self.obj.project(np.ravel(self.mode_hint), self.x),
+                            "a mode hint"))
+        return FollowedMode(self.order, hint, stale=stale)
+
+    def refresh(self) -> None:
+        self.x, self.energy, self.forces = self.known.back(
+            self.x, self.energy, self.forces)
+        self.known.measure(self.x)
+        self.known.refreshes += 1
+        self.trust = self.trust_radius_A
+        self.following = self._hinted(stale=True)
+
+    def needs_refresh(self, f_now: float, curvature: float, mode: np.ndarray,
+                      step_index: int) -> bool:
+        if self.known.refreshes >= self.max_refreshes:
+            return False
+        if f_now <= self.fmax and not self.known.fresh:
+            # converged on something the updated Hessian miscounts
+            return True
+        if (self.order == 1 and curvature < 0.0 and self.known.age.unchecked()
+                and curvature_along(self.obj, self.x, mode, self.delta_A) > 0.0):
+            logger.debug("eigenvector following: the mode's curvature is positive at step "
+                         "%d, not as updated; Hessian computed anew", step_index)
+            return True
+        return False
+
+    def update_hessian(self, step: np.ndarray, old_forces: np.ndarray,
+                       step_index: int) -> None:
+        if self.recompute_every and (step_index + 1) % self.recompute_every == 0:
+            logger.debug("eigenvector following: Hessian recomputed at step %d",
+                         step_index + 1)
+            self.known.measure(self.x)
+            self.following.stale = True
+            return
+        aged = (self.known.age.after(self.known.h, step, self.forces - old_forces,
+                                     max_atom_norm(self.forces),
+                                     self.trust / self.trust_radius_A)
+                or self.known.strayed(self.x, self.energy, self.forces))
+        if aged and self.known.refreshes < self.max_refreshes:
+            logger.debug("eigenvector following: Hessian computed anew at step %d, "
+                         "trust radius %.4f A", step_index + 1, self.trust)
+            self.refresh()
+        else:
+            self.known.update(step, old_forces - self.forces)
+
+
 def eigenvector_following(objective: Callable, x0: ArrayLike, *, order: int = 1,
                           mode_hint: ArrayLike | None = None,
                           hessian: ArrayLike | None = None,
@@ -241,102 +313,69 @@ def eigenvector_following(objective: Callable, x0: ArrayLike, *, order: int = 1,
         raise ValueError("order must be 0 (minimum) or 1 (first-order saddle)")
     obj = as_counted(objective, rigid)
     start_calls = obj.calls
-    x = np.asarray(x0, float).ravel().copy()
-    energy, forces = obj(x)
-    start_energy = energy
-    known = TrackedHessian(
-        hessian or (lambda y: finite_difference_hessian(obj, y, delta_A)), x, initial_hessian)
-
-    def hinted(stale=False):
-        return FollowedMode(order, None if order == 0 or mode_hint is None else unit_vector(
-            obj.project(np.ravel(mode_hint), x), "a mode hint"), stale=stale)
-
-    def refresh():
-        nonlocal x, energy, forces
-        x, energy, forces = known.back(x, energy, forces)
-        known.measure(x)
-        known.refreshes += 1
-        return trust_radius_A, hinted(stale=True)
-
-    following, trust = hinted(), trust_radius_A
-    known.strayed(x, energy, forces)
+    x_init = np.asarray(x0, float).ravel().copy()
+    state = _FollowingState(obj, x_init, order, mode_hint, hessian, initial_hessian,
+                            fmax, trust_radius_A, recompute_every, delta_A, max_refreshes)
     history, converged, reason = [], False, ""
-    curvature, mode = np.nan, np.zeros_like(x)
+    curvature, mode = np.nan, np.zeros_like(x_init)
 
     def record(step):
-        history.append(dict(step=step, energy_eV=energy, fmax=max_atom_norm(forces),
+        history.append(dict(step=step, energy_eV=state.energy,
+                            fmax=max_atom_norm(state.forces),
                             curvature_eV_A2=curvature, negative=n_negative))
 
     for step_index in range(max_steps + 1):
-        q = obj.projector.complement(x)
-        values, vectors = np.linalg.eigh(q.T @ known.h @ q)
+        q = obj.projector.complement(state.x)
+        values, vectors = np.linalg.eigh(q.T @ state.known.h @ q)
         n_negative = int(np.count_nonzero(values < -curvature_floor_eV_A2))
-        followed, mode, curvature = following.pick(values, (q @ vectors).T)
-        f_now = max_atom_norm(forces)
+        followed, mode, curvature = state.following.pick(values, (q @ vectors).T)
+        f_now = max_atom_norm(state.forces)
         record(step_index)
         logger.debug("eigenvector following step %d: energy %+.5f eV from the start, fmax "
                      "%.4f eV/A, followed curvature %.4f eV/A^2, %d negative, trust %.3f A, "
-                     "%d force calls", step_index, energy - start_energy, f_now, curvature,
-                     n_negative, trust, obj.calls - start_calls)
+                     "%d force calls", step_index, state.energy - state.start_energy, f_now,
+                     curvature, n_negative, state.trust, obj.calls - start_calls)
         if f_now <= fmax and n_negative == order and (order == 0 or curvature < 0.0):
-            converged = not known.given or curvature_along(obj, x, mode, delta_A) * (
-                -1.0 if order else 1.0) > 0.0
-            if converged or known.refreshes >= max_refreshes:
+            converged = not state.known.given or curvature_along(
+                obj, state.x, mode, delta_A) * (-1.0 if order else 1.0) > 0.0
+            if converged or state.known.refreshes >= max_refreshes:
                 reason = "" if converged else (
                     "the curvature along the mode has the wrong sign")
                 break
         if step_index == max_steps:
             reason = "step limit"
             break
-        if f_now <= fmax and not known.fresh and known.refreshes < max_refreshes:
-            # converged on something the updated Hessian miscounts
-            trust, following = refresh()
+        if state.needs_refresh(f_now, curvature, mode, step_index):
+            state.refresh()
             continue
-        if (order == 1 and curvature < 0.0 and known.age.unchecked()
-                and known.refreshes < max_refreshes
-                and curvature_along(obj, x, mode, delta_A) > 0.0):
-            logger.debug("eigenvector following: the mode's curvature is positive at step "
-                         "%d, not as updated; Hessian computed anew", step_index)
-            trust, following = refresh()
-            continue
-        gradient = -forces
+        gradient = -state.forces
         step, clipped = _within(q @ (vectors @ prfo_step(
-            values, vectors.T @ (q.T @ gradient), followed)), trust)
-        predicted = float(gradient @ step + 0.5 * step @ known.h @ step)
-        x = x + step
-        old_energy, old_forces = energy, forces
-        energy, forces = obj(x)
-        if not np.isfinite(energy) or energy - start_energy > max_energy_rise_eV:
+            values, vectors.T @ (q.T @ gradient), followed)), state.trust)
+        predicted = float(gradient @ step + 0.5 * step @ state.known.h @ step)
+        state.x = state.x + step
+        old_energy, old_forces = state.energy, state.forces
+        state.energy, state.forces = obj(state.x)
+        if not np.isfinite(state.energy) or state.energy - state.start_energy > max_energy_rise_eV:
             reason = (f"energy rose more than {max_energy_rise_eV:g} eV above "
                       "the start: the search left the region its Hessian "
                       "describes")
             record(step_index + 1)
             break
-        trust = _adapted_trust(trust, trust_radius_A, energy - old_energy, predicted, clipped)
-        if recompute_every and (step_index + 1) % recompute_every == 0:
-            logger.debug("eigenvector following: Hessian recomputed at step %d",
-                         step_index + 1)
-            known.measure(x)
-            following.stale = True
-        elif ((known.age.after(known.h, step, forces - old_forces, max_atom_norm(forces),
-                               trust / trust_radius_A) or known.strayed(x, energy, forces))
-              and known.refreshes < max_refreshes):
-            logger.debug("eigenvector following: Hessian computed anew at step %d, "
-                         "trust radius %.4f A", step_index + 1, trust)
-            trust, following = refresh()
-        else:
-            known.update(step, old_forces - forces)
+        state.trust = _adapted_trust(state.trust, trust_radius_A,
+                                     state.energy - old_energy, predicted, clipped)
+        state.update_hessian(step, old_forces, step_index)
     logger.info("eigenvector following %s after %d steps: energy %+.5f eV from the start, "
                 "curvature %.4f eV/A^2, %d force calls%s",
                 "converged" if converged else "stopped", len(history) - 1,
-                energy - start_energy, curvature, obj.calls - start_calls,
+                state.energy - state.start_energy, curvature, obj.calls - start_calls,
                 f" ({reason})" if reason else "")
     return SaddleResult(
         method="eigenvector_following" if order == 1 else "rfo_minimization",
-        x=x, energy_eV=energy, forces=forces, curvature_eV_A2=float(curvature),
-        mode=mode, converged=converged, steps=len(history) - 1,
-        force_calls=obj.calls - start_calls, reason=reason, history=history,
-        start_energy_eV=start_energy, hessian_refreshes=known.refreshes)
+        x=state.x, energy_eV=state.energy, forces=state.forces,
+        curvature_eV_A2=float(curvature), mode=mode, converged=converged,
+        steps=len(history) - 1, force_calls=obj.calls - start_calls, reason=reason,
+        history=history, start_energy_eV=state.start_energy,
+        hessian_refreshes=state.known.refreshes)
 
 
 def leave_extra_negative_modes(objective: Callable, x_saddle: np.ndarray,

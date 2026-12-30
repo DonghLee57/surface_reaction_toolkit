@@ -19,11 +19,8 @@ import pytest
 from every_case import every
 
 from srxnkit.networks import enumerate_gas_network
-from srxnkit.networks.from_structures import (
-    BOND_CHANGE,
-    gas_families,
-    gas_phase_network,
-)
+from srxnkit.networks.families import BOND_CHANGE, gas_families
+from srxnkit.networks.from_structures import gas_phase_network
 from srxnkit.reactions import BondChange, Molecule, unpaired_electrons
 
 SILICON = ("Si",)

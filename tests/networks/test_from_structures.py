@@ -18,7 +18,7 @@ from srxnkit.networks import (
     gas_phase_network,
     half_reaction_network,
 )
-from srxnkit.networks.from_structures import BOND_CHANGE
+from srxnkit.networks.families import BOND_CHANGE
 from srxnkit.validation.verdicts import Severity
 
 
@@ -123,7 +123,7 @@ def test_reach_in_space_through_proximity():
     """reach 1 from Ti: only its own O.  With reach_A the neighboring
     hydroxyls (2.77 A apart on Pt(111)) are one step away, so a second HCl
     can leave."""
-    from srxnkit.networks.from_structures import proximity_pairs
+    from srxnkit.networks.contacts import proximity_pairs
     slab = hydroxylated(bottom=False)
     o = [i for i, s in enumerate(slab.get_chemical_symbols()) if s == "O"]
     assert len(proximity_pairs(slab, o, 3.0)) == 6       # 2x2 cell: all pairs

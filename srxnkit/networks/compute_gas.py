@@ -55,21 +55,22 @@ from ..geometry.state_structures import (
     state_of,
 )
 from ..numerics import settings_from
-from ..reactions import NetworkState, molecules_of
+from ..reactions import NetworkState
 from ..saddles import FollowingSettings
 from ..validation.verdicts import GuardReport, Severity, Verdict
 from .artifact_types import BandsArtifact, NetworkArtifact, RealizedNetworkArtifact
 from .checkpoints import Checkpoints, RealizedState, failure_verdict, resume_verdict
 from .compute_shared import (
     BandEnds,
-    artn_coverage,
-    artn_saddles,
+    atom_subset,
     edge_bands,
     explored,
     own_calculator,
+    piece_state,
     relaxed_copy,
     spin_verdicts,
 )
+from .gas_artn import gas_artn_exploration
 from .keys import canonical_key
 from .network_settings import GasBandSettings, GasExplorationSettings
 
@@ -81,13 +82,11 @@ if TYPE_CHECKING:
     from ase.calculators.calculator import Calculator
 
     from ..paths.neb import NEBSettings
-    from ..saddles.artn import ARTnSettings
     from .enumeration import ReactionNetwork
 
 __all__ = [
     "band_complexes",
     "explore_gas_network",
-    "gas_artn_exploration",
     "gas_network_bands",
     "reactant_structure",
     "realize_gas_network",
@@ -108,19 +107,6 @@ def reactant_structure(molecules: Sequence[Atoms], spacing_A: float = 8.0) -> At
         out += Atoms(m.get_chemical_symbols(), positions=x + shift)
         x0 = (x + shift)[:, 0].max() + spacing_A
     return out
-
-
-def _piece_state(state: NetworkState, piece) -> NetworkState:
-    return state.edit(remove=[i for i, _ in state.atoms if i not in piece])
-
-
-def _subset(atoms, ids, keep):
-    rows = [k for k, i in enumerate(ids) if i in keep]
-    sub = atoms[rows]
-    sub.set_constraint()
-    sub.set_pbc(False)
-    sub.set_cell(None)
-    return sub, [ids[k] for k in rows]
 
 
 def _graph_key(atoms, ids) -> str:
@@ -158,6 +144,92 @@ def _landed(network, source: NetworkState, touched, atoms, ids) -> str:
     return network.names[key] if key in network.states else "a graph outside the network"
 
 
+class _GasMoleculeCache:
+    """Relax each distinct gas-phase molecule once, keyed by canonical graph."""
+
+    def __init__(self, calculator, settings, saved, report, items, tag: str):
+        self.calculator = calculator
+        self.settings = settings
+        self.saved = saved
+        self.report = report
+        self.items = items
+        self.tag = tag
+        self.cache: dict = {}
+        self.failed: dict = {}
+
+    def molecule(self, state: NetworkState, piece, atoms, ids, label: str, needed: bool):
+        sub_state = piece_state(state, piece)
+        k = canonical_key(sub_state, _NONE)
+        if k in self.failed:
+            raise _NotComputed(self.failed[k])
+        if k not in self.cache:
+            sub, sub_ids = atom_subset(atoms, ids, piece)
+            formula = sub_state.adsorbate_formula(_NONE)
+
+            def compute():
+                relaxed, e, run = relaxed_copy(sub, self.calculator, self.settings,
+                                               f"{self.tag} {label}")
+                relaxed.calc = None
+                return dict(atoms=relaxed, energy_eV=e,
+                            verdicts=GuardReport().absorb(run, label).verdicts)
+
+            got = self.saved.computed("molecules", k, formula, self.calculator,
+                                      [sub, self.settings], compute, needed=needed,
+                                      structures=lambda r: {"structure": r["atoms"]})
+            self.items.append((formula, got))
+            if "error" in got:
+                self.failed[k] = f"{formula}: {got['error']}"
+                raise _NotComputed(self.failed[k])
+            self.report.verdicts += got["verdicts"]
+            relaxed = got["atoms"]
+            relaxed.calc = self.calculator
+            self.cache[k] = dict(formula=formula, energy_eV=got["energy_eV"],
+                                 atoms=relaxed, ids=sub_ids,
+                                 survived=_graph_key(relaxed, sub_ids) == k, fresh=True)
+        else:
+            self.cache[k]["fresh"] = False
+        return k, self.cache[k]
+
+    def realize_state(self, network, key: str, state: NetworkState, atoms, ids):
+        energy, ok, pos = 0.0, True, atoms.get_positions().copy()
+        index = {i: n for n, i in enumerate(ids)}
+        for n, piece in enumerate(sorted(state.components(), key=min)):
+            _k, mol = self.molecule(state, piece, atoms, ids,
+                                    f"{network.names[key]} m{n}", key == network.root)
+            energy += mol["energy_eV"]
+            ok = ok and mol["survived"]
+            if mol["fresh"] and mol["ids"] == sorted(piece):
+                rows = [index[i] for i in mol["ids"]]
+                x = mol["atoms"].get_positions()
+                pos[rows] = x - x.mean(axis=0) + pos[rows].mean(axis=0)
+        out = atoms.copy()
+        out.set_positions(pos)
+        out.calc = self.calculator
+        return out, energy, ok
+
+
+def _add_gas_realize_verdicts(network, out: dict, cache: dict, errors: dict,
+                              items: list, resume: bool, calculator,
+                              report: GuardReport) -> None:
+    away = [network.names[k] for k, r in out.items() if not r.survived]
+    report.add(Verdict(
+        "network.relaxed_graph", Severity.INFO if away else Severity.PASS,
+        f"{len(out) - len(away)} of {len(out)} states have every molecule a minimum "
+        "of the calculator", float(len(away)), "each relaxed molecule keeps its graph",
+        f"not minima: {away}" if away else "",
+        blind_to="whether a surviving molecule is the lowest conformer"))
+    report.add(Verdict(
+        "network.molecules", Severity.INFO,
+        f"{len(cache)} distinct molecules relaxed for {len(out)} states",
+        float(len(cache)), "each distinct molecule relaxed once"))
+    for m in cache.values():
+        m.pop("fresh", None)
+    report.add(failure_verdict(errors, len(network.states) - 1, "states"))
+    if resume:
+        report.add(resume_verdict(items, "molecules"))
+    report.extend(spin_verdicts(network, calculator))
+
+
 def realize_gas_network(network: ReactionNetwork, molecules: Sequence[Atoms],
                         calculator: Calculator, *,
                         settings: FollowingSettings = FollowingSettings(),
@@ -186,68 +258,20 @@ def realize_gas_network(network: ReactionNetwork, molecules: Sequence[Atoms],
     if read.symbols != root_state.symbols or read.bonds != root_state.bonds:
         raise ValueError("the reactant structures do not have the network root's "
                          "bonds: give the molecules in the order of the network")
-    cache, failed = {}, {}
     saved, items = Checkpoints(workdir, resume), []
+    mol_cache = _GasMoleculeCache(calculator, settings, saved, report, items, tag)
 
-    def molecule(state, piece, atoms, ids, label, needed):
-        sub_state = _piece_state(state, piece)
-        k = canonical_key(sub_state, _NONE)
-        if k in failed:
-            raise _NotComputed(failed[k])
-        if k not in cache:
-            sub, sub_ids = _subset(atoms, ids, piece)
-            formula = sub_state.adsorbate_formula(_NONE)
-
-            def compute():
-                relaxed, e, run = relaxed_copy(sub, calculator, settings, f"{tag} {label}")
-                relaxed.calc = None
-                return dict(atoms=relaxed, energy_eV=e,
-                            verdicts=GuardReport().absorb(run, label).verdicts)
-
-            got = saved.computed("molecules", k, formula, calculator, [sub, settings], compute,
-                                 needed=needed, structures=lambda r: {"structure": r["atoms"]})
-            items.append((formula, got))
-            if "error" in got:
-                failed[k] = f"{formula}: {got['error']}"
-                raise _NotComputed(failed[k])
-            report.verdicts += got["verdicts"]
-            relaxed = got["atoms"]
-            relaxed.calc = calculator
-            cache[k] = dict(formula=formula, energy_eV=got["energy_eV"],
-                            atoms=relaxed, ids=sub_ids,
-                            survived=_graph_key(relaxed, sub_ids) == k, fresh=True)
-        else:
-            cache[k]["fresh"] = False
-        return k, cache[k]
-
-    def realize(key, state, atoms, ids, keep_from=None):
-        energy, ok, pos = 0.0, True, atoms.get_positions().copy()
-        index = {i: n for n, i in enumerate(ids)}
-        for n, piece in enumerate(sorted(state.components(), key=min)):
-            _k, mol = molecule(state, piece, atoms, ids, f"{network.names[key]} m{n}",
-                               key == network.root)
-            energy += mol["energy_eV"]
-            ok = ok and mol["survived"]
-            if mol["fresh"] and mol["ids"] == sorted(piece):
-                rows = [index[i] for i in mol["ids"]]
-                x = mol["atoms"].get_positions()
-                pos[rows] = x - x.mean(axis=0) + pos[rows].mean(axis=0)
-        out = atoms.copy()
-        out.set_positions(pos)
-        out.calc = calculator
-        return out, energy, ok
-
-    atoms0, e0, ok0 = realize(network.root, root_state, root_atoms, root_ids)
+    atoms0, e0, ok0 = mol_cache.realize_state(network, network.root, root_state,
+                                              root_atoms, root_ids)
     if not ok0:
         report.add(Verdict(
-            "network.reactants", Severity.WARN, "the reactants are minima of the "
+            "network.reactants", Severity.FAIL, "the reactants are minima of the "
             "calculator", None, "every reactant keeps its graph on relaxation",
             "a reactant relaxed to another graph",
             interpretation="Every level is relative to reactants this calculator "
                            "does not hold together; the levels mean little."))
-    out = {network.root: RealizedState(network.root, atoms0, root_ids, e0, ok0,
-                                       None, 0)}
-    errors = {}
+    out = {network.root: RealizedState(network.root, atoms0, root_ids, e0, ok0, None, 0)}
+    errors: dict = {}
     for key in network.states:
         if key == network.root:
             continue
@@ -271,7 +295,7 @@ def realize_gas_network(network: ReactionNetwork, molecules: Sequence[Atoms],
             atoms, ids, mismatch = build_structure(out[parent].atoms, src, after, _NONE,
                                                    fixed_ids=fixed)
             atoms.set_constraint()
-            relaxed, e, ok = realize(key, after, atoms, ids)
+            relaxed, e, ok = mol_cache.realize_state(network, key, after, atoms, ids)
         except _NotComputed as err:
             errors[network.names[key]] = str(err)
             continue
@@ -282,24 +306,9 @@ def realize_gas_network(network: ReactionNetwork, molecules: Sequence[Atoms],
     levels = {k: math.inf for k in network.states}
     for k, r in out.items():
         levels[k] = r.energy_eV - e0 if r.survived else math.inf
-    away = [network.names[k] for k, r in out.items() if not r.survived]
-    report.add(Verdict(
-        "network.relaxed_graph", Severity.INFO if away else Severity.PASS,
-        f"{len(out) - len(away)} of {len(out)} states have every molecule a minimum "
-        "of the calculator", float(len(away)), "each relaxed molecule keeps its graph",
-        f"not minima: {away}" if away else "",
-        blind_to="whether a surviving molecule is the lowest conformer"))
-    report.add(Verdict(
-        "network.molecules", Severity.INFO,
-        f"{len(cache)} distinct molecules relaxed for {len(out)} states",
-        float(len(cache)), "each distinct molecule relaxed once"))
-    for m in cache.values():
-        m.pop("fresh", None)
-    report.add(failure_verdict(errors, len(network.states) - 1, "states"))
-    if resume:
-        report.add(resume_verdict(items, "molecules"))
-    report.extend(spin_verdicts(network, calculator))
-    return dict(states=out, levels_eV=levels, molecules=cache, guards=report)
+    _add_gas_realize_verdicts(network, out, mol_cache.cache, errors, items, resume,
+                              calculator, report)
+    return dict(states=out, levels_eV=levels, molecules=mol_cache.cache, guards=report)
 
 
 class _NotComputed(Exception):
@@ -342,9 +351,9 @@ def band_complexes(source_atoms: Atoms, source: NetworkState, target: NetworkSta
     built, ids, _ = build_structure(source_atoms, source, target, _NONE,
                                     fixed_ids=[i for i, _ in source.atoms
                                                if i not in touched])
-    prod, sub_ids = _subset(built, ids, touched)
-    prod_state = _piece_state(target, touched)
-    reac_state = _piece_state(source, touched)
+    prod, sub_ids = atom_subset(built, ids, touched)
+    prod_state = piece_state(target, touched)
+    reac_state = piece_state(source, touched)
     index = {i: n for n, i in enumerate(sub_ids)}
     x = embed_graph(prod.get_positions(), prod.get_chemical_symbols(),
                     [(index[i], index[j]) for i, j in reac_state.bonds],
@@ -409,7 +418,7 @@ class _GasEnds:
         return BandEnds(
             two["reactant"], two["product"], two["reactant_energy_eV"],
             two["product_energy_eV"],
-            separated_eV=sum(mols[canonical_key(_piece_state(src, piece), _NONE)]["energy_eV"]
+            separated_eV=sum(mols[canonical_key(piece_state(src, piece), _NONE)]["energy_eV"]
                              for piece in reactants),
             record=dict(molecules_in=n_in, molecules_out=n_out),
             no_rate=None if n_in == n_out == 1 else Verdict(
@@ -455,184 +464,6 @@ def gas_network_bands(network: ReactionNetwork | None, realized: dict,
                       identity=opt.identity, rate=opt.rate,
                       inputs=[opt.settings, opt.separation_A, opt.separation_tries],
                       saved=Checkpoints(workdir, resume), tag=tag, n_workers=opt.n_workers)
-
-
-#: fewest descents to new minima before the Good-Turing estimate may pass:
-#: below it, n1 / N is too coarse to say the minima are exhausted
-MIN_SATURATION_EVENTS = 10
-#: the largest unseen probability that passes
-MAX_UNSEEN_PROBABILITY = 0.1
-
-
-def _approach_complex(atoms, ids, state: NetworkState, approach_A: float):
-    """Shift separated fragments together along center-to-center vectors so
-    each added fragment's nearest inter-fragment distance equals
-    ``approach_A``.  A fragment whose atoms all pass farther than
-    ``approach_A`` from the line of approach cannot be brought that close
-    by a shift along it, and is refused."""
-    out = atoms.copy()
-    pieces = sorted(state.components(), key=min)
-    if len(pieces) < 2:
-        return out
-    x = out.get_positions()
-    index = {i: n for n, i in enumerate(ids)}
-    placed = [index[i] for i in pieces[0]]
-    for piece in pieces[1:]:
-        rows = [index[i] for i in piece]
-        u = x[rows].mean(axis=0) - x[placed].mean(axis=0)
-        norm = float(np.linalg.norm(u))
-        axis = u / norm if norm > 1e-6 else np.array([1.0, 0.0, 0.0])
-        diff = x[rows][:, None, :] - x[placed][None, :, :]
-        proj = diff @ axis
-        perp2 = np.maximum(np.sum(diff ** 2, axis=-1) - proj ** 2, 0.0)
-        gap = float(np.sqrt(np.sum(diff ** 2, axis=-1)).min())
-        if gap > approach_A:
-            if not np.any((perp2 <= approach_A ** 2) & (proj > 0.0)):
-                raise ValueError(
-                    f"no shift along the line of centers brings a fragment within "
-                    f"{approach_A} A: every atom pair passes farther apart")
-            # pair (i, j) first meets at approach_A after a shift of
-            # proj - sqrt(A^2 - perp^2); the fragment stops at the first
-            reach = perp2 <= approach_A ** 2
-            shift = proj[reach] - np.sqrt(approach_A ** 2 - perp2[reach])
-            x[rows] -= float(shift[shift >= 0.0].min()) * axis
-        placed.extend(rows)
-    out.set_positions(x)
-    return out
-
-
-def _saturation(name: str, hits: dict) -> Verdict | None:
-    """``network.artn_saturation``: the Good-Turing probability that the next
-    descent reaches a minimum not reached yet, ``n1 / N`` -- ``N`` descents
-    to new minima (a minimum counted once per saddle), ``n1`` of the minima
-    reached from one saddle only.  It passes at ``N >=``
-    :data:`MIN_SATURATION_EVENTS` and ``n1 / N <=``
-    :data:`MAX_UNSEEN_PROBABILITY`."""
-    total = sum(hits.values())
-    if not total:
-        return None
-    singletons = sum(1 for c in hits.values() if c == 1)
-    unseen = singletons / total
-    passed = total >= MIN_SATURATION_EVENTS and unseen <= MAX_UNSEEN_PROBABILITY
-    return Verdict(
-        "network.artn_saturation", Severity.PASS if passed else Severity.INFO,
-        f"Good-Turing estimate of an unreached minimum from {name}",
-        float(unseen),
-        f"P_unseen = n1 / N <= {MAX_UNSEEN_PROBABILITY:g} with N >= "
-        f"{MIN_SATURATION_EVENTS}",
-        f"n1={singletons}, N={total}, P_unseen={unseen:.2f}",
-        interpretation="The probability that the next ARTn descent reaches a "
-                       "minimum not reached yet; run more searches until it "
-                       "drops and N is large enough to trust it.",
-        blind_to="minima behind barriers the pushes did not climb; distinct "
-                 "saddles to one minimum count as one")
-
-
-def gas_artn_exploration(network: ReactionNetwork, realized: dict, key: str,
-                         calculator: Calculator, *, searches: int = 4,
-                         settings: ARTnSettings | None = None,
-                         displacement_A: float = 0.15,
-                         relax_settings: FollowingSettings = FollowingSettings(),
-                         push_atoms: Iterable[int] | None = None,
-                         approach_A: float | None = None,
-                         tag: str = "gas network") -> dict:
-    """Blind ARTn audit of a gas-phase state ``key``: random pushes find
-    saddles, each saddle is descended both ways, and every minimum reached is
-    mapped back to its canonical key in ``network``.
-
-    For a multi-molecule state: with ``approach_A`` given, fragments are
-    brought to that closest inter-fragment distance to probe bimolecular
-    channels; with ``approach_A=None``, each distinct molecule is audited
-    alone for unimolecular self-decomposition while spectator molecules stay
-    unchanged.  Returns ``minima``, ``converged``, ``hits`` (per minimum, the
-    saddles that reached it), ``total_events``, ``singletons``,
-    ``unseen_probability`` (Good-Turing ``n1 / N``) and ``guards``
-    (``network.artn_coverage`` and ``network.artn_saturation``).
-    """
-    states = realized["states"] if isinstance(realized, dict) and "states" in realized \
-        else realized
-    r = states[key]
-    st = network.states[key]
-    pieces = sorted(st.components(), key=min)
-    if len(pieces) == 1:
-        targets = [(r.atoms.copy(), list(r.ids), set(r.ids))]
-    elif approach_A is not None:
-        if approach_A <= 0.0:
-            raise ValueError("approach_A must be positive")
-        cpx = _approach_complex(r.atoms, r.ids, st, float(approach_A))
-        targets = [(cpx, list(r.ids), set(r.ids))]
-    else:
-        targets, seen_mols = [], set()
-        for piece in pieces:
-            mk = canonical_key(_piece_state(st, piece), _NONE)
-            if mk in seen_mols:
-                continue
-            seen_mols.add(mk)
-            sub, sub_ids = _subset(r.atoms, r.ids, piece)
-            targets.append((sub, sub_ids, set(piece)))
-
-    name = network.names[key]
-    report = GuardReport(f"{tag} ARTn from {name}")
-    found, hits, converged = {}, {}, 0
-    for t_idx, (atoms_t, ids_t, touched) in enumerate(targets):
-        push = (list(range(len(atoms_t))) if push_atoms is None
-                else list(push_atoms))
-        saddles = artn_saddles(atoms_t, calculator, push=push, searches=searches,
-                                settings=settings, displacement_A=displacement_A,
-                                relax_settings=relax_settings,
-                                tag=f"{tag} {t_idx}",
-                                seed_offset=t_idx * max(searches, 1))
-        converged += len(saddles)
-        for saddle in saddles:
-            e_saddle, reached = saddle["energy_eV"], set()
-            for relaxed, e in saddle["ends"]:
-                read = state_of(relaxed, ids_t)
-                if len(ids_t) == len(r.ids):
-                    whole = read
-                else:
-                    inside = {(i, j) for i, j in st.bonds
-                              if i in touched and j in touched}
-                    whole = st.edit(break_=inside, form=read.bonds)
-                k = network.key(whole)
-                if k == key:
-                    continue
-                if k not in reached:
-                    reached.add(k)
-                    hits[k] = hits.get(k, 0) + 1
-                if k not in found or e < found[k]["energy_eV"]:
-                    mols = molecules_of(whole)
-                    desc = (network.describe(k) if k in network.states
-                            else " + ".join(mols) + " (not generated)")
-                    found[k] = dict(
-                        key=k, in_network=k in network.states,
-                        molecules=mols, energy_eV=e,
-                        saddle_energy_eV=(e_saddle if k not in found
-                                          else _lower(e_saddle,
-                                                      found[k]["saddle_energy_eV"])),
-                        description=desc, atoms=relaxed)
-                else:
-                    found[k]["saddle_energy_eV"] = _lower(
-                        e_saddle, found[k]["saddle_energy_eV"])
-                found[k]["hits"] = hits[k]
-
-    report.add(artn_coverage(name, found, converged, searches * len(targets)))
-    if not converged:
-        return dict(minima=[], converged=0, hits={}, total_events=0,
-                    singletons=0, unseen_probability=None, guards=report)
-    saturation = _saturation(name, hits)
-    if saturation is not None:
-        report.add(saturation)
-    total = sum(hits.values())
-    singletons = sum(1 for c in hits.values() if c == 1)
-    return dict(minima=list(found.values()), converged=converged, hits=hits,
-                total_events=total, singletons=singletons,
-                unseen_probability=(singletons / total) if total else None,
-                guards=report)
-
-
-def _lower(a, b):
-    """The lower of two saddle energies, either of which may be missing."""
-    return b if a is None else a if b is None else min(a, b)
 
 
 def explore_gas_network(network: ReactionNetwork | None,

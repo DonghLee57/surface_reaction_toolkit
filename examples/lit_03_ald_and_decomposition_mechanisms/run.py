@@ -33,7 +33,7 @@ from srxnkit.networks import (
     enumerate_gas_network,
     enumerate_network,
 )
-from srxnkit.networks.from_structures import coreactant_families
+from srxnkit.networks.families import coreactant_families
 from srxnkit.reactions import BondChange, Molecule, NetworkState, gas_species
 
 NAME = Path(__file__).resolve().parent.name

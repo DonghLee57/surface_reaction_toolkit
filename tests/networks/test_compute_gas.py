@@ -18,6 +18,7 @@ import pytest
 pytest.importorskip("ase")
 
 from ase import Atoms
+from ase.calculators.calculator import Calculator, all_changes
 from pair_morse import PairMorse
 
 from srxnkit.networks import (
@@ -27,15 +28,17 @@ from srxnkit.networks import (
     prune,
 )
 from srxnkit.networks.compute_gas import (
-    MIN_SATURATION_EVENTS,
     _apart,
-    _approach_complex,
     band_complexes,
     explore_gas_network,
-    gas_artn_exploration,
     gas_network_bands,
     reactant_structure,
     realize_gas_network,
+)
+from srxnkit.networks.gas_artn import (
+    MIN_SATURATION_EVENTS,
+    _approach_complex,
+    gas_artn_exploration,
 )
 from srxnkit.paths import NEBSettings
 from srxnkit.reactions import Association, BondMetathesis
@@ -90,6 +93,27 @@ def test_levels_are_sums_of_molecules_relaxed_alone():
     ids = {v.id: v for v in real["guards"].verdicts}
     assert ids["network.molecules"].value == 5.0
     assert "network.relaxed_graph" in ids
+
+
+class Bursting(Calculator):
+    """Every two atoms want to be 5 A apart: nothing keeps its bonds."""
+
+    implemented_properties = ("energy", "forces")
+
+    def calculate(self, atoms=None, properties=("energy",), system_changes=all_changes):
+        super().calculate(atoms, properties, system_changes)
+        away = atoms.positions[:, None] - atoms.positions
+        r = np.linalg.norm(away, axis=-1) + np.eye(len(atoms))
+        pull = (r - 5.0) * (1 - np.eye(len(atoms)))
+        self.results = dict(energy=float((pull**2).sum()) / 4,
+                            forces=-((pull / r)[..., None] * away).sum(axis=1))
+
+
+def test_levels_over_reactants_that_fall_apart_are_not_trusted():
+    net = gas_phase_network(WATER, families=FAMILIES, max_depth=0)
+    real = realize_gas_network(net, [WATER], Bursting(), settings=RELAX)
+    said, = (v for v in real["guards"].verdicts if v.id == "network.reactants")
+    assert said.severity is Severity.FAIL and not real["guards"].trusted
 
 
 def _formulas(state):
@@ -283,7 +307,8 @@ def test_band_complexes_are_the_ends_of_one_move():
     their states, on the atoms the move touches, and the band between them
     takes exactly these ends."""
     from srxnkit.networks import canonical_key
-    from srxnkit.networks.compute_gas import _graph_key, _piece_state
+    from srxnkit.networks.compute_gas import _graph_key
+    from srxnkit.networks.compute_shared import piece_state as _piece_state
 
     net = gas_phase_network(TICL4, WATER, families=FAMILIES, max_depth=2)
     real = realize_gas_network(net, [TICL4, WATER], PairMorse(), settings=RELAX)

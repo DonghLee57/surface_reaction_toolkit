@@ -111,7 +111,10 @@ def _json_of(root: Path, path: Path) -> dict:
 
 
 def _status(manifest: dict, verdicts: list) -> str:
-    """``TRUSTED``, ``WARN`` or ``FAIL``; ``UNKNOWN`` when nothing says so."""
+    """``TRUSTED``, ``WARN`` or ``FAIL``; ``UNKNOWN`` when nothing says so or
+    nothing was checked."""
+    if manifest.get("n_checks") == 0 and not verdicts:
+        return "UNKNOWN"
     named = {str(v.get("severity")) for v in verdicts}
     if manifest.get("trusted") is False or named & {"FAIL", "LAW"}:
         return "FAIL"

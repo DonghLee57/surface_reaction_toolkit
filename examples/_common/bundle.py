@@ -21,8 +21,8 @@ import numpy as np
 from ase.calculators.singlepoint import SinglePointCalculator
 from ase.io import write
 
-import srxnkit
 from srxnkit.numerics import accel_available
+from srxnkit.validation.provenance import library_state
 from srxnkit.validation.verdicts import GuardReport, Severity, Verdict
 
 from .plotting import overlapping_labels, save
@@ -186,7 +186,7 @@ class Bundle:
             encoding="utf-8")
         files = [*self.files, "manifest.json"]
         (self.out / "manifest.json").write_text(json.dumps(dict(
-            example=self.name, srxnkit_version=srxnkit.__version__,
+            example=self.name, srxnkit=library_state(),
             accel_available=accel_available(),
             arguments=plain({k: str(v) if isinstance(v, Path) else v
                              for k, v in vars(self.args).items()}),

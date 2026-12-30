@@ -176,6 +176,8 @@ def test_an_imaginary_mode_is_complex_and_a_negative_energy_is_refused():
     sev = {v.id: v.severity.name
            for v in vibration_guards.analyze_modes(modes, "saddle").verdicts}
     assert sev["vib.imaginary_modes"] == "FAIL"
+    at_saddle = vibration_guards.analyze_modes(modes, "saddle", expected_order=1)
+    assert "vib.imaginary_modes" not in {v.id for v in at_saddle.verdicts}
 
     # the *eigenvalue* side still refuses a negative: it is the caller's job to
     # say which notation the energy is in, not the conversion's

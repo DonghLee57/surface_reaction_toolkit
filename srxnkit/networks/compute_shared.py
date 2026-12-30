@@ -30,6 +30,7 @@ if TYPE_CHECKING:
     from ase.calculators.calculator import Calculator
 
     from ..paths.neb import NEBSettings
+    from ..reactions import NetworkState
     from ..saddles.artn import ARTnSettings
     from ..saddles.following import FollowingSettings
     from .enumeration import ReactionNetwork
@@ -38,11 +39,31 @@ __all__ = [
     "BandEnds",
     "artn_coverage",
     "artn_saddles",
+    "atom_subset",
     "edge_bands",
     "explored",
+    "piece_state",
     "relaxed_copy",
     "spin_verdicts",
 ]
+
+
+def piece_state(state: NetworkState, piece: Iterable[int]) -> NetworkState:
+    """Subgraph of ``state`` keeping only the atom ids in ``piece``."""
+    keep = set(piece)
+    return state.edit(remove=[i for i, _ in state.atoms if i not in keep])
+
+
+def atom_subset(atoms: Atoms, ids: Iterable[int], keep: Iterable[int]) -> tuple:
+    """Isolated, unconstrained copy of ``atoms`` restricted to ``keep`` ids."""
+    id_list = list(ids)
+    kept = set(keep)
+    rows = [k for k, i in enumerate(id_list) if i in kept]
+    sub = atoms[rows]
+    sub.set_constraint()
+    sub.set_pbc(False)
+    sub.set_cell(None)
+    return sub, [id_list[k] for k in rows]
 
 
 @dataclass
@@ -172,6 +193,12 @@ def _computed_band(states, ends, calculator, band, rate, tag, name, e, move) -> 
     step = barrier_between(two.initial, two.final, calculator, tag=f"{tag} {name}", **band)
     report.absorb(step["path"], name)
     if step["connected"]:
+        # the barrier is the chain's, whose own verdicts say that it joins the ends
+        for v in report.verdicts:
+            if v.id == "transition.connects_endpoints" and not v.ok:
+                v.severity, v.interpretation = Severity.INFO, (
+                    "The band alone did not join the ends; the barrier is that of the chain "
+                    "of steps that does.")
         report.absorb(step["chain"], f"{name} connected")
     barrier = step["barrier_eV"]
     record = dict(edge=name, family=e.family, label=move[1], computed=True,

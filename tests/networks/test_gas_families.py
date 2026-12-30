@@ -52,7 +52,7 @@ def mo_amido_imido():
 
 def test_a_metal_amide_imido_decomposes_by_known_channels():
     from srxnkit.networks import enumerate_gas_network
-    from srxnkit.networks.from_structures import gas_families
+    from srxnkit.networks.families import gas_families
     from srxnkit.reactions import molecules_of
     net = enumerate_gas_network([mo_amido_imido()], gas_families(bimolecular=False),
                                 max_depth=2)
@@ -65,7 +65,7 @@ def test_a_metal_amide_imido_decomposes_by_known_channels():
 
 def test_two_gas_molecules_make_an_adduct_and_cleave_the_ether():
     from srxnkit.networks import enumerate_gas_network
-    from srxnkit.networks.from_structures import gas_families
+    from srxnkit.networks.families import gas_families
     from srxnkit.reactions import molecules_of
     ether = graph(["C", "O", "C"], [(0, 1), (1, 2)], center=1)
     net = enumerate_gas_network([mo_amido_imido(), ether], gas_families(), max_depth=1)
@@ -88,7 +88,7 @@ def test_literature_tdmat_azatitanacyclopropane_and_imine():
     azatitanacyclopropane Ti(eta2-CH2NMe) + HNMe2 and H-Ti(NMe2)3 + CH2=NMe
     at depth 1."""
     from srxnkit.networks import enumerate_gas_network
-    from srxnkit.networks.from_structures import gas_families
+    from srxnkit.networks.families import gas_families
     from srxnkit.reactions import molecules_of
     tdmat = graph(
         ["Ti", "N", "C", "C", "N", "C", "C", "N", "C", "C", "N", "C", "C"],
@@ -120,7 +120,7 @@ def test_literature_ticl4_hydrolysis_oxychloride_and_condensation():
     -> Cl2Ti=O + 2 HCl with exact path degeneracies (1, 8, 3), plus oxo-bridged
     dimer condensation of 2 TiCl3(OH)."""
     from srxnkit.networks import enumerate_gas_network
-    from srxnkit.networks.from_structures import gas_families
+    from srxnkit.networks.families import gas_families
     from srxnkit.reactions import molecules_of
     h2o = Molecule.from_graph(
         {"symbols": {0: "O", 1: "H", 2: "H"}, "bonds": [(0, 1), (0, 2)]}, 0)

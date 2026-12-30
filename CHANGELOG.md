@@ -4,6 +4,9 @@
 
 ### Added
 
+- CI checks on `windows-latest` (`test (windows, 3.12)`) and wheel/sdist packaging
+  verification (`packaging (wheel & sdist)`), plus `[project.urls]` in `pyproject.toml`
+  and module/function line-count guards in `tests/test_layers.py`.
 - Workflows: steps from slabs to minimum energy paths written as one JSON file
   (`srxnkit.workflow.v1`), put together and run under *Run* in `srxnkit.studio`, or with
   `python -m srxnkit.studio_runner`. `srxnkit.studio --read-only` saves and runs nothing.
@@ -99,6 +102,12 @@
 
 ### Changed
 
+- `networks.families`, `networks.contacts` and `networks.gas_artn` are split out of
+  `networks.from_structures` and `networks.compute_gas`. What is imported from
+  `srxnkit.networks` is as before. Of the modules themselves, the functions that give
+  families, `is_organic`, `BOND_CHANGE` and `ORGANIC_ELEMENTS` are now in `families`,
+  `proximity_pairs` and `touching_atoms` in `contacts`, and `gas_artn_exploration` with its
+  limits in `gas_artn`; import them from there.
 - The search over bond changes counts the electrons that stay unpaired once for each
   arrangement of bonds: steps with ozone are found in a third of the time.
 - `surfaces.relax_candidates` also takes the arrangements of `coverage_candidates`:
@@ -135,6 +144,23 @@
 - `find_groups` on a slab with an inhibitor on it: the atoms of the inhibitor lifted the
   mean height above the groups, and none was found on the upper side. When the slab
   carries roles, the sides are now those of the solid.
+- `trusted` was true beside verdicts that say the number is not the one asked for. Now a
+  failure: `transition.connects_endpoints` when a descent misses an end,
+  `network.clean_surface`, `network.reactants`, `network.refined_ends`, `mlip.spin_coverage`
+  of a calculator known to have no spin, and `relaxation.minima` when the lowest structure is
+  no minimum. Of a step joined by `connected_path` the chain is judged, not the first band.
+  Stored results of `lit_04` and `lit_05` were judged again: four are no longer trusted.
+- `GuardReport.trusted` is false, and `worst` of its record `None`, when nothing was checked;
+  `GuardReport.checked`. A `connected_path` stopped before its end had said `trusted: true`.
+- `atoms.find_saddle` with one of `initial` and `final` asks for that one only, and of two ends
+  with the same bonds a descent is named after the nearer (`identity="bond_graph"`).
+- Records name the version and commit of srxnkit itself, and whether its files were changed
+  (`srxnkit`, `validation.provenance.library_state`): in every artifact, in the items a network
+  run leaves in its `workdir`, and in the manifests of the studio and the examples, there in
+  place of `srxnkit_version`. The commit under `git` was that of the folder the run was started
+  in; it is now under `working_folder`.
+- A sound saddle no longer logs a failure of `vib.imaginary_modes`: `expected_order` in
+  `atoms.modes_from_calculator` and `validation.mode_checks.analyze_modes`.
 
 ## 0.1.0
 

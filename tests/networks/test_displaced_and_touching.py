@@ -15,7 +15,7 @@ from srxnkit.geometry import network_structures
 from srxnkit.graphs.bonds import graph_data
 from srxnkit.graphs.roles import AtomRole, StructureRoles
 from srxnkit.networks import enumerate_network, half_reaction_network
-from srxnkit.networks.from_structures import touching_atoms
+from srxnkit.networks.contacts import touching_atoms
 from srxnkit.reactions import BondChange, NetworkState
 
 

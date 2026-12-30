@@ -70,9 +70,9 @@ def classify_stationary_point(objective: AtomsObjective, x: np.ndarray, *,
                               label: str = "structure") -> dict:
     """Count the imaginary modes at ``x`` and judge them against ``expected_order``.
 
-    For a saddle the vibration guard's own ``vib.imaginary_modes`` -- which
-    fails any imaginary mode, correctly for a minimum -- is left out, and
-    ``transition.stationary_order`` judges the count instead.
+    The vibration guard's own ``vib.imaginary_modes`` fails any imaginary mode, which is
+    right for a minimum.  For a saddle it is not asked, and
+    ``transition.stationary_order`` alone judges the count.
     """
     # the frozen atoms keep their FixAtoms, so the residual force the vibration
     # guard judges is the one on the atoms that were free to relax
@@ -81,7 +81,7 @@ def classify_stationary_point(objective: AtomsObjective, x: np.ndarray, *,
     expected_zero = zero_modes(atoms, objective.active, rigid)
     got = modes_from_calculator(atoms, active=objective.active.tolist(),
                                 delta_A=delta_A, expected_zero_modes=expected_zero,
-                                label=label)
+                                label=label, expected_order=expected_order)
     modes, verdicts = got["modes"], list(got["report"].verdicts)
     if rigid != "none":
         # Eckart projection, then the mode checks again on what is left; the
@@ -95,8 +95,8 @@ def classify_stationary_point(objective: AtomsObjective, x: np.ndarray, *,
         modes = vib_est.modes_from_hessian(hessian["hessian_eV_per_A2"],
                                            raw.masses_amu, raw.plan, hessian)
         projected = vibration_guards.analyze_modes(
-            modes, label, expected_zero_modes=expected_zero)
-        verdicts = [v for v in verdicts if v.id not in _MODE_CHECKS] +             projected.verdicts
+            modes, label, expected_zero_modes=expected_zero, expected_order=expected_order)
+        verdicts = [v for v in verdicts if v.id not in _MODE_CHECKS] + projected.verdicts
         verdicts.append(Verdict(
             "transition.rigid_projection", Severity.INFO,
             "rigid-body motion is projected out of the Hessian",
@@ -114,10 +114,7 @@ def classify_stationary_point(objective: AtomsObjective, x: np.ndarray, *,
                      "from the boundary conditions, or given"))
     imaginary = np.sort(modes.imaginary_energies_eV / MEV)[::-1]
     report = GuardReport(f"{label} stationary point")
-    for verdict in verdicts:
-        if expected_order == 1 and verdict.id == "vib.imaginary_modes":
-            continue
-        report.add(verdict)
+    report.extend(verdicts)
     report.add(transition_guards.stationary_order(imaginary, expected_order,
                                                   label, floor_meV))
     if expected_order == 1:
@@ -195,7 +192,8 @@ def descend_and_match(objective: AtomsObjective, saddle: SaddleResult, *, rigid:
     """Relax off ``saddle`` both ways and name the minima that were reached.
 
     ``endpoints`` maps ``"initial"``/``"final"`` to atoms objects; a side that
-    reaches neither is ``None``; ``identity`` is how a side is compared with
+    reaches neither is ``None``, and one that is the same as both, by their bonds, is
+    named after the nearer; ``identity`` is how a side is compared with
     them (:func:`same_minimum`).  ``fmax`` is tightened to
     ``DESCENT_FORCE_FRACTION`` of the force a push of ``displacement_A`` meets
     on the saddle's curvature, so a shallow saddle -- an adatom's hop of a few
@@ -221,16 +219,19 @@ def descend_and_match(objective: AtomsObjective, saddle: SaddleResult, *, rigid:
     if endpoints:
         matches = {}
         for side, result in sides.items():
-            matches[side] = None
-            for name, atoms in endpoints.items():
-                if same(result.x, atoms):
-                    matches[side] = name
-                    break
+            alike = [name for name, atoms in endpoints.items() if same(result.x, atoms)]
+            # ends with the same bonds, as of an atom that hops, differ in where the atoms are
+            matches[side] = alike[0] if len(alike) == 1 else min(
+                alike, key=lambda name: largest_displacement(
+                    endpoints[name].get_positions()[objective.active],
+                    np.asarray(result.x).reshape(-1, 3), objective.atoms.cell,
+                    objective.atoms.pbc, align=rigid == "all"), default=None)
     record = {side: dict(energy_eV=result.energy_eV, fmax=result.fmax,
                          converged=result.converged, force_calls=result.force_calls,
                          barrier_eV=saddle.energy_eV - result.energy_eV,
                          descent_fmax=fmax, escaped_saddles=result.escaped_saddles,
                          reached=None if matches is None else matches[side])
               for side, result in sides.items()}
-    verdict = transition_guards.connects_endpoints(matches)
+    verdict = transition_guards.connects_endpoints(
+        matches, endpoints=endpoints or ())
     return dict(sides=record, results=sides, matches=matches, verdict=verdict)

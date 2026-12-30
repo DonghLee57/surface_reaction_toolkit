@@ -109,11 +109,12 @@ the check cannot see.
 | `PASS` | the check ran and was satisfied | trusted |
 | `INFO` | worth recording | trusted |
 | `WARN` | suspicious; look at it | trusted |
-| `FAIL` | the check was violated | not trusted |
+| `FAIL` | the check was violated, or the number is not the one asked for | not trusted |
 | `LAW` | a law, such as conservation of atoms, was violated: the setup or the analysis is wrong | not trusted |
 
 A `GuardReport` collects verdicts.  `trusted` is false as soon as one is `FAIL`
-or `LAW`.  `absorb` takes on the report of a calculation this one is built from,
+or `LAW`, and in a report without any: `checked` tells the two apart.
+`absorb` takes on the report of a calculation this one is built from,
 without lowering any severity.
 
 ```python
@@ -884,7 +885,7 @@ With real potentials the two lines are `load_umlip("sevennet:7net-nano")` and
   led to; nothing here looks for it.
 - **Radicals and O2.**  None of these potentials knows unpaired electrons.  A network that
   makes radicals or changes the O2 in the gas gets the verdict `mlip.spin_coverage`, a
-  warning, wherever its energies are computed.  A calculator with spin is loaded with
+  failure, wherever its energies are computed.  A calculator with spin is loaded with
   `spin_polarized=True`.
 - **What it ran with** (package, version, model, device, training set) is under
   `provenance` in every artifact.
@@ -925,7 +926,10 @@ started well.  `modes`: vibrational modes from a finite-displacement Hessian,
 whole or over an active region.  `active_regions`: the atoms to displace.
 `mode_localization`: how many atoms a mode moves.  `mode_checks`: the verdicts on modes.
 `mode_reduction`: the displacements a symmetric structure needs.  `provenance`,
-`records`: versions, hashes, and records written without losing the previous one.
+`records`: versions, hashes, and records written without losing the previous one.  In a
+record `srxnkit` is the version and commit of the library that computed it, `dirty` when its
+files were changed since, `"unknown"` for an installed copy; `working_folder` is the commit
+of the folder the run was started in (`git` in older records).
 `role_checks`: did the atoms that should not react keep their bonds.
 
 ### symmetry
@@ -1043,15 +1047,17 @@ back.
 | `transition.stationary_order`, 0 | the climb slid back into a minimum | start nearer the top, more images |
 | `transition.stationary_order`, 2 or more | a symmetric start holds the path on a mirror plane | displace the start, or follow the second mode |
 | `transition.no_flat_direction` | nothing holds the structure along some direction | freeze it, or say with `rigid` what may move |
-| `transition.connects_endpoints` | the saddle belongs to another step | compare the minima it descends to |
+| `transition.connects_endpoints` | the saddle belongs to another step, or is one of several | look at `descent`; `connected_path`; `identity="bond_graph"` when a side reached the same bonds in another orientation |
 | `transition.saddle_above_ends` | the search slid onto the saddle of another step, below an end | search again from the band with the calculator the barrier is for |
 | `transition.band_intermediate_minima` | more than one step in the band | `connected_path` |
 | `network.relaxed_graph` | a state is not a minimum of this potential | expected for some states; the network is pruned there |
+| `network.clean_surface`, `network.reactants` | what every level is measured from changed its bonds on relaxation | mend the slab, its constraints or the potential |
+| `network.refined_ends` | the accurate potential has other minima | the barrier is of another step; build its ends again |
 | `law.atom_balance` | atoms lost or gained | an error in the input or a family; do not use the network |
 
-The log says the same while a calculation runs.  At a saddle it also shows the
-failure of `vib.imaginary_modes`, a check meant for minima; the report of the
-result holds `transition.stationary_order` in its place.
+The log says the same while a calculation runs.  `vib.imaginary_modes` fails only what
+should be a minimum; at a saddle `transition.stationary_order` counts the modes.
+`modes_from_calculator` on a saddle of your own takes `expected_order=1`.
 
 ## 7. Troubleshooting
 
@@ -1060,10 +1066,9 @@ cause, `blind_to` what the check could not have seen:
 
 <!-- not run: result is whatever a calculation returned -->
 ```python
-if not result["trusted"]:
-    for v in result["guards"]["verdicts"]:
-        if v["severity"] in ("FAIL", "LAW"):
-            print(v["id"], v["detail"], v["interpretation"], v["blind_to"], sep="\n  ")
+for v in result["guards"]["verdicts"]:
+    if v["severity"] in ("WARN", "FAIL", "LAW"):     # a WARN leaves the result trusted
+        print(v["severity"], v["id"], v["detail"], v["interpretation"], v["blind_to"], sep="\n  ")
 ```
 
 **The band jumps over the bond that breaks.**  `minimum_energy_path` runs finer

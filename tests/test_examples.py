@@ -192,7 +192,7 @@ def test_a_numbered_example_runs_and_writes_its_files(name, tmp_path):
 
     manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
     assert manifest["example"] == name and manifest["trusted"] is True
-    assert manifest["srxnkit_version"] == srxnkit.__version__
+    assert manifest["srxnkit"]["version"] == srxnkit.__version__ and manifest["srxnkit"]["commit"]
     assert not any(manifest["overlapping_labels"].values())
     written = {p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file()}
     assert set(manifest["files"]) | {"manifest.json"} == written
