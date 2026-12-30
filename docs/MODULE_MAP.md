@@ -20,7 +20,7 @@ of code (35.7 k with docstrings and comments), and 415 lines of C++.  Look here 
 | `surfaces` | 4186 | slabs, sites, coordination, dangling bonds, placement, candidates, coverage; whether a molecule fits, how much room it takes, what an inhibitor blocks |
 | `networks` | 2526 | a network generated, relaxed, pruned, banded, drawn |
 | `export` | 240 | what was computed as one checked file for another program |
-| `studio`, `studio_ops`, `studio_workflow`, `studio_tasks`, `studio_runner`, `studio_jobs` | 2131 | beside the layers, imported by none: a page in the browser (`studio_ui.html`) that shows and edits structures and runs workflows; its edits on plain structures; what a workflow may hold; what each step calls; a workflow run without a browser (`python -m srxnkit.studio_runner`); runs in the background, one at a time |
+| `studio`, `studio_ops`, `studio_workflow`, `studio_files`, `studio_tasks`, `studio_network`, `studio_runner`, `studio_jobs` | 2410 | beside the layers, imported by none: a page in the browser (`studio_ui.html`) that shows and edits structures and runs workflows; its edits on plain structures; what a workflow may hold; what a step reads and writes with; what each step calls, those of networks by themselves; a workflow run without a browser (`python -m srxnkit.studio_runner`); runs in the background, one at a time |
 
 ## Scope
 
@@ -98,6 +98,7 @@ What `msdep` imports is in section 8.2 of `docs/USER_GUIDE.md` and in
 | a band on each edge of a network | `networks.compute_shared.edge_bands`, given how an edge's two ends are built | |
 | a path through intermediates | `atoms.connected_path`, `barrier_between` | |
 | a machine-learned potential as a calculator | `atoms.load_umlip` | an import of its package in a script |
+| the structure of a by-product, for a network on a surface | `networks.released_molecules` | one typed in by hand |
 | a barrier of a fast potential by an accurate one | `atoms.refine_barrier_with_calculator`; for every band of a network `networks.refine_network_bands` | a second band |
 | what a long run leaves, and taking it up again | `workdir` and `resume` of `networks.explore_network`; `networks.read_bands`; `networks.checkpoints.Checkpoints` | |
 | may a calculator be trusted with radicals | `atoms.spin_coverage` | |

@@ -4,6 +4,11 @@
 
 ### Added
 
+- `network_barriers`, a step of the workflows and of *Run* in `srxnkit.studio`: the states of a
+  network relaxed and a band on each of its steps, with the reason where there is no barrier. The
+  hand-off file takes the energies.
+- `networks.released_molecules`: a structure of each by-product of a network, which
+  `realize_network` and `network_bands` need.
 - `atoms.end_relations`: what a descent that missed its end has reached. Each side in `descent`
   has a `relation` to the end it is `related_to` (`"same"`, `"symmetric"`, `"same_sites"`,
   `"same_bonds"`, `"different"`, `"undecided"`), its `energy_over_end_eV` and its `positions_A`;
@@ -157,6 +162,8 @@
 
 ### Fixed
 
+- The step `reaction_network` of a workflow built the states of the lower side of a slab
+  (`side="bottom"`) with the gas above.
 - A job of the studio that is cancelled is recorded as cancelled. On Linux and macOS it could read
   as failed, when the end of its worker processes reached the run before its own.
 - `interpolation="fragments"`, and `"idpp"` where its images are not sound, stopped with

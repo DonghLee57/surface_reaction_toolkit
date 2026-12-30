@@ -195,6 +195,29 @@ TASKS: dict[str, dict] = {
         main=("mode", "slab", "molecule", "max_depth"),
         required=("mode",),
         outputs=dict(structures="a structure of each state, a frame each")),
+    "network_barriers": dict(
+        title="Barriers of a network",
+        summary="The states of a network relaxed, and a band on each of its steps.",
+        parameters=dict(
+            step=_whole("Step that made the network (empty: the last)"),
+            calculator=_calculator("Calculator", default="emt"),
+            refine_calculator=_calculator("Accurate calculator for the saddles"),
+            device=_DEVICE,
+            max_step_eV=_number("Steps uphill by more get no band, eV", 1.0, high=100.0),
+            max_level_eV=_number("Nor states higher above the start, eV", high=100.0),
+            bands=_yes("Bands (off: only the energies of the states)", True),
+            connect_intermediates=_yes("Look for the steps between where one band is not "
+                                       "enough (slow)", False),
+            n_images=_whole("Images between the ends", 7, 1, 64),
+            fmax=_number("Largest force on a band, eV/Å", 0.05, high=10.0),
+            max_steps=_whole("Steps of a band at most", 2000, 1, 100000),
+            relax_fmax=_number("Largest force of a state, eV/Å", 0.01, high=10.0),
+            identity=_choice("Same minimum when alike in", ("positions", "bond_graph"),
+                             "positions"),
+            n_workers=_WORKERS),
+        main=("step", "calculator", "max_step_eV", "n_images"),
+        required=("calculator",),
+        outputs=dict(states="the states that are minima, a frame each")),
     "relax_structures": dict(
         title="Relax",
         summary="Each structure to a true minimum; those that end alike are merged.",
@@ -400,9 +423,14 @@ def _check_together(task: str, given: Mapping, before: list) -> None:
             given["mode"], ("slab", "molecule")))
         if given["mode"] == "coreactant" and given.get("center", "Al").isdecimal():
             raise ValueError("center is an element here")
+    elif task == "network_barriers":
+        chosen = before if "step" not in given else before[given["step"]:given["step"] + 1]
+        if "reaction_network" not in chosen:
+            raise ValueError("no network was made by "
+                             + ("the steps before" if "step" not in given else "that step"))
     elif task == "export_handoff":
         chosen = before if "step" not in given else before[given["step"]:given["step"] + 1]
-        if not {"minimum_energy_path", "reaction_network"} & set(chosen):
+        if not {"minimum_energy_path", "reaction_network", "network_barriers"} & set(chosen):
             raise ValueError("no path and no network to export among those steps")
 
 

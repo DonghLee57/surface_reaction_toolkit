@@ -114,6 +114,7 @@ if TYPE_CHECKING:
         explore_network,
         network_bands,
         realize_network,
+        released_molecules,
     )
     from .decomposition import (
         StepCoverage,
@@ -157,7 +158,7 @@ __getattr__, __dir__ = on_demand(__name__, {
                     "gas_network_bands", "realize_gas_network"),
     "compute_shared": (),
     "compute_surface": ("artn_exploration", "explore_network", "network_bands",
-                        "realize_network"),
+                        "realize_network", "released_molecules"),
     "contacts": (),
     "decomposition": ("StepCoverage", "compare_with_bond_changes",
                       "decomposition_network", "step_ends"),
@@ -230,5 +231,6 @@ __all__ = [
     "realize_network",
     "refine_network_bands",
     "refined_bands",
+    "released_molecules",
     "step_ends",
 ]
