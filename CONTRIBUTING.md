@@ -55,3 +55,6 @@ on.
 
 Short imperative subjects, scoped like `paths: ...` or `surfaces: ...`.
 Work assisted by a code assistant says so in an `Assisted-by:` trailer.
+
+A pull request becomes one commit on `main`: it is merged by squashing, with
+its title as the subject. Commit within the branch as often as you like.

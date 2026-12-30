@@ -19,9 +19,11 @@ and process simulation.
 ## Where the code is
 
 In `msdep`, as the subpackage `msdep.offlattice` (since 2026-12-27).  It was in srxnkit for
-a short time and never released; that version stays in the history at commit `d027391`, for
-whoever builds another package:
+a short time and never released; that version stays at commit `d027391`, for whoever builds
+another package.  `main` does not hold it: its commits were grouped on 2026-12-30, and the
+ones before are on the branch `archive/history-before-2026-12-30`:
 
+    git fetch origin archive/history-before-2026-12-30
     git show d027391:srxnkit/surfaces/gcmc.py
 
 | In `msdep` | At `d027391` | Holds |
@@ -38,6 +40,24 @@ give the same numbers.  The version at `d027391` is LGPL-2.1-or-later, as srxnki
 
 `msdep` pins the commit of srxnkit that it was tested with.  What it takes from here is
 below; when one of these names changes, `msdep` has to follow.
+
+## How it came about
+
+For whoever goes on from here.  All are on `archive/history-before-2026-12-30`; `git show` with
+the commit gives the description, and for a merge `git diff COMMIT^1 COMMIT` what changed.
+
+| Commit | Pull request | What it did |
+|---|---|---|
+| `eb3cc8a` | 33 | grand canonical steps of one species, off a lattice, and what a precursor still reaches |
+| `d027391` | 34 | several species, molecules on two sites, filling by rates, deposition cycles: the last version here |
+| `deb57c8` | 35 | the scope as above; this code taken out, `steric_fit` and the blocking of sites kept.  `msdep` pins this commit |
+| `1d85d37` | 36 | the code is in `msdep.offlattice` |
+| `29cc6f3` | 38 | `surfaces.sterics`, and what it could replace in `msdep` ([MSDEP_CROSS_AUDIT.md](MSDEP_CROSS_AUDIT.md)) |
+| `585f87f` | 41 | the hand-off file |
+| `73601be` | 47 | `srxnkit.export`: computed steps written as that file |
+
+To go on: move the pin of `msdep` to a commit of `main`, run its tests, then take the rows of
+MSDEP_CROSS_AUDIT.md one at a time.  What is still missing is at the end of this file.
 
 ## The hand-off file
 

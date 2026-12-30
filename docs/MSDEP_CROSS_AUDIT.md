@@ -99,7 +99,8 @@ One site alone in its cell has its own image as nearest neighbor here; `msdep` g
 
 Why `msdep` does not import them yet:
 
-- srxnkit is an optional extra there, pinned to commit `deb57c8`, which has none of this.
+- srxnkit is an optional extra there, pinned to commit `deb57c8`, which has none of this
+  (on the branch `archive/history-before-2026-12-30`).
   The pin moves once this is on `main`.
 - `msdep.atomistic` runs without srxnkit now.  With these imports it would need it.
 - Areas change by up to 0.7 %, and so do results fitted to them.  Run its validation
