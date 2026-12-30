@@ -38,10 +38,10 @@ import numpy as np
 
 from ..graphs.bonds import (
     BOND_SCALE,
+    bond_lengths,
     bond_pairs,
     bonded_neighbors,
     covalent_distance,
-    radii_of,
 )
 from ..graphs.contacts import contact_distance, contact_radius
 from ..numerics import (
@@ -114,7 +114,7 @@ def anchors_of(atoms: Atoms, sites: Iterable) -> list:
     any other place :func:`~srxnkit.surfaces.sites.as_site` takes.  No two may let go
     of the same atom."""
     x, symbols = atoms.get_positions(), atoms.get_chemical_symbols()
-    cell, pbc, radii = atoms.cell[:], atoms.pbc, radii_of(symbols)
+    cell, pbc = atoms.cell[:], atoms.pbc
     out = []
     for given in sites:
         site, leaving = as_site(given, atoms), ()
@@ -131,7 +131,7 @@ def anchors_of(atoms: Atoms, sites: Iterable) -> list:
             place = binding_position(atoms, site, "H", height_A="bonded")
             away = np.linalg.norm(minimum_image(x - place, cell, pbc), axis=1)
             held_by = tuple(np.flatnonzero(
-                away < BOND_SCALE * (radii + radii_of(["H"])[0])).tolist())
+                away < BOND_SCALE * bond_lengths(symbols, ["H"])[:, 0]).tolist())
             if not held_by:
                 raise ValueError(f"site {site.label} touches no atom of the surface")
         out.append(Anchor(site, None if site.atom is None else int(site.atom), leaving,

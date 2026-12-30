@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 
 from ..graphs.roles import REACTIVE_ROLES, StructureRoles
 from ..numerics import settings_from
+from ..reactions.edit_symmetry import operations_keeping_reach
 from ..reactions.gas_families import gas_valid, radical_valid
 from ..reactions.states import (
     DEFAULT_MAX_DEGREE,
@@ -359,6 +360,7 @@ def enumerate_network(root: NetworkState, templates: Iterable | None, *,
         if root.roles is not None and not all(map(root.roles.kept_by, perms)):
             raise ValueError("a permutation takes an atom onto one of another role: "
                              "give only the operations that keep the roles")
+    exchanges = {int(i): frozenset(held) for i, held in (exchanges or {}).items()}
     ctx = MoveContext(framework=framework,
                       root_ids=frozenset(i for i, _ in root.atoms),
                       reactive=None if reactive is None else frozenset(reactive),
@@ -368,8 +370,8 @@ def enumerate_network(root: NetworkState, templates: Iterable | None, *,
                       closed_shell_release=opt.closed_shell_release,
                       allow_metal_surface_bonds=opt.allow_metal_surface_bonds,
                       protected=protected, touching=touching_atoms,
-                      exchanges={int(i): frozenset(held) for i, held in
-                                 (exchanges or {}).items()})
+                      exchanges=exchanges, operations=operations_keeping_reach(
+                          perms, near, touching_atoms, exchanges))
 
     known: dict = {}
 

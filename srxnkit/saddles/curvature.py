@@ -12,7 +12,10 @@ separation).  On top of the product sit two ways of finding the lowest mode:
 dimer rotation, a Rayleigh-Ritz step in the plane of the current mode and its
 rotational force (Kastner and Sherwood, J. Chem. Phys. 128, 014106 (2008)), and
 Lanczos (as in ARTn, Malek and Mousseau, Phys. Rev. E 62, 7723 (2000)), which
-converges in fewer products when the lowest mode is not already close.
+converges in fewer products when the lowest mode is not already close.  With an
+approximate Hessian at hand :func:`davidson_lowest` takes fewer still: the
+approximation turns each residual into the next direction (Davidson,
+J. Comput. Phys. 17, 87 (1975)), and what is returned is of the forces, not of it.
 
 The full finite-difference Hessian is here too, for what is small enough to
 afford it: eigenvector following and the order check of a final saddle.
@@ -40,6 +43,7 @@ if TYPE_CHECKING:
 __all__ = [
     "DEFAULT_SEPARATION_A",
     "LowestMode",
+    "davidson_lowest",
     "finite_difference_hessian",
     "hessian_vector",
     "lanczos_lowest",
@@ -51,17 +55,21 @@ __all__ = [
 #: small enough that the third derivative does not matter, large enough that
 #: force noise of 1e-4 eV/A stays 1e-2 eV/A^2 in the curvature.
 DEFAULT_SEPARATION_A = 0.01
+#: the least difference of curvatures :func:`davidson_lowest` divides by, eV/A^2
+LEAST_GAP_EV_A2 = 1.0
 
 
 @dataclass
 class LowestMode:
-    """The direction of least curvature, and what finding it took."""
+    """The direction of least curvature, and what finding it took.  ``residual_eV_A2``
+    is the length of ``H v - c v``: a curvature of the Hessian is within it of ``c``."""
 
     curvature_eV_A2: float
     vector: np.ndarray
     force_calls: int
     converged: bool
     iterations: int
+    residual_eV_A2: float = float("nan")
 
 
 def hessian_vector(objective: Callable, x: np.ndarray, forces: np.ndarray,
@@ -130,6 +138,67 @@ def lanczos_lowest(objective: Callable, x: np.ndarray, forces: np.ndarray,
         vector = -vector
     return LowestMode(curvature_eV_A2=value, vector=vector, force_calls=calls,
                       converged=converged, iterations=iteration)
+
+
+def davidson_lowest(objective: Callable, x: np.ndarray, forces: np.ndarray,
+                    start: np.ndarray, hessian: np.ndarray, *,
+                    against: Iterable[np.ndarray] = (), h: float = DEFAULT_SEPARATION_A,
+                    max_iterations: int = 15, min_iterations: int = 1,
+                    tolerance: float = 0.1,
+                    residual_floor_eV_A2: float = 0.05,
+                    seen: list | None = None) -> LowestMode:
+    """The lowest eigenpair of the Hessian at ``x``, helped by an approximate one.
+
+    One force call an iteration, whatever the number of coordinates.  ``hessian`` only
+    chooses the directions; the curvature is that of the force products.  ``against``:
+    unit vectors kept out, for the lowest mode beside those known.  Converged when the
+    residual is below ``tolerance`` of the curvature or below ``residual_floor_eV_A2``,
+    after ``min_iterations``: any eigenvector has no residual, not the lowest alone, and
+    a start without the lowest in it settles on another.
+    Each displaced structure is appended to ``seen`` as ``(x, energy, forces)``.
+    """
+    against = [np.asarray(a, float).ravel() for a in against]
+
+    def kept(v):
+        v = _project(objective, v, x)
+        for a in against:
+            v = v - (a @ v) * a
+        return v
+
+    values, vectors = np.linalg.eigh(np.asarray(hessian, float))
+    v = q = unit_vector(kept(np.ravel(start)), "a mode")
+    basis, products = [], []
+    curvature, vector, left, converged = np.inf, q, np.inf, False
+    for iteration in range(1, max(int(max_iterations), 1) + 1):
+        energy, displaced = objective(x + h * v)
+        if seen is not None:
+            seen.append((x + h * v, energy, displaced))
+        basis.append(v)
+        products.append(kept(-(displaced - forces) / h))
+        b, p = np.array(basis), np.array(products)
+        small = b @ p.T
+        ritz, y = np.linalg.eigh(0.5 * (small + small.T))
+        curvature, vector = float(ritz[0]), unit_vector(y[:, 0] @ b)
+        residual = y[:, 0] @ p - curvature * vector
+        left = float(np.linalg.norm(residual))
+        if iteration >= min_iterations and left <= max(tolerance * abs(curvature),
+                                                       residual_floor_eV_A2):
+            converged = True
+            break
+        gap = values - curvature
+        gap = np.where(np.abs(gap) < LEAST_GAP_EV_A2, LEAST_GAP_EV_A2, gap)
+        v = kept(vectors @ ((vectors.T @ residual) / gap))
+        before = float(np.linalg.norm(v))
+        for _again in range(2):
+            v = v - b.T @ (b @ v)
+        if np.linalg.norm(v) <= 1.0e-4 * before:        # nothing new to ask
+            converged = True
+            break
+        v = unit_vector(v)
+    if vector @ q < 0.0:
+        vector = -vector
+    return LowestMode(curvature_eV_A2=curvature, vector=vector, force_calls=len(basis),
+                      converged=converged, iterations=len(basis), residual_eV_A2=left)
 
 
 def rotate_dimer(objective: Callable, x: np.ndarray, forces: np.ndarray,

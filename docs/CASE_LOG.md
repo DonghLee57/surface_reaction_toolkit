@@ -877,7 +877,7 @@ and starting structures only, no energy.
 | F126 | Al(CH3)3, depth 2 | over 500 states | found: protons moved between hydroxyls without the precursor, 267 states by themselves | `HydrogenTransfer.adsorbate_only`; depth 3 has 210 states | `test_the_default_steps_on_alumina_are_those_of_the_precursor` | fixed |
 | F127 | the same, methyls; water without roles | bonded to Al under the O plane; 102 of 157 states of Al(CH3)3 had no structure with their bonds | found: every cation under a hydroxyl was taken for a free site, with six oxygens too | `saturated_cations` are not reactive | the same, `test_which_cations_have_a_free_site` | fixed |
 | F128 | Al on three oxygens | 9 of 14 states had wrong bonds | found: the three oxygens were not around one hollow | `fit_sites` leaves them out by the slab's own positions, except where an oxygen turns about its one bond | the same, `test_atoms_that_turn_about_one_bond_are_not_held_against_a_place` | fixed |
-| F129 | the same with `families="bond_change"` | one step does not end in 110 s | found: every hydroxyl is tried before the copies are merged, and a metal takes any number of bonds | none | none | open |
+| F129 | the same with `families="bond_change"` | one step does not end in 110 s | found: every hydroxyl is tried before the copies are merged, and a metal takes any number of bonds | edits that the operations of a state make of each other are tried once and counted for all (`reactions.edit_symmetry`): 2.3 s where the code before took 45 s on the same machine, with the same 238 states and paths. A first version compared whole edits: 11 s here, but four times slower than before on a slab with six operations; now the sites of the bonds are compared, and no slab tried is slower by more than a sixth | `test_symmetry_leaves_out_edits_but_no_path` | fixed |
 | F130 | water on Ti-Cl of TiO2(110), and on O-Zr(C5H5)Cl2 | no HCl left the Ti, without a word; the Zr raised `ValueError` | found: the first `saturated_cations` counted the ligands that leave: Ti has five oxygens and the Cl, Zr five carbons of the ring | ligands that may leave take no site, and a cation that holds one stays reactive. TiO2(110) has two states without the Cl, not the three of before F127: the third had a hydroxyl on a Ti with six oxygens | `test_water_takes_off_a_ligand_that_fills_the_last_site` | fixed |
 
 ## C32: steps of TiN deposition from Ti(N(CH3)2)4 and NH3 on Si(100), without templates
@@ -903,7 +903,7 @@ after it, with the system known.
 | No. | Where | What went wrong | Cause | What was done | Held by | State |
 |---|---|---|---|---|---|---|
 | F134 | HCl, CH4 or H2 from a silicon on two or three N and an NH2 near it | six steps not made, with an H 2.0 and 2.4 A from its partner | found: `touching` left out every ligand that several atoms tie to the slab, and with the silicon its Cl and CH3; a metal is no part of a ligand, so titanium amides did not show it | what hangs by one bond from such a ligand turns about its end of the bond, the rest reaches from where it is; no threshold was changed | `test_what_hangs_from_an_atom_held_at_several_places_turns` | fixed for three of the six |
-| F135 | the other three: CH4 from Si on two N, from Si on three N, and from two neighboring Si-CH3 | not made | found: 0.42, 0.50 and 0.81 A beyond the van der Waals radii with the silicon in its place | none; the radii were left as they are | none | open |
+| F135 | the other three: CH4 from Si on two N, from Si on three N, and from two neighboring Si-CH3 | not made | found: 0.42, 0.50 and 0.81 A beyond the van der Waals radii with the silicon in its place | the radii are left as they are; `touching_slack_A` adds to them where asked. With 0.85 A all three are made, chosen with the distances known, so it says nothing of other systems | `test_ligands_that_do_not_quite_meet_do_with_slack` | open by default, `touching_slack_A` gets around it |
 
 ## C34: what `trusted` said of results its own verdicts denied
 
@@ -933,3 +933,93 @@ less accurate, or that something was left out, stays a warning.
 
 - **`resume` still compares the version, not the commit**: between two commits of one version a
   network run takes up what the first computed. The record of each item now says which.
+
+## C36: fewer force calls to a saddle
+
+H2 on Cu(111) (10 atoms move) and the loss of CH4 from Al(CH3)3 on an Al-OH (15), with a small
+machine-learned potential; five starts each, the first images bent by 0.05 A at random.  Before: a
+loose band by FIRE, then `refine="eigenvector"`.  After: `optimizer="lbfgs"` and
+`refine="surrogate"`.  Calls of the search, without the order check and the descents:
+
+| Step | Before, five starts | After, five starts | Median |
+|---|---|---|---|
+| H2 + Cu(111) | 506, 522, 764, 518, 490 | 152, 166, 151, 150, 129 | 518 to 151 |
+| loss of CH4 | 1971, 1674, 2289, 2433, 1684 | 320, 280, 354, 316, 323 | 1971 to 320 |
+
+Of the CH4 step all ten are the same saddle within 1 meV.  Of H2, three of five were the saddle
+before and all five are after (F147), one of them 6 meV high: at the 0.02 eV/A asked for it was
+still on a flat ridge, and followed to 0.002 it moves 0.29 A to the energy of the others.
+
+Five steps not used to write the search, one start each but five for N2.  The CH4, H2O and SiH4
+barriers are the same within 0.3 meV, that of DIPAS is 7 meV higher:
+
+| Step | Before | After | The right saddle, before and after |
+|---|---|---|---|
+| CH4 + Pt(111) | 714 | 320 | yes, yes |
+| H2O + Al-CH3, loss of CH4 | 1369 | 568 | yes, yes |
+| DIPAS + OH, loss of H2 | 2868 | 542 | yes, yes |
+| SiH4 on a dimer of Si(100) | 1086 | 154 | yes, yes |
+| N2 + Ru(0001), median | 973 | 392 | 5 of 5, **3 of 5** (F149) |
+
+| No. | Where | What went wrong | Cause | What was done | Held by | State |
+|---|---|---|---|---|---|---|
+| F143 | `refine="eigenvector"`, loss of CH4 | the Hessian was computed 12 times, 1080 of 1783 calls | found: atoms turn about each other, a straight step stretches stiff bonds, the updates then predict the change of force wrong by all of it, and the trust radius collapses or the force stalls; each time the Hessian is computed anew | `refine="surrogate"`: no full Hessian on the way; the old way stays | `test_the_calls_grow_less_than_the_coordinates` | fixed with the option |
+| F144 | `eigenvector_following` | a flat place with a lowest curvature of +0.004 eV/A^2 was called a saddle | found: with a Hessian made of updates the sign along the mode was not measured; one of 1500 random starts on sums of Gaussians did the same | measured before it converges; none of 1500, for 3 % more calls | `test_updates_alone_do_not_make_a_saddle` | fixed |
+| F145 | `davidson_lowest` for the second mode | a second negative curvature of -0.43 eV/A^2 missed in 9 of 25 tries | found: the start had almost nothing of an unsymmetric mode, and small denominators sent the next directions astray | half of the start random, six products at least, a larger least denominator; none missed in 40 | `test_a_second_negative_curvature_is_left_and_a_minimum_is_no_saddle` | fixed there; the order check still decides |
+| F146 | `surrogate_following` in 45 coordinates | climbed 5 eV up a stiff direction | found: it went on along a mode whose curvature had become positive | such a mode is measured again; a mispredicted step to a larger force is learned from and not taken | `test_the_calls_grow_less_than_the_coordinates` | fixed |
+| F147 | descents from the saddle of H2 on Cu(111) | `transition.connects_endpoints` fails in some runs that found the right saddle | found: saddle and way down lie on a mirror plane and lead to a second saddle 4 meV lower, between two products that are mirror images; which of the two is reached is chance, and only one is the end that was given | nothing: the descents were not to be changed | | open |
+| F148 | `optimizer="lbfgs"`, N2 on Ru(0001) | the force of the band went from 0.5 back to 17 eV/A; it ended on another path, or not within 3000 calls, in two starts of five | found: the memory is of a surface the images have left; shorter steps or forgetting the pairs moved the failure to other starts | the band is put back as it was with the lowest force and FIRE goes on, once the force is ten times that or has not fallen for 15 steps; all five starts then end, not all on the right saddle (F149) | `test_a_band_lost_by_the_stepper_with_a_memory_goes_on_from_its_best` | fixed |
+| F149 | the same step, both options | two starts of five ended on saddles of other steps, 0.15 and 1.65 eV against 1.32 | found: each option loses some; a FIRE band with `refine="surrogate"` ended on another saddle in one of five, `refine="eigenvector"` after it in none | nothing yet: `trusted` is false for both, as it is for the right ones here, and neither option is the default | | open |
+
+- **Not made cheaper**: the order check (two calls for each coordinate) and the descents.  They
+  are now most of the bill, 950 to 3500 calls here.
+- **Not seen without a full Hessian**: a methyl torsion of 1.5 to 6 meV, whose Cartesian curvature is
+  within the noise.  The order check finds it, and the pushes off it that follow cost several
+  hundred calls more, as before.
+
+## C37: a band for an atom that counts as substrate
+
+| No. | Where | What went wrong | Cause | What was done | Held by | State |
+|---|---|---|---|---|---|---|
+| F150 | `minimum_energy_path(interpolation="fragments")`, a Cu atom on Cu(100) | `ValueError: max() arg is an empty sequence`; `"idpp"` did the same where its images were not sound | found: bonds do not tell the atom from the slab, so no piece was left to turn; the numbering of the ends had met the same error and passed over it as another one | nothing to turn is a straight motion, then polished and checked as before; nothing to number is said first | `test_an_atom_that_counts_as_substrate_still_gets_a_band` | fixed |
+
+## C38: what a descent that missed its end has reached
+
+Of 38 saddles found for seven steps with a small machine-learned potential, an independent check
+calls 34 right. `trusted` was false for 12 of them, all by `transition.connects_endpoints`, and
+for all of the 4 wrong ones.
+
+| Step | Not trusted, though right | What the missed side is |
+|---|---|---|
+| H2 on Cu(111) | 2 | the given end moved by a symmetry of the slab, within 0.01 A and 1 meV |
+| CH4 on Pt(111) | 2 | the pieces on like sites, another pair of them, 25 meV higher |
+| N2 on Ru(0001) | 8 | on both sides an intermediate: N2 lying on the metal, 0.13 eV over the end, and two N that share two Ru, 0.75 eV over it |
+
+| No. | Where | What went wrong | Cause | What was done | Held by | State |
+|---|---|---|---|---|---|---|
+| F151 | `transition.connects_endpoints` | "an intermediate minimum" for a mirror image of the end, "a different event" for a saddle of the step between two intermediates | found: the verdict knew only that an end was missed | `end_relations`: the relation of each side to its end, and whether the bonds that change are those of the step. All 34 right ones are of the step and none of the 4 wrong ones; `trusted` was left as it was here (F153) | `tests/atoms/test_end_relations.py`, `test_a_missed_end_is_worded_by_what_was_reached_and_fails_all_the_same` | fixed |
+| F152 | `graphs.bonds.molecule_bonds` | H2 at its length of 0.75 A has no bond, nor F2 at any | found: 1.2 times the radii is 0.744 A, and 1.37 A for F2 (1.42 A) | the two pairs have the length of their molecule, `MOLECULE_BOND_A`, in every bond rule. Of the 162 molecules of the G2 set only F2 changes its bonds; the 76 sides of the 38 saddles reach what they did, and five searches that make or break H2 took the same calls | `test_the_molecules_longer_than_their_radii_are_bonded` | fixed |
+| F153 | `transition.connects_endpoints` | one saddle of H2 on Cu(111) trusted in one run and not in another, by which of two mirror images the descent fell into | found: an end counted only where it was given | an end that is `"symmetric"` counts as reached, when one operation lays both ends on the sides. Of the 38, the one saddle that led to an image is now trusted; N2 and CH4 are not, nor any of the 4 wrong ones | `test_ends_that_one_operation_has_moved_are_reached_and_said_to_be_images`, `test_the_saddle_of_a_hop_is_that_of_a_like_hop_and_of_no_other` | fixed |
+
+- **The two lengths were chosen on these 38 results**, where no pair but of metals lies between 1.21
+  and 1.45 of the radii. No answer changed with 1.25 and 1.30 for the first and 1.40 to 1.60 for
+  the second; with 1.21 and less for the first, H2 becomes `"undecided"`, and nothing wrong.
+- **One operation for both ends**: with one of its own for each side, a hop to a near site passed for
+  the hop to a far one, as all sites are alike. For Au on Cu(110) (EMT) the hop along the row is
+  now `"yes"` for the hop the other way, and not for the one across the row. An end off the
+  substrate, H2 above the slab, has no site and is compared by its bonds.
+- **`"same"` is no closer than `reached`**: these searches compared ends with
+  `identity="bond_graph"`, which exchanges active surface atoms too. One side of a wrong H2 saddle
+  is `"same"` as the final end from another site, 0.21 eV below it: read `energy_over_end_eV`.
+- **Not told apart**: other steps in which only bonds to the substrate change (`"no_change"`), and like
+  sites that differ below the first layer, fcc and hcp hollows, which are both `"same_sites"`. The
+  energy over the end is given beside it.
+- **Atoms that count as substrate**, as a metal atom on its own metal, have no bonds to compare:
+  the relation is `"same"`, `"symmetric"` or `"undecided"`.
+- **`elementary` was not widened with `trusted`**: `barrier_between`, `refined_bands` and the
+  hand-off read `reached`, which names no image. A step passed by symmetry is therefore trusted
+  and not elementary: with `connect=True` a chain is searched for it, and without it the barrier is
+  that of the band's top. Its saddle and the ends given are not one path, and a refinement starts
+  from all three.
+- **The lengths above are of before F152**: H2 was then at 1.21 times its radii and is now at 1.01
+  times its own length, so the first length no longer has to be above 1.21 for it.

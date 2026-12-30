@@ -193,13 +193,14 @@ def minimum_energy_path(initial: Atoms, final: Atoms,
     fine = opt.settings if opt.refine is None else (
         opt.refine_settings or SADDLE_SETTINGS[opt.refine]())
     saddle = _saddle_at_top(counted, kind, top, peak, opt, fine, report, tag)
+    energies = band.energies_eV.tolist()
+    endpoint_energies = {"initial": energies[0], "final": energies[-1]}
     record, verification, descent, frames = saddle_record(
         objective, saddle, kind, report, verify=opt.verify, descend=opt.descend,
         endpoints={"initial": initial, "final": final_aligned}, delta_A=opt.delta_A,
         floor_meV=opt.floor_meV, tag=tag, settings_fmax=fine.fmax,
-        identity=opt.identity, true_saddle=opt.true_saddle)
-    energies = band.energies_eV.tolist()
-    endpoint_energies = {"initial": energies[0], "final": energies[-1]}
+        identity=opt.identity, true_saddle=opt.true_saddle,
+        endpoint_energies=endpoint_energies)
     report.add(saddle_above_ends(
         {k: saddle.energy_eV - e for k, e in endpoint_energies.items()}, tag))
     artifact = artifact_record(

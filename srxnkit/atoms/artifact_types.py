@@ -69,7 +69,12 @@ class MinimumArtifact(SearchArtifact):
 
 class SaddleArtifact(SearchArtifact):
     """Returned by :func:`~srxnkit.atoms.find_saddle`; ``atoms`` is the saddle,
-    ``descent`` the minimum on each side of it, ``band`` is ``None``."""
+    ``descent`` the minimum on each side of it, ``band`` is ``None``.
+
+    With both ends given each side has a ``relation`` to the end it is ``related_to``, and
+    ``saddle["step_of_ends"]`` says whether the reaction of the ends happens between the two
+    (:mod:`srxnkit.atoms.end_relations`).  ``trusted`` takes a ``"symmetric"`` end as reached;
+    ``reached`` names only an end that was itself reached."""
 
     method: str
     settings: dict[str, Any]

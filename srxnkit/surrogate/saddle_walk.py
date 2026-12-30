@@ -64,7 +64,8 @@ def walk_to_saddle(surface: SurrogateModel, x0: np.ndarray, mode: np.ndarray | N
             curvature without one.
         method: ``"rfo"`` or ``"dimer"``.
         reach_A: how far from evaluated structures it may go.
-        max_force_std_eV_A: the largest uncertainty of a force to step on from.
+        max_force_std_eV_A: the largest uncertainty of a force to step on from;
+            ``inf`` for no such limit, and then it is not computed.
         fmax: the force on the surrogate to stop at, eV/A.
         max_step_A: the largest move of an atom in one step.
         max_steps: the most steps.
@@ -79,6 +80,7 @@ def walk_to_saddle(surface: SurrogateModel, x0: np.ndarray, mode: np.ndarray | N
     fire = Fire(max_step=max_step_A)
     prior_hessian = surface.prior_hessian(x)
     prior_forces = surface.prior(x)[1]
+    limited = np.isfinite(max_force_std_eV_A)
     step = 0
     while True:
         forces = projector.project(surface(x)[1], x)
@@ -92,7 +94,7 @@ def walk_to_saddle(surface: SurrogateModel, x0: np.ndarray, mode: np.ndarray | N
         if step >= max_steps:
             reason = "steps"
             break
-        if step and surface.uncertainty(x).force_eV_A > max_force_std_eV_A:
+        if step and limited and surface.uncertainty(x).force_eV_A > max_force_std_eV_A:
             reason = "uncertain"
             break
         if method == "rfo":

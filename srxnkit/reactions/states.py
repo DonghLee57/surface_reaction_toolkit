@@ -415,6 +415,8 @@ class MoveContext:
     exchanges: dict = field(default_factory=dict)
     #: root atoms that reach each other in space; ``None``: not looked at
     touching: TouchingAtoms | None = None
+    #: permutations of the root's atoms that keep it and all of the above
+    operations: tuple = ()
 
     def moves(self, family: Any, state: NetworkState) -> Iterable:
         """The moves of ``family`` from ``state`` that leave the bonds of the

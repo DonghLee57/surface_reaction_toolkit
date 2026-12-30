@@ -17,6 +17,7 @@ from ..saddles import (
     leave_extra_negative_modes,
 )
 from ..saddles.objective import CountedObjective, RigidProjector
+from ..surrogate.saddle_following import surrogate_following
 from ..validation import transition_checks as transition_guards
 from ..validation.verdicts import GuardReport, Severity, Verdict
 from .artifact_types import SaddleArtifact
@@ -30,10 +31,11 @@ from .artifacts import (
     write_artifact,
 )
 from .path_settings import SADDLE_METHODS, SaddleSearchSettings, settings_from
+from .surrogate_features import surrogate_coordinates
 from .verify import classify_stationary_point, descend_and_match
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping
+    from collections.abc import Iterable, Mapping, Sequence
     from pathlib import Path
     from typing import Any
 
@@ -64,14 +66,22 @@ LOWER_EV = 1.0e-3
 
 def run_saddle_search(method: str, counted: CountedObjective, x0: np.ndarray,
                       direction: np.ndarray | None, settings: Any, kind: str,
-                      seed: int, initial_hessian: np.ndarray | None = None) -> SaddleResult:
+                      seed: int, initial_hessian: np.ndarray | None = None,
+                      known: Sequence[tuple] = ()) -> SaddleResult:
     """The search ``method`` (:data:`SADDLE_METHODS`) from ``x0`` along
     ``direction``, as a :class:`~srxnkit.saddles.results.SaddleResult`.
-    ``initial_hessian`` is for ``"eigenvector"`` only, the others keep none."""
+    ``initial_hessian`` is for ``"eigenvector"`` only, the others keep none;
+    ``known``, structures computed before as ``(x, energy, forces)``, for
+    ``"surrogate"``, the only one that learns from them."""
     if method == "dimer":
         return dimer_search(counted, x0, direction, settings, rigid=kind, seed=seed)
     if method == "artn":
         return artn_search(counted, x0, direction, settings, rigid=kind, seed=seed)
+    if method == "surrogate":
+        return surrogate_following(
+            counted, x0, direction, settings, known=known, rigid=kind, seed=seed,
+            coordinates=lambda near: surrogate_coordinates(counted.function, near,
+                                                           "inverse_distances"))
     return eigenvector_following(counted, x0, order=1, mode_hint=direction,
                                  initial_hessian=initial_hessian, rigid=kind,
                                  **asdict(settings))
@@ -184,14 +194,15 @@ def saddle_record(objective: AtomsObjective, saddle: SaddleResult, kind: str,
                   report: GuardReport, *, verify: bool, descend: bool,
                   endpoints: Mapping[str, Atoms] | None, delta_A: float,
                   floor_meV: float, tag: str, settings_fmax: float,
-                  identity: str = "positions", true_saddle: bool = True) -> tuple:
+                  identity: str = "positions", true_saddle: bool = True,
+                  endpoint_energies: Mapping[str, float] | None = None) -> tuple:
     """``(record, verification, descent, frames)`` of a saddle found: verified,
     moved off extra modes (``true_saddle``) and descended, as asked; its
     verdicts go into ``report``."""
     report.add(transition_guards.search_converged(
         saddle.method, saddle.converged, saddle.fmax, settings_fmax,
         saddle.force_calls, saddle.reason, tag))
-    verification = descent = None
+    verification = descent = step = None
     if verify and saddle.converged:
         if true_saddle:
             saddle, verification, checked = first_order_saddle(
@@ -208,9 +219,10 @@ def saddle_record(objective: AtomsObjective, saddle: SaddleResult, kind: str,
                             curvature_eV_A2=saddle.curvature_eV_A2))}
     if descend and saddle.converged:
         got = descend_and_match(objective, saddle, rigid=kind,
-                                endpoints=endpoints, identity=identity)
+                                endpoints=endpoints, identity=identity,
+                                endpoint_energies=endpoint_energies)
         report.add(got["verdict"])
-        descent = got["sides"]
+        descent, step = got["sides"], got["step"]
         for side, result in got["results"].items():
             frames[f"descent_{side}"] = objective.structure(
                 result.x, info=dict(energy_eV=result.energy_eV))
@@ -219,7 +231,8 @@ def saddle_record(objective: AtomsObjective, saddle: SaddleResult, kind: str,
         curvature_eV_A2=saddle.curvature_eV_A2, converged=saddle.converged,
         reason=saddle.reason, steps=saddle.steps, force_calls=saddle.force_calls,
         start_energy_eV=saddle.start_energy_eV, escaped_modes=saddle.escaped_modes,
-        mode=saddle.mode.reshape(-1, 3).tolist(), history=saddle.history)
+        mode=saddle.mode.reshape(-1, 3).tolist(), history=saddle.history,
+        step_of_ends=step)
     return record, verification, descent, frames
 
 
@@ -243,8 +256,10 @@ def find_saddle(atoms: Atoms, calculator: Calculator | None = None, *,
 
     ``method``: ``"dimer"`` (any start; ``direction`` is the initial dimer
     orientation), ``"artn"`` (``atoms`` should be a minimum; ``direction`` is
-    the push, random if omitted), or ``"eigenvector"`` (P-RFO with a
-    finite-difference Hessian; ``direction`` picks the mode to climb).
+    the push, random if omitted), ``"eigenvector"`` (P-RFO with a
+    finite-difference Hessian; ``direction`` picks the mode to climb), or
+    ``"surrogate"`` (the same on a Gaussian process of the forces computed on the
+    way; ``direction`` as there).
     ``direction`` is per atom, ``(natoms, 3)``, or already cut to the active
     atoms.  Without one, ``push_atoms`` (indices into ``atoms``) restricts the
     random start to those atoms -- ARTn's local push, the usual way to choose
@@ -267,14 +282,13 @@ def find_saddle(atoms: Atoms, calculator: Calculator | None = None, *,
     report = GuardReport(f"{tag} saddle search")
     endpoints = {name: a for name, a in (("initial", initial), ("final", final))
                  if a is not None}
+    endpoint_energies = {name: objective(objective.x_of(structure))[0]
+                         for name, structure in endpoints.items()}
     record, verification, descent, frames = saddle_record(
         objective, saddle, kind, report, verify=opt.verify, descend=opt.descend,
-        endpoints=endpoints or None, delta_A=opt.delta_A, floor_meV=opt.floor_meV,
+        endpoints=endpoints or None, endpoint_energies=endpoint_energies, delta_A=opt.delta_A, floor_meV=opt.floor_meV,
         tag=tag, settings_fmax=settings.fmax, identity=opt.identity,
         true_saddle=opt.true_saddle)
-    endpoint_energies = {}
-    for name, structure in endpoints.items():
-        endpoint_energies[name] = objective(objective.x_of(structure))[0]
     if endpoint_energies:
         report.add(transition_guards.saddle_above_ends(
             {k: saddle.energy_eV - e for k, e in endpoint_energies.items()}, tag))

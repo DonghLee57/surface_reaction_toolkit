@@ -82,7 +82,7 @@ induces.
 
 | Name | Value | Decides |
 |---|---|---|
-| `graphs.bonds.BOND_SCALE` | 1.2 | bonded: closer than this times the sum of the covalent radii |
+| `graphs.bonds.BOND_SCALE` | 1.2 | bonded: closer than this times the sum of the covalent radii, or for H2 and F2 the length of the molecule (`MOLECULE_BOND_A`) |
 | `graphs.contacts.CONTACT_SCALE` | 0.8 | nearest approach of atoms not bonded, over the van der Waals sum |
 | `geometry.APART_SCALE` | 1.3 | a built structure keeps pairs that are not bonded beyond this, clear of 1.2 |
 | `validation.transition_checks.IMAGINARY_FLOOR_MEV` | 1.0 meV | an imaginary mode below it is not counted |
@@ -197,8 +197,26 @@ the first images, runs a band with a climbing image, refines the top to a saddle
 computes its modes and descends from it to both sides.  `trusted` means that all
 of these passed.  Held atoms are read from the constraints of the structure.
 
+With a costly potential most calls go to the band and the refinement.  The fewest are taken by
+a loose band and a refinement that learns the surface on the way:
+
+```python
+from srxnkit.paths import NEBSettings
+
+path = minimum_energy_path(
+    initial, final, EMT(), refine="surrogate",
+    settings=NEBSettings(fmax=0.3, climb=False, optimizer="lbfgs"))
+assert abs(path["initial_barrier_eV"] - 0.420) < 0.003
+```
+
+The order of the saddle is still counted with a full Hessian, and the two descents still run;
+they are now most of the bill.  Where a call takes under a hundredth of a second, as with EMT,
+the other refinements are done sooner.  It is also less sure of its step: for N2 on Ru(0001)
+it ended on the saddle of another one in two starts of five, where a FIRE band with
+`refine="eigenvector"` did in none.  Look at `trusted`, and at the barrier from a second start.
+
 A saddle can also be searched without a band, from a structure near it.
-`method` is `"dimer"`, `"artn"` or `"eigenvector"`; `direction` is the way over
+`method` is `"dimer"`, `"artn"`, `"eigenvector"` or `"surrogate"`; `direction` is the way over
 the top, and `initial` and `final` say which minima the saddle should join:
 
 ```python
@@ -380,10 +398,13 @@ only within `reach` and leaves every bond of the slab alone:
   atoms tie one to the slab, as a silicon on two N, it stays, and what hangs from it by one
   bond turns: the H of its methyl about the carbon, while a Cl stays in place.  The places are
   those of the slab given, so an atom reaches nothing in this way once its own ligand has
-  changed.
+  changed.  `touching_slack_A` adds to the radii, for atoms that give way in the step; more
+  of it also joins ligands that never meet.
 - `displace_groups=True`: a group held by one atom of the slab may leave as that atom bonds
   to something else, as in `Si-OH + NH3 -> Si-NH2 + H2O`, also where roles call the atom
   substrate.  It keeps its other bonds.
+
+A metal takes any number of bonds in these steps; `max_bonds={"Ti": 6}` limits it.
 
 With only end states to compare, look at the edge's `label` too: a proton passed on through
 a surface group ends in the same state as one that moves directly.
@@ -958,7 +979,8 @@ hapticity.  `decomposition_families`: how the ligands of a bound precursor break
 
 ### saddles
 `minimize`, `relax_with_mode_following` (to a true minimum), `dimer_search`,
-`artn_search`, `eigenvector_following`, `descend_from_saddle`.
+`artn_search`, `eigenvector_following`, `descend_from_saddle`; `curvature.davidson_lowest`,
+the lowest mode from a few forces and a rough Hessian.
 `bond_change_direction` gives the push for a step from its bonds.
 
 ### paths
@@ -1054,6 +1076,21 @@ back.
 | `network.clean_surface`, `network.reactants` | what every level is measured from changed its bonds on relaxation | mend the slab, its constraints or the potential |
 | `network.refined_ends` | the accurate potential has other minima | the barrier is of another step; build its ends again |
 | `law.atom_balance` | atoms lost or gained | an error in the input or a family; do not use the network |
+
+A saddle that misses an end may still be of the step asked for.  `path["saddle"]["step_of_ends"]`
+is `"yes"` when the bonds that break and form across it are those of the two ends, and each side
+of `path["descent"]` has a `relation` to the end it is `related_to`: `"symmetric"`, the same
+state moved by a symmetry of the held atoms, which moves the other end along; `"same_sites"`, on other sites of the same kind;
+`"same_bonds"`, held by the surface in another way, so that a minimum lies between.  Then
+`connected_path` joins the rest.  A step in which only bonds to the surface change, a hop or an
+adsorption, is `"yes"` when the ends or their images under one symmetry operation were reached,
+and otherwise `"no_change"`: the bonds among the molecules say nothing of it.
+
+Of these only `"symmetric"` counts as reached for `trusted`: the operation that moved the ends
+leaves the energies and the barrier as they are, whichever `identity` compares the ends.  The
+verdict then reads "Passed by symmetry".  The saddle lies between the images, so do not put its
+coordinates between the two ends given: `reached` stays `None` on that side, and
+`barrier_between`, networks and the hand-off do not call the step elementary.
 
 The log says the same while a calculation runs.  `vib.imaginary_modes` fails only what
 should be a minimum; at a saddle `transition.stationary_order` counts the modes.
@@ -1198,6 +1235,7 @@ The records of the methods go inside these:
 | growing or freezing string | `paths.StringSettings` | `string_settings` |
 | dimer | `saddles.DimerSettings` | `refine_settings`; `settings` of `SaddleSearchSettings` |
 | eigenvector following | `saddles.EigenvectorFollowingSettings` | the same, with `refine` or `method="eigenvector"` |
+| following on a surrogate | `surrogate.SurrogateFollowingSettings` | the same, with `refine` or `method="surrogate"` |
 | ARTn | `saddles.ARTnSettings` | the same, with `"artn"`; `explore_settings` |
 | search on a surrogate, and what it assumes | `surrogate.SurrogateSearchSettings`, `surrogate.RegressionSettings` (`FourierSettings`, `LinearSettings`) | `settings`, `regression` of `atoms.surrogate_transition_state` |
 

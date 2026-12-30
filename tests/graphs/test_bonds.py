@@ -2,6 +2,7 @@
 
 import numpy as np
 import pytest
+from every_case import every
 
 pytest.importorskip("ase")
 
@@ -9,7 +10,10 @@ from ase import Atoms
 
 from srxnkit.graphs.bonds import (
     bond_graph_mapping,
+    bond_lengths,
     bond_pairs,
+    covalent_distance,
+    covalent_radius,
 )
 
 
@@ -40,7 +44,7 @@ def test_a_molecule_across_the_cell_boundary_keeps_its_bonds():
 
 
 def test_a_gas_molecule_in_a_box_of_zero_cell_is_not_periodic():
-    from srxnkit.graphs.bonds import covalent_distance, molecule_bonds
+    from srxnkit.graphs.bonds import molecule_bonds
     co = Atoms("CO", positions=[(0, 0, 0), (0, 0, 1.13)], pbc=True)   # cell zero
     assert molecule_bonds(co) == {(0, 1)}
     assert covalent_distance("C", "O") == pytest.approx(0.76 + 0.66)
@@ -73,3 +77,33 @@ def test_a_carbon_with_four_bonds_is_not_bonded_to_a_metal_beside_it():
     assert (0, 5) not in bond_pairs(x, names)
     # a methyl, with room for it, is
     assert (0, 4) in bond_pairs(np.delete(x, 1, axis=0), ["C", "H", "H", "H", "Zr"])
+
+
+@every("element, length, nearest", [("H", 0.74, 0.90), ("F", 1.42, 1.72)])
+def test_the_molecules_longer_than_their_radii_are_bonded(element, length, nearest):
+    """H2 as potentials give it, 0.75 A, was past 1.2 times the radii by 0.006 A; F2 never
+    had a bond."""
+    from srxnkit.graphs.bonds import molecule_bonds
+
+    def pair(d, copies=1):
+        x = [[20.0 * k + s, 0, 0] for k in range(copies) for s in (0.0, d)]
+        return Atoms([element] * len(x), positions=x)
+
+    assert covalent_distance(element, element) == length
+    assert molecule_bonds(pair(1.1 * length)) == {(0, 1)}
+    assert molecule_bonds(pair(nearest)) == set()
+    # so by the search of neighbors, for many atoms
+    assert len(molecule_bonds(pair(1.19 * length, copies=40))) == 40
+    # a radius that is given is the one used
+    assert covalent_distance(element, element, {element: 0.5}) == 1.0
+    assert molecule_bonds(pair(1.1), radii={element: 0.5}) == {(0, 1)}
+
+
+def test_bond_lengths_are_those_of_the_pairs():
+    symbols, others = ["H", "C", "F"], ["F", "H"]
+    table = bond_lengths(symbols, others)
+    assert table.shape == (3, 2) and bond_lengths([]).shape == (0, 0)
+    for i, a in enumerate(symbols):
+        for j, b in enumerate(others):
+            assert table[i, j] == covalent_distance(a, b)
+    assert table[1, 1] == pytest.approx(covalent_radius("C") + covalent_radius("H"))

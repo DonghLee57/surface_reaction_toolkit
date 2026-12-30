@@ -25,6 +25,7 @@ from .verify import IDENTITIES, MATCH_TOLERANCE_A
 __all__ = [
     "INTERPOLATIONS",
     "MAX_BANDS",
+    "REFINEMENTS",
     "REFINE_STARTS",
     "SADDLE_METHODS",
     "ConnectedPathSettings",
@@ -33,7 +34,9 @@ __all__ = [
     "settings_from",
 ]
 
-SADDLE_METHODS = ("dimer", "artn", "eigenvector")
+SADDLE_METHODS = ("dimer", "artn", "eigenvector", "surrogate")
+#: those that take the top of a band to its saddle
+REFINEMENTS = ("dimer", "eigenvector", "surrogate")
 #: how a band's first images are made (see :class:`MinimumPathSettings`)
 INTERPOLATIONS = ("idpp", "linear", "fsm", "gsm", "fragments")
 #: where the refinement of a band maximum starts: the image, or the maximum
@@ -76,7 +79,12 @@ class MinimumPathSettings:
     ``refine`` tightens the climbing image with ``"dimer"`` or
     ``"eigenvector"`` following (``refine_settings``), starting along the band
     tangent, or leaves it (``None``) -- then the climbing image itself is
-    verified.  ``refine_start`` is where that refinement starts
+    verified.  ``"surrogate"`` follows the mode on a Gaussian process taught by the
+    images of the band and every force after
+    (:func:`~srxnkit.surrogate.surrogate_following`): no Hessian before the
+    order check, and the fewest force calls where one costs more than a tenth
+    of a second.  With it a loose band is enough:
+    ``NEBSettings(fmax=0.3, climb=False, optimizer="lbfgs")``.  ``refine_start`` is where that refinement starts
     (:func:`~.band_search.refine_band_maximum`): the band's spline maximum
     (default) or the highest image.  When a bond the step changes jumps between
     two images beside the top, up to ``max_bands`` bands run (the first
@@ -111,8 +119,8 @@ class MinimumPathSettings:
             raise ValueError(f"interpolation must be one of {INTERPOLATIONS}")
         if self.refine_start not in REFINE_STARTS:
             raise ValueError(f"refine_start must be one of {REFINE_STARTS}")
-        if self.refine not in (None, "dimer", "eigenvector"):
-            raise ValueError("refine must be None, dimer or eigenvector")
+        if self.refine not in (None, *REFINEMENTS):
+            raise ValueError(f"refine must be None or one of {REFINEMENTS}")
 
 
 @dataclass(frozen=True)
@@ -122,7 +130,7 @@ class ConnectedPathSettings:
     ``settings`` and ``interpolation`` are each band's, ``relabel`` and
     ``max_bands`` as in :class:`MinimumPathSettings`, ``max_bands`` for the
     highest maximum of a band.
-    ``refine`` (``"dimer"`` or ``"eigenvector"``, with ``refine_settings``)
+    ``refine`` (one of ``REFINEMENTS``, with ``refine_settings``)
     refines up to ``max_candidates`` maxima per band. ``tolerance_A`` is the
     largest atom displacement under which two structures are the same.
     ``max_cycles`` bounds the bands run in one call, ``max_attempts`` those of
@@ -191,8 +199,8 @@ class ConnectedPathSettings:
     floor_meV: float = IMAGINARY_FLOOR_MEV
 
     def __post_init__(self) -> None:
-        if self.refine not in ("dimer", "eigenvector"):
-            raise ValueError("refine must be dimer or eigenvector")
+        if self.refine not in REFINEMENTS:
+            raise ValueError(f"refine must be one of {REFINEMENTS}")
         if self.explore_design not in ("random", "adaptive"):
             raise ValueError("explore_design must be random or adaptive")
         if self.max_cycles < 0 or self.max_candidates < 1 or self.max_bands < 1:
@@ -206,7 +214,8 @@ class SaddleSearchSettings:
     """Settings of :func:`~.saddle_search.find_saddle`.
 
     ``method``: ``"dimer"`` (any start), ``"artn"`` (the start should be a
-    minimum), or ``"eigenvector"`` (P-RFO with a finite-difference Hessian);
+    minimum), ``"eigenvector"`` (P-RFO with a finite-difference Hessian), or
+    ``"surrogate"`` (the same steps on a surface learned on the way);
     ``settings`` are that method's own.  ``seed`` is that of a random start.
 
     ``verify`` counts the saddle's imaginary modes (displacements of

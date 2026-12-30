@@ -4,6 +4,24 @@
 
 ### Added
 
+- `atoms.end_relations`: what a descent that missed its end has reached. Each side in `descent`
+  has a `relation` to the end it is `related_to` (`"same"`, `"symmetric"`, `"same_sites"`,
+  `"same_bonds"`, `"different"`, `"undecided"`), its `energy_over_end_eV` and its `positions_A`;
+  `saddle["step_of_ends"]` says whether the bonds that change across the saddle are those of the
+  step asked for. No force calls.
+- `refine="surrogate"` of the path searches and networks, `method="surrogate"` of
+  `find_saddle`, `surrogate.surrogate_following`: the top of a band is taken to its saddle on
+  a Gaussian process taught by the images of the band and each force after, and the two
+  curvatures that decide are measured by `saddles.curvature.davidson_lowest`. No full Hessian
+  is computed before the order check, which is as it was. The other refinements stay, and the
+  default is still `"dimer"`.
+- `NEBSettings(optimizer="lbfgs")`, `saddles.LimitedBFGS`: the band in about a third of the
+  force calls of FIRE, which is still the default. A band it loses is put back as it was with
+  the lowest force, and FIRE goes on.
+- `touching_slack_A` of the networks from a slab, `slack_A` of
+  `networks.contacts.touching_atoms`: ligands that stay that far apart beyond their van der
+  Waals radii may still react. `max_bonds` with `families="bond_change"`: the most bonds of
+  a metal.
 - CI checks on `windows-latest` (`test (windows, 3.12)`) and wheel/sdist packaging
   verification (`packaging (wheel & sdist)`), plus `[project.urls]` in `pyproject.toml`
   and module/function line-count guards in `tests/test_layers.py`.
@@ -102,6 +120,23 @@
 
 ### Changed
 
+- H2 and F2 are bonded at the length potentials give them. The sum of their covalent radii is a
+  fifth too short, so H2 at 0.75 A and F2 at any length had no bond. `graphs.bonds.MOLECULE_BOND_A`
+  now has 0.74 and 1.42 A for them, which every bond rule and `covalent_distance` use: H-H is
+  bonded up to 0.89 A, F-F up to 1.70 A, and a new H-H is built at 0.74 A. No other pair changes.
+- `graphs.bonds.bond_lengths`: `covalent_distance` of many pairs.
+- `transition.connects_endpoints` passes, and with it `trusted`, when one symmetry operation of
+  the held atoms lays both ends on the two sides of the saddle. The verdict says so; `reached`
+  and `elementary` still ask for the ends themselves.
+- The interpretation of `transition.connects_endpoints` says what was reached where that is
+  known, and no longer calls a mirror image an intermediate, or a saddle between two
+  intermediates one of a different event.
+- `COORDINATES` and `surrogate_coordinates` are in `atoms.surrogate_features`, before in
+  `atoms.surrogate_path`.
+- `families="bond_change"` tries steps that the symmetry of a state makes of each other
+  once, and counts them all: one step of Al(CH3)3 on a 2x2 cell of hydroxylated alumina
+  takes 2.3 s instead of 45. States and paths are the same; a search cut off by
+  `max_states` may stop with others of its last step.
 - `networks.families`, `networks.contacts` and `networks.gas_artn` are split out of
   `networks.from_structures` and `networks.compute_gas`. What is imported from
   `srxnkit.networks` is as before. Of the modules themselves, the functions that give
@@ -122,6 +157,12 @@
 
 ### Fixed
 
+- `interpolation="fragments"`, and `"idpp"` where its images are not sound, stopped with
+  `ValueError` when every atom counts as substrate, as a metal atom on its own metal does. The
+  images are then straight, polished by IDPP and checked as the others.
+- `eigenvector_following` measures the curvature along the mode before it calls itself
+  converged on a Hessian made of updates; it had called a flat place without a negative
+  curvature a saddle.
 - `numerics.rotation_onto` between directions opposite but for round-off divided by zero, and
   with it `surfaces.buried_volume` right above an atom.
 - `saddles.eigenvector_following` with a Hessian it was given, another potential's in

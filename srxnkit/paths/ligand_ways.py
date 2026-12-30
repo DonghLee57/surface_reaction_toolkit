@@ -459,7 +459,11 @@ def cheapest_motion(symbols: Sequence[str], a: np.ndarray, b: np.ndarray,
                     shared: Iterable[tuple], mobile: Iterable[int], image: Callable,
                     times: np.ndarray,
                     roles: StructureRoles | None = None) -> tuple[float, np.ndarray]:
-    """``(price, positions at times)`` of the least-priced motion."""
+    """``(price, positions at times)`` of the least-priced motion: the straight one at no
+    price when nothing is ``mobile``."""
+    straight = a[None] + times[:, None, None] * (b - a)[None]
+    if not len(mobile):
+        return 0.0, straight
     pieces = split_pieces(symbols, shared, mobile, roles)
     inside = {i for p in pieces for i in p.atoms}
     metals = [i for i in mobile if i not in inside]
@@ -467,7 +471,6 @@ def cheapest_motion(symbols: Sequence[str], a: np.ndarray, b: np.ndarray,
     home = {m: k for k, some in enumerate(molecules) for m in some}
     contacts = _Contacts(symbols, a, b, image)
     held = [i for i in range(len(symbols)) if i not in set(mobile)]
-    straight = a[None] + times[:, None, None] * (b - a)[None]
     # a molecule turns about its metal, or the middle of its metals
     middle = [(a[list(some)].mean(axis=0), b[list(some)].mean(axis=0)) for some in molecules]
     choices = []                   # per molecule: the turns it may make

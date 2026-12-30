@@ -20,12 +20,15 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from math import isfinite
 from typing import Any
 
+from ..atoms.path_settings import REFINEMENTS
 from ..geometry.exchange import LIFT_A
 from ..graphs.bonds import BOND_SCALE
 from ..graphs.roles import REACTIVE_ROLES
 from ..saddles import FollowingSettings
+from .families import BOND_CHANGE
 
 __all__ = [
     "DEFAULT_ACTIVATED_FAMILIES",
@@ -128,7 +131,12 @@ class SlabNetworkSettings:
     ``touching`` -- with steps that have no template, atoms of two ligands or groups that
     reach each other in space may bond, however far apart they are through bonds
     (:func:`~.contacts.touching_atoms`; where the slab has them, until their own
-    bonds change).
+    bonds change).  ``touching_slack_A`` -- as far, angstrom, may they stay apart beyond
+    their van der Waals radii, which allows for the atoms that hold them giving way; 0 keeps
+    to the radii, and more brings steps between ligands that do not meet.
+    ``max_bonds`` -- by element, ``{"Ti": 6}``, with ``families="bond_change"``: the most
+    bonds of a metal, which takes any number otherwise, and what a non-metal may have above
+    its valence.
     ``symmetry=False`` skips the layer operations (every placement its own
     state).  ``fit_sites`` leaves out the states with an atom bonded to several atoms of
     the lattice that no one place reaches (``network.placeable``); ``False`` keeps to the
@@ -150,12 +158,25 @@ class SlabNetworkSettings:
     fit_sites: bool = True
     reach_A: float | None = None
     touching: bool = False
+    touching_slack_A: float = 0.0
+    max_bonds: dict | None = None
     bimolecular: bool = False
     reactive_roles: tuple = REACTIVE_ROLES
 
     def __post_init__(self) -> None:
         if self.max_depth < 0:
             raise ValueError(f"max_depth must not be negative, not {self.max_depth}")
+        if not (isfinite(self.touching_slack_A) and self.touching_slack_A >= 0.0):
+            raise ValueError("touching_slack_A must be finite and not negative, not "
+                             f"{self.touching_slack_A}")
+        if self.touching_slack_A and not self.touching:
+            raise ValueError("touching_slack_A widens what touching=True finds, and that is off")
+        if self.max_bonds and not (isinstance(self.families, str)
+                                   and self.families == BOND_CHANGE):
+            raise ValueError(f"max_bonds needs families={BOND_CHANGE!r}: templates do not look "
+                             "at it, and a BondChange of your own has its own")
+        if any(int(n) != n or n < 1 for n in (self.max_bonds or {}).values()):
+            raise ValueError(f"max_bonds are whole numbers from 1 on, not {self.max_bonds}")
 
 
 @dataclass(frozen=True)
@@ -208,7 +229,7 @@ class NetworkBandSettings:
     """What the bands of a network share.
 
     ``neb_settings`` are the band's, ``refine`` tightens its top
-    (``"dimer"``, ``"eigenvector"`` or ``None``), and ``settings`` are those of
+    (one of :data:`~srxnkit.atoms.path_settings.REFINEMENTS` or ``None``), and ``settings`` are those of
     the relaxations.  ``connect_intermediates`` joins an edge whose band is not one
     elementary step through its intermediates
     (:func:`~srxnkit.atoms.barrier_between`); its barrier is then the chain's
@@ -237,8 +258,8 @@ class NetworkBandSettings:
     def __post_init__(self) -> None:
         if self.n_workers < 1:
             raise ValueError(f"n_workers must be above 0, not {self.n_workers}")
-        if self.refine not in (None, "dimer", "eigenvector"):
-            raise ValueError("refine must be None, dimer or eigenvector")
+        if self.refine not in (None, *REFINEMENTS):
+            raise ValueError(f"refine must be None or one of {REFINEMENTS}")
         if self.identity not in ("positions", "bond_graph"):
             raise ValueError(f"identity must be positions or bond_graph, not {self.identity!r}")
 

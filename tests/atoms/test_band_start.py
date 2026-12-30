@@ -136,6 +136,39 @@ def test_a_failing_idpp_start_is_replaced_and_the_record_says_so():
     assert len(images) == 9
 
 
+@every("interpolation", ["idpp", "fragments"])
+def test_an_atom_that_counts_as_substrate_still_gets_a_band(interpolation, monkeypatch):
+    """Cu on Cu(100): no piece can turn.  Straight images, polished, are taken when asked
+    for and where those of IDPP are not sound."""
+    from ase.build import add_adsorbate, fcc100
+    from ase.calculators.emt import EMT
+    from ase.constraints import FixAtoms
+
+    from srxnkit.atoms import minimum_energy_path
+    from srxnkit.paths import NEBSettings
+    slab = fcc100("Cu", size=(3, 3, 3), vacuum=6.0)
+    slab.set_constraint(FixAtoms(mask=slab.get_tags() == 3))
+    step = slab.cell[0, 0] / 3
+    a, b = slab.copy(), slab.copy()
+    for end, x in ((a, 0.5), (b, 1.5)):
+        add_adsorbate(end, "Cu", 1.8, position=(x * step, 0.5 * step))
+    assert molecule_atoms(a, b, range(9, len(a))) == []
+
+    def torn(a, b, n):
+        bad = a.copy()
+        bad.positions[-1] = np.nan
+        return [a, *[bad] * n, b]
+
+    monkeypatch.setattr("srxnkit.atoms.band_start.idpp_images", torn)
+    path = minimum_energy_path(a, b, EMT(), interpolation=interpolation, verify=False,
+                               descend=False, settings=NEBSettings(n_images=3, max_steps=1))
+    start = path["band"]["start"]
+    assert start["method"].startswith("fragments")
+    assert len(start["replaced"]) == (interpolation == "idpp")
+    middle = fragment_images(a, b, 3, [])[2]
+    assert np.allclose(middle.positions, 0.5 * (a.positions + b.positions))
+
+
 def test_a_ligand_that_loses_an_atom_splits_into_pieces():
     """The H that leaves a methyl is no longer bonded to it at the far end, so
     the methyl's remaining atoms turn as one piece and the H moves alone."""

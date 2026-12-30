@@ -10,7 +10,6 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from ..paths.neb import NEBSettings, interpolate
-from ..surrogate.coordinates import CartesianCoordinates, InverseDistances
 from ..surrogate.derivative_gp import RegressionSettings
 from ..surrogate.two_stage_search import (
     SurrogateSearchSettings,
@@ -25,6 +24,7 @@ from .band_start import starting_images
 from .endpoints import aligned_endpoints, prepared_final
 from .objective import AtomsObjective
 from .saddle_search import barriers, saddle_record
+from .surrogate_features import surrogate_coordinates
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
@@ -33,35 +33,9 @@ if TYPE_CHECKING:
     from ase import Atoms
     from ase.calculators.calculator import Calculator
 
-    from ..surrogate.coordinates import CoordinateMap
     from ..surrogate.two_stage_search import SurrogateSearchResult
 
-__all__ = ["COORDINATES", "surrogate_coordinates", "surrogate_transition_state"]
-
-#: what the surrogate may measure structures by
-COORDINATES = ("cartesian", "inverse_distances")
-
-
-def surrogate_coordinates(objective: AtomsObjective, images: Sequence[np.ndarray],
-                          kind: str, cutoff_A: float | None = None) -> CoordinateMap:
-    """The features ``kind`` (:data:`COORDINATES`) for the active atoms of ``objective``.
-
-    Args:
-        objective: the structure; its held atoms are partners of the inverse distances.
-        images: flat active coordinates, A, along the path expected.
-        kind: ``"cartesian"`` or ``"inverse_distances"``.
-        cutoff_A: where a pair stops to count; without one 6 A in a cell, none outside.
-    """
-    if kind not in COORDINATES:
-        raise ValueError(f"coordinates must be one of {COORDINATES}")
-    if kind == "cartesian":
-        return CartesianCoordinates()
-    periodic = bool(np.any(objective.atoms.pbc))
-    return InverseDistances(
-        np.array([objective.positions(x) for x in images]), objective.active,
-        cell=np.asarray(objective.atoms.cell.array, float) if periodic else None,
-        pbc=objective.atoms.pbc, cutoff_A=6.0 if periodic and cutoff_A is None else cutoff_A)
-
+__all__ = ["surrogate_transition_state"]
 
 def _order_verdicts(report: GuardReport, found: SurrogateSearchResult,
                     objective: AtomsObjective, tag: str) -> dict | None:
@@ -147,13 +121,13 @@ def surrogate_transition_state(
         regression=regression)
     saddle = found.saddle
     verification = _order_verdicts(report, found, objective, tag)
+    first, last = (float(found.band.energies_eV[k]) for k in (0, -1))
+    ends = {"initial": first, "final": last}
     record, _, descent, frames = saddle_record(
         objective, saddle, kind, report, verify=False, descend=descend,
         endpoints={"initial": initial, "final": final}, delta_A=settings.delta_A,
         floor_meV=transition_guards.IMAGINARY_FLOOR_MEV, tag=tag,
-        settings_fmax=settings.fmax, identity=identity)
-    first, last = (float(found.band.energies_eV[k]) for k in (0, -1))
-    ends = {"initial": first, "final": last}
+        settings_fmax=settings.fmax, identity=identity, endpoint_energies=ends)
     surface = found.surface
     artifact = artifact_record(
         "transition_state", tag, objective, kind,

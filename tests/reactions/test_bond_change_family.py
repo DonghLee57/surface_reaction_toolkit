@@ -1,10 +1,17 @@
 """The template-free family on a surface: a molecule reacting on arrival, the
 framework kept unless opened, contacts, and reach."""
 
-from dataclasses import dataclass
+from collections import Counter
+from dataclasses import dataclass, replace
 from types import SimpleNamespace
 
+from hydroxyl_ring import FRAMEWORK as RING_FRAMEWORK
+from hydroxyl_ring import ring_operations, ring_surface, ticl4, tma
+
+from srxnkit.networks import enumerate_network
+from srxnkit.networks.keys import canonical_key
 from srxnkit.reactions import BondChange
+from srxnkit.reactions import bond_changes as module
 
 SILANOL = {0: "Si", 1: "O", 2: "H", 3: "Si", 4: "O", 5: "H", 6: "O"}
 BONDS = {(0, 1), (1, 2), (3, 4), (4, 5), (0, 6), (3, 6)}     # HO-Si-O-Si-OH
@@ -39,7 +46,7 @@ def _context(near=lambda i, j: True, reactive=(1, 2, 4, 5)):
         framework=FRAMEWORK, may_react=lambda i: i > 6 or i in reactive,
         may_break=lambda i, j: not {i, j} <= FRAMEWORK,
         distances=lambda state, i, limit: {j: 1 for j in state.symbols if near(i, j)},
-        may_touch=lambda state, i, j: False)
+        may_touch=lambda state, i, j: False, operations=())
 
 
 def test_a_ligand_is_exchanged_on_arrival():
@@ -84,3 +91,37 @@ def test_surface_atoms_of_one_step_are_within_reach():
             State(SILANOL, BONDS), apart):
         bonded = {i for b in new.bonds ^ BONDS for i in b if i < 7}
         assert bonded <= {1, 2} or bonded <= {4, 5}
+
+
+def test_symmetry_leaves_out_edits_but_no_path(monkeypatch):
+    """From the bare ring, all eight operations, and from states that keep two or none:
+    the same states by as many paths, with far fewer edits looked at."""
+    looked = []
+    check = module._one_closed_step
+    monkeypatch.setattr(module, "_one_closed_step",
+                        lambda *a, **k: looked.append(1) or check(*a, **k))
+    operations = ring_operations()
+    beside = [(8, 9), (9, 10), (10, 11), (11, 8)]
+    for molecule, near in ((tma(), []), (ticl4(), beside)):
+        family = BondChange(molecules=(molecule,), breaks=1, reach=4)
+        net = enumerate_network(ring_surface(), [family], framework=RING_FRAMEWORK,
+                                permutations=operations, proximity=near, max_depth=1)
+        assert len(net.context.operations) == 8
+        some = [net.root, *sorted(set(net.states) - {net.root})[:3]]
+        for key in some:
+            ways, cost = [], []
+            for kept in (net.context.operations, ()):
+                looked.clear()
+                ways.append(Counter(
+                    canonical_key(new, RING_FRAMEWORK, operations) for _, new in
+                    family.moves(net.states[key], replace(net.context, operations=kept))))
+                cost.append(len(looked))
+            assert ways[0] == ways[1]
+            assert cost[0] <= cost[1] and (key != net.root or 3 * cost[0] < cost[1])
+
+
+def test_an_operation_that_changes_who_is_near_is_not_used():
+    """One pair of hydroxyls near each other: only the mirror that keeps the pair."""
+    net = enumerate_network(ring_surface(), [BondChange(reach=2)], framework=RING_FRAMEWORK,
+                            permutations=ring_operations(), proximity=[(8, 9)], max_depth=0)
+    assert len(net.context.operations) == 2 and len(net.permutations) == 8

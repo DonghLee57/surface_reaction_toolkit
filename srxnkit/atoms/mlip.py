@@ -316,11 +316,12 @@ def refine_barrier_with_calculator(
         "eigenvector", counted, x0, None if mode is None or np.size(mode) != x0.size
         else np.ravel(mode), settings, kind, 0, hessian)
     calls["saddle"] = saddle.force_calls
+    energies = {name: run["energy_eV"] for name, run in minima.items()}
     record, verification, descent, frames = saddle_record(
         objective, saddle, kind, report, verify=True, descend=True,
         endpoints={name: run["atoms"] for name, run in minima.items()}, delta_A=delta_A,
-        floor_meV=floor_meV, tag=tag, settings_fmax=settings.fmax, identity=identity)
-    energies = {name: run["energy_eV"] for name, run in minima.items()}
+        floor_meV=floor_meV, tag=tag, settings_fmax=settings.fmax, identity=identity,
+        endpoint_energies=energies)
     after = barriers(record["energy_eV"], energies)
     moved = largest_displacement(x0, objective.x_of(frames["saddle"]))
     report.add(_shift(before, after, moved, tag))
