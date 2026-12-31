@@ -51,7 +51,6 @@ if TYPE_CHECKING:
 
 __all__ = [
     "Piece",
-    "bond_set",
     "cheapest_motion",
     "checked_ends",
     "rotations_between",
@@ -89,11 +88,6 @@ PAIRS_AT_ONCE = 500_000
 
 #: sideways bow tried for a piece no metal holds throughout, A
 BOWS_A = (1.5, 3.0, 4.5, 6.0)
-
-
-def bond_set(bonds: Iterable[tuple]) -> set:
-    """``bonds`` as pairs of integers, the lower first."""
-    return {(min(int(i), int(j)), max(int(i), int(j))) for i, j in bonds}
 
 
 def _perpendicular(u):

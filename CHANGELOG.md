@@ -6,13 +6,6 @@ The commits of `main` were grouped into twelve on 2026-12-30. The ones before, w
 numbers that older documents and results name, are kept by pull request 66:
 `git fetch origin refs/pull/66/head`. A pull request is one commit from now on.
 
-### Fixed
-
-- `networks.explore_network` built the states and bands of the lower face
-  (`side="bottom"`) above the slab: `realize_network` and `network_bands` had to be told
-  `normal=-1.0`, and it had no way to. A network now knows its side (`ReactionNetwork.normal`), and
-  they, `network_structures` and `released_molecules` go by it unless told otherwise.
-
 ### Added
 
 - `families` of `explore_network` and `explore_gas_network`, `separation_A` and `separation_tries`
@@ -151,6 +144,10 @@ numbers that older documents and results name, are kept by pull request 66:
 
 ### Changed
 
+- `export.path_degeneracy` counts the equivalent ways of a step without listing them: the same
+  numbers in 171 cases, in 0.5 s where it took 4.4 s; up to 100 times faster on a slab.
+- `numerics.ordered_pairs` takes the place of `paths.ligand_ways.bond_set`, which is gone, and of
+  the copies of it.
 - The package is built with hatchling in place of setuptools; pip fetches it by itself. The README
   installs with one command, `pip install "git+https://..."`.
 - What `srxnkit.studio` is made of is in one folder, `srxnkit/studio/`. `python -m srxnkit.studio`
@@ -192,6 +189,10 @@ numbers that older documents and results name, are kept by pull request 66:
 
 ### Fixed
 
+- `networks.explore_network` built the states and bands of the lower face
+  (`side="bottom"`) above the slab: `realize_network` and `network_bands` had to be told
+  `normal=-1.0`, and it had no way to. A network now knows its side (`ReactionNetwork.normal`), and
+  they, `network_structures` and `released_molecules` go by it unless told otherwise.
 - The step `reaction_network` of a workflow built the states of the lower side of a slab
   (`side="bottom"`) with the gas above.
 - A job of the studio that is cancelled is recorded as cancelled. On Linux and macOS it could read

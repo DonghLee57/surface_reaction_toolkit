@@ -8,6 +8,7 @@ import pytest
 from ase import Atoms
 from ase.build import molecule
 from ase.io import write
+from every_case import every
 
 from srxnkit.export.msdep_handoff import (
     MECHANISMS,
@@ -21,6 +22,7 @@ from srxnkit.export.msdep_handoff import (
     step_record,
     validate_handoff,
 )
+from srxnkit.graphs.bonds import bond_graph_isomorphisms, molecule_bonds
 
 STEP = dict(step_id="s1", channel="decomp", mechanism_tag="gamma_h_alkene",
             level_of_theory="uMLIP:test", provenance="made up for a test",
@@ -66,6 +68,16 @@ def test_equivalent_ways():
     assert path_degeneracy(ethane, [(near, carbon_hydrogen)]) == 6
     with pytest.raises(ValueError):
         path_degeneracy(methane, [])
+
+
+@every("name, changed", [("CH4", [(0, 1), (2, 3)]), ("C2H4", [(0, 1), (2, 5)]),
+                         ("CH3CH2OH", [(1, 0), (0, 1), (3, 8), (4, 5)])])
+def test_the_ways_are_the_images_under_every_automorphism(name, changed):
+    atoms = molecule(name)
+    same = [atoms.get_chemical_symbols(), molecule_bonds(atoms)] * 2
+    assert path_degeneracy(atoms, changed) == len({
+        frozenset(frozenset((m[i], m[j])) for i, j in changed)
+        for m in bond_graph_isomorphisms(*same)})
 
 
 def test_the_room_of_a_species():

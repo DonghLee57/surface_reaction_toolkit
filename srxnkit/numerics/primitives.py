@@ -26,7 +26,7 @@ import numpy as np
 from .accel import compiled, threads
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Iterable, Sequence
 
     from numpy.typing import ArrayLike
 
@@ -43,12 +43,18 @@ __all__ = [
     "kabsch_rotation",
     "minimum_image",
     "on_one_line",
+    "ordered_pairs",
     "reduced_lattice",
     "rotation_about",
     "rotation_onto",
     "trapezoid",
     "unit_vector",
 ]
+
+
+def ordered_pairs(pairs: Iterable[tuple]) -> set:
+    """``pairs`` of numbers, such as bonds, as a set of pairs of integers, the lower first."""
+    return {(min(int(i), int(j)), max(int(i), int(j))) for i, j in pairs}
 
 
 def reduced_lattice(cell: ArrayLike, pbc: Sequence[bool]) -> np.ndarray:

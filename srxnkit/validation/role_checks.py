@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING
 
+from ..numerics import ordered_pairs
 from .verdicts import Severity, Verdict
 
 if TYPE_CHECKING:
@@ -18,10 +19,6 @@ __all__ = ["inhibitor_intact", "role_integrity"]
 
 #: what keeps its bonds in a reaction, by name
 KEEPS_ITS_BONDS = ("substrate", "inhibitor", "spectator")
-
-
-def _pairs(bonds) -> set:
-    return {(min(int(i), int(j)), max(int(i), int(j))) for i, j in bonds}
 
 
 def role_integrity(roles: Any, before: Iterable, after: Iterable, *,
@@ -42,7 +39,7 @@ def role_integrity(roles: Any, before: Iterable, after: Iterable, *,
         return Verdict(verdict_id, Severity.INFO, f"no atom is {what}", None,
                        "an atom that should keep its bonds",
                        blind_to="everything: nothing was checked")
-    before, after = _pairs(before), _pairs(after)
+    before, after = ordered_pairs(before), ordered_pairs(after)
 
     def named(bonds):
         def name(i):

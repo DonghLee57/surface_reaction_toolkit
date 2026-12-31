@@ -18,11 +18,10 @@ import numpy as np
 
 from ..graphs.relabeling import fragment_map
 from ..graphs.roles import StructureRoles
-from ..numerics import kabsch_rotation, rotation_about, unit_vector
+from ..numerics import kabsch_rotation, ordered_pairs, rotation_about, unit_vector
 from .ligand_ways import (
     PATH_STEPS,
     Piece,
-    bond_set,
     cheapest_motion,
     checked_ends,
     rotations_between,
@@ -54,7 +53,7 @@ class _TwoEnds:
                                                      pbc, roles)
         self.roles = roles
         self.symbols, self.n = symbols, len(a)
-        self.first, self.last = bond_set(bonds), bond_set(bonds_final)
+        self.first, self.last = ordered_pairs(bonds), ordered_pairs(bonds_final)
         self.a = unwrapped_onto(a, a, self.first, self.mobile, self.image)
         self.b = unwrapped_onto(self.a, b, self.last, self.mobile, self.image)
         self.here = split_pieces(symbols, self.first, self.mobile, roles)
@@ -109,7 +108,7 @@ class _TwoEnds:
         key = tuple(order)
         if key not in self._prices:
             back = {j: i for i, j in enumerate(order)}
-            shared = self.first & bond_set((back[i], back[j]) for i, j in self.last)
+            shared = self.first & ordered_pairs((back[i], back[j]) for i, j in self.last)
             y = unwrapped_onto(self.a, self.b[order], shared, self.mobile, self.image)
             times = np.linspace(0.0, 1.0, PATH_STEPS + 1)
             self._prices[key] = cheapest_motion(

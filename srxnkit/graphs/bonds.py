@@ -34,7 +34,13 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from ..numerics import check_positions, check_settings, minimum_image, neighbors_within
+from ..numerics import (
+    check_positions,
+    check_settings,
+    minimum_image,
+    neighbors_within,
+    ordered_pairs,
+)
 from .elements import STANDARD_VALENCE, is_metal
 
 if TYPE_CHECKING:
@@ -387,8 +393,8 @@ def bond_graph_isomorphisms(symbols: Sequence, bonds: Iterable[tuple],
     n = len(symbols)
     if n != len(other_symbols) or sorted(symbols) != sorted(other_symbols):
         return
-    first = {tuple(sorted((int(i), int(j)))) for i, j in bonds}
-    second = {tuple(sorted((int(i), int(j)))) for i, j in other_bonds}
+    first = ordered_pairs(bonds)
+    second = ordered_pairs(other_bonds)
     if len(first) != len(second):
         return
     fixed = {int(i) for i in fixed}
@@ -463,8 +469,8 @@ def bond_graph_mapping(symbols: Sequence, bonds: Iterable[tuple],
 
     The first of :func:`bond_graph_isomorphisms`, which lists them all.
     """
-    first = {tuple(sorted((int(i), int(j)))) for i, j in bonds}
-    second = {tuple(sorted((int(i), int(j)))) for i, j in other_bonds}
+    first = ordered_pairs(bonds)
+    second = ordered_pairs(other_bonds)
     if first == second and list(symbols) == list(other_symbols):
         return list(range(len(list(symbols))))
     return next(bond_graph_isomorphisms(symbols, bonds, other_symbols, other_bonds,
