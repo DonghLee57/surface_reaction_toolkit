@@ -473,13 +473,14 @@ def reads_metal_surface_bonds(network: Any) -> bool:
 
 
 def network_structures(network: Any, slab: Atoms, molecules: dict, *,
-                       normal: float = 1.0, n_workers: int = 1) -> dict:
+                       normal: float | None = None, n_workers: int = 1) -> dict:
     """The starting structure of every state, nothing relaxed: each built from
     its parent's guess (:func:`build_structure`).
 
     ``slab`` is the root's structure (its atom ``k`` is id ``k``);
     ``molecules`` -- ``{formula: Atoms}`` of every molecule a move takes from
-    the gas (:func:`molecule_of`).  Returns ``{key: dict(atoms, ids, mismatched,
+    the gas (:func:`molecule_of`).  ``normal`` -- 1.0 when the gas is above, -1.0
+    below; by default as in ``network``.  Returns ``{key: dict(atoms, ids, mismatched,
     changed, placement)}``: ``mismatched`` the bonds the guess has that the
     state has not, and back, ``placement`` which they are and why
     (:func:`placement_verdict`);
@@ -488,6 +489,7 @@ def network_structures(network: Any, slab: Atoms, molecules: dict, *,
     them, each state once its parent's is there, from :data:`LEAST_STATES` on;
     the result is the same.
     """
+    normal = network.normal if normal is None else normal
     fixed = fixed_ids(slab)
     root = network.states[network.root]
     root_bonds = root.neighbors

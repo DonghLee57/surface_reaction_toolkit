@@ -330,15 +330,16 @@ class NetworkExplorationSettings(NetworkBandSettings):
 
 
 @dataclass(frozen=True)
-class SurfaceExplorationSettings(ByproductLift, NetworkExplorationSettings):
-    """Settings of :func:`~.compute_surface.explore_network`: those of
-    :class:`ByproductLift` and :class:`NetworkExplorationSettings`."""
+class SurfaceExplorationSettings(SurfaceBandSettings, NetworkExplorationSettings):
+    """Settings of :func:`~.compute_surface.explore_network`: those of its bands,
+    :class:`SurfaceBandSettings`, and :class:`NetworkExplorationSettings`."""
 
 
 @dataclass(frozen=True)
-class GasExplorationSettings(NetworkExplorationSettings):
+class GasExplorationSettings(GasBandSettings, NetworkExplorationSettings):
     """Settings of :func:`~.compute_gas.explore_gas_network`; ``artn_approach_A``
     as ``approach_A`` in :func:`~.gas_artn.gas_artn_exploration`, and
-    those of :class:`NetworkExplorationSettings`."""
+    those of its bands, :class:`GasBandSettings`, and of
+    :class:`NetworkExplorationSettings`."""
 
     artn_approach_A: float | None = None

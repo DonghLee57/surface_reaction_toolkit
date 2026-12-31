@@ -101,6 +101,26 @@ def test_the_record_explores_a_network_as_the_keywords_do():
     assert levels[0] == levels[1] and outs[0].get("bands") is None
 
 
+@every("explore, stage, record, bands", [
+    (explore_network, "compute_surface.network_bands", SurfaceExplorationSettings,
+     SurfaceBandSettings),
+    (explore_gas_network, "compute_gas.gas_network_bands", GasExplorationSettings,
+     GasBandSettings)])
+def test_exploring_gives_its_bands_every_setting(monkeypatch, explore, stage, record, bands):
+    """No setting of the bands is lost on the way to them."""
+    module = f"srxnkit.networks.{stage.partition('.')[0]}"
+    given = dict(families=("other",), refine=None, identity="bond_graph", n_workers=2)
+    given |= (dict(separation_A=2.5, separation_tries=5) if bands is GasBandSettings else
+              dict(lift_A=0.5, lift_tries=2))
+    seen = []
+    monkeypatch.setattr(f"srxnkit.networks.{stage}", lambda *args, options, **run: seen.append(options))
+    monkeypatch.setattr(f"{module}.explored", lambda network, realize, run_bands, *args, **run:
+                        run_bands(network, dict(states={})))
+    explore(None, None, *[{}] * (explore is explore_network), None, **given)
+    assert issubclass(record, bands) and isinstance(seen[0], bands)
+    assert {name: getattr(seen[0], name) for name in given} == given
+
+
 @every("record", [r for _, r in BOTH])
 def test_a_record_refuses_what_cannot_be_done_and_does_not_change(record):
     names = {f.name for f in fields(record)}

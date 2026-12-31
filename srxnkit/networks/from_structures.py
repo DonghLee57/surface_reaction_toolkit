@@ -177,13 +177,14 @@ def _acceptors(root: NetworkState, cations: set, free: set, parent: str) -> tupl
     return tuple(sorted({root.symbols[j] for j in free})) if cations else (parent,)
 
 
-def _enumerated(slab, root, families, *, framework, fit_sites: bool,
+def _enumerated(slab, root, families, *, framework, side: str, fit_sites: bool,
                 allow_metal_surface_bonds: bool = False, **given) -> ReactionNetwork:
     """:func:`~.enumeration.enumerate_network`, with ``fit_sites`` of the states whose atoms
     have a place."""
     valid = Placeable(slab, root, framework, allow_metal_surface_bonds) if fit_sites else None
     network = enumerate_network(root, families, framework=framework, valid=valid,
                                 allow_metal_surface_bonds=allow_metal_surface_bonds, **given)
+    network.normal = -1.0 if side == "bottom" else 1.0
     if valid is not None:
         network.verdicts.append(valid.verdict())
     return network
@@ -315,7 +316,7 @@ def half_reaction_network(slab: Atoms | None, precursor: Atoms | None, *,
     touch = (touching_atoms(slab, surf.root, surf.parent_atoms | surf.terminals | surf.loose,
                             slack_A=opt.touching_slack_A)
              if opt.touching else None)
-    return _enumerated(slab, surf.root, families, framework=surf.framework,
+    return _enumerated(slab, surf.root, families, framework=surf.framework, side=opt.side,
                        fit_sites=opt.fit_sites, permutations=surf.perms,
                        reactive=surf.reactive, max_depth=opt.max_depth, beam=opt.beam,
                        score=opt.score, max_states=opt.max_states, proximity=near,
@@ -426,7 +427,8 @@ def coreactant_network(slab: Atoms | None, coreactant: Atoms | None, *,
     near = [] if opt.reach_A is None else proximity_pairs(slab, ligands, opt.reach_A)
     touch = (touching_atoms(slab, root, mobile, slack_A=opt.touching_slack_A)
              if opt.touching else None)
-    return _enumerated(slab, root, families, framework=framework, fit_sites=opt.fit_sites,
+    return _enumerated(slab, root, families, framework=framework, side=opt.side,
+                       fit_sites=opt.fit_sites,
                        permutations=perms, reactive=reactive,
                        max_depth=opt.max_depth, beam=opt.beam, score=opt.score,
                        max_states=opt.max_states, proximity=near, touching_atoms=touch,
@@ -505,7 +507,7 @@ def coadsorbed_network(slab: Atoms | None, molecules: Sequence[Atoms] | None, *,
     touch = (touching_atoms(slab, surf.root, surf.parent_atoms | surf.terminals | surf.loose,
                             slack_A=opt.touching_slack_A)
              if opt.touching else None)
-    return _enumerated(slab, surf.root, families, framework=surf.framework,
+    return _enumerated(slab, surf.root, families, framework=surf.framework, side=opt.side,
                        fit_sites=opt.fit_sites, permutations=surf.perms,
                        reactive=surf.reactive, max_depth=opt.max_depth, beam=opt.beam,
                        score=opt.score, max_states=opt.max_states, proximity=near,

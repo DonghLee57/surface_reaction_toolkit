@@ -181,11 +181,12 @@ def compare_with_bond_changes(network: ReactionNetwork, *, reach: int = REACH) -
 
 
 def step_ends(network: ReactionNetwork, slab: Atoms, edge: NetworkEdge, *,
-              lift_A: float = 0.0, normal: float = 1.0) -> tuple:
+              lift_A: float = 0.0, normal: float | None = None) -> tuple:
     """``(initial, final, placement)`` of an ``edge`` out of the network's root: ``slab``, and
     the same atoms after the step, a molecule that leaves beside the center.  Lifted
     ``lift_A`` off the surface it is farther from its reaction, and first images to there tear
-    it out before it has formed.  Nothing is relaxed.  ``placement`` is the verdict on the bonds of the final structure
+    it out before it has formed.  ``normal`` is as in
+    :func:`~srxnkit.geometry.network_structures`.  Nothing is relaxed.  ``placement`` is the verdict on the bonds of the final structure
     (:func:`~srxnkit.geometry.state_structures.placement_verdict`)."""
     if edge.source != network.root:
         raise ValueError("the edge does not start at the network's root")
@@ -194,7 +195,8 @@ def step_ends(network: ReactionNetwork, slab: Atoms, edge: NetworkEdge, *,
     before = moves[0][2]
     metal = dict(allow_metal_surface_bonds=reads_metal_surface_bonds(network))
     final, ids, _ = build_structure(slab, root, before, network.framework, lift_A=lift_A,
-                                    normal=normal, fixed_ids=fixed, **metal)
+                                    normal=network.normal if normal is None else normal,
+                                    fixed_ids=fixed, **metal)
     placement = placement_verdict(final, ids, before, network.framework,
                                   network.framework | fixed, **metal)
     return slab.copy(), final, placement

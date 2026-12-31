@@ -1087,3 +1087,14 @@ for all of the 4 wrong ones.
   of forces.
 - **Not tried**: a real precursor on a surface, a DFT code, and saddles with a second soft negative
   mode beside a stiff one. The default stays, and the networks do not take the option.
+
+## C42: a network explored on the lower face
+
+| No. | Where | What went wrong | Cause | What was done | Held by | State |
+|---|---|---|---|---|---|---|
+| F160 | `networks.explore_network`, a network of `side="bottom"` | TiCl4 on hydroxyls of a slab turned upside down was put level with their hydrogens, 0.3 A nearer the slab than on the top face | found: the way to the gas, `normal`, was a keyword of each stage with the top for a default, and `explore_network` neither had nor passed it. F155 was the same in the studio | the network keeps `normal` from the side it was made for, and each stage goes by it | `test_a_network_of_the_lower_face_is_computed_below` | fixed |
+| F161 | `explore_network`, `explore_gas_network` | `families`, `separation_A` and `separation_tries` of the bands could not be given | found: each setting was copied by hand from one function to the next | the settings of exploring are a kind of those of the bands and are handed on as one record | `test_exploring_gives_its_bands_every_setting` | fixed |
+
+- **Results from before** of `explore_network`, `realize_network`, `network_bands`,
+  `network_structures` or `released_molecules` on a lower face, without `normal=-1.0`, are of
+  misplaced molecules and should be computed again. Those of the top face do not change.
