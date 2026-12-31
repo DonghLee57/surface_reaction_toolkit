@@ -1092,9 +1092,13 @@ for all of the 4 wrong ones.
 
 | No. | Where | What went wrong | Cause | What was done | Held by | State |
 |---|---|---|---|---|---|---|
-| F160 | `networks.explore_network`, a network of `side="bottom"` | TiCl4 on hydroxyls of a slab turned upside down was put level with their hydrogens, 0.3 A nearer the slab than on the top face | found: the way to the gas, `normal`, was a keyword of each stage with the top for a default, and `explore_network` neither had nor passed it. F155 was the same in the studio | the network keeps `normal` from the side it was made for, and each stage goes by it | `test_a_network_of_the_lower_face_is_computed_below` | fixed |
+| F160 | `networks.explore_network`, a network of `side="bottom"` | molecules were placed and moved as if the gas were above the slab. In the run that showed it, TiCl4 on hydroxyls of a slab turned upside down came to rest level with their hydrogens | found: the way to the gas, `normal`, was a keyword of each stage with the top for a default, and `explore_network` neither had nor passed it. F155 was the same in the studio | the network keeps `normal` from the side it was made for, and each stage goes by it | `test_a_network_is_computed_on_the_side_it_was_made_for` | fixed |
 | F161 | `explore_network`, `explore_gas_network` | `families`, `separation_A` and `separation_tries` of the bands could not be given | found: each setting was copied by hand from one function to the next | the settings of exploring are a kind of those of the bands and are handed on as one record | `test_exploring_gives_its_bands_every_setting` | fixed |
 
 - **Results from before** of `explore_network`, `realize_network`, `network_bands`,
   `network_structures` or `released_molecules` on a lower face, without `normal=-1.0`, are of
   misplaced molecules and should be computed again. Those of the top face do not change.
+- **The first test was wrong** and failed in CI: it compared the levels and heights at rest of the
+  two faces. On this crowded slab and toy potential, 1e-7 A in the slab changes where TiCl4 comes
+  to rest, by up to 2.1 eV and 0.6 A, on the top face as well. The test now reads which way each
+  molecule is placed.
