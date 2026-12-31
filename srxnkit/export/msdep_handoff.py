@@ -27,6 +27,8 @@ from __future__ import annotations
 import argparse
 import json
 from collections.abc import Iterable, Mapping
+from itertools import combinations
+from math import prod
 from pathlib import Path
 
 import numpy as np
@@ -34,7 +36,9 @@ from ase import Atoms
 from ase.io import read
 
 from ..atoms.verify import CM1_PER_MEV
-from ..graphs.bonds import bond_graph_isomorphisms, molecule_bonds
+from ..graphs.bonds import bond_graph_isomorphisms, bonded_neighbors, molecule_bonds
+from ..graphs.identity import refined_colors
+from ..numerics import ordered_pairs
 from ..surfaces.steric_fit import Body
 from ..surfaces.sterics import (
     adsorption_footprint,
@@ -83,39 +87,46 @@ def path_degeneracy(reactant: Atoms, changed_bonds: Iterable) -> int:
     ``changed_bonds`` -- pairs of atom numbers of the reactant.  Only the labels that a
     bond graph cannot tell apart are counted; which side of a molecule is free is not seen.
     """
-    pairs = [tuple(sorted(map(int, b))) for b in changed_bonds]
+    pairs = sorted(ordered_pairs(changed_bonds))
     if not pairs:
         raise ValueError("no changed bond")
     symbols = reactant.get_chemical_symbols()
     bonds = molecule_bonds(reactant)
+    neighbors = bonded_neighbors(range(len(symbols)), bonds)
 
     def marked(chosen: list) -> list:
-        return [sym + "".join(f"#{k}" for k, pair in enumerate(chosen) if i in pair) for i, sym in enumerate(symbols)]
+        return [sym + "".join(f"#{k}" for k, pair in enumerate(chosen) if i in pair)
+                for i, sym in enumerate(symbols)]
 
     def exists(chosen: list) -> bool:
         """An automorphism that carries the first ``len(chosen)`` changed bonds onto ``chosen``."""
         maps = bond_graph_isomorphisms(marked(pairs[: len(chosen)]), bonds, marked(chosen), bonds)
         return next(maps, None) is not None
 
-    # the group has a factorial number of members (every methyl permutes), so the images of the bonds are looked up
-    # one bond after another, asking each time for a single automorphism
-    images: set = set()
+    def images_of_next(held: list) -> int:
+        """The images of the bond after ``held`` under the automorphisms that keep those."""
+        color = refined_colors(dict(enumerate(marked(held))), neighbors)
+        i, j = pairs[len(held)]
+        wanted, bonded = {color[i], color[j]}, (i, j) in bonds
+        return sum({color[k], color[m]} == wanted and ((k, m) in bonds) == bonded
+                   and exists([*held, (k, m)])
+                   for k, m in (bonds if bonded else combinations(range(len(symbols)), 2)))
 
-    def extend(chosen: list) -> None:
+    def onto_themselves(chosen: list) -> int:
+        """The orders of the changed bonds, begun with ``chosen``, that automorphisms give."""
         if len(chosen) == len(pairs):
-            images.add(frozenset(chosen))
-            if len(images) > 1000:
-                raise ValueError("more than 1000 equivalent ways: give the bonds that change")
-            return
-        i, j = pairs[len(chosen)]
-        wanted = sorted((symbols[i], symbols[j]))
-        for k in range(len(symbols)):
-            for m in range(k + 1, len(symbols)):
-                if sorted((symbols[k], symbols[m])) == wanted and exists([*chosen, (k, m)]):
-                    extend([*chosen, (k, m)])
+            return 1
+        return sum(onto_themselves([*chosen, pair]) for pair in pairs
+                   if pair not in chosen
+                   and ([*chosen, pair] == pairs[: len(chosen) + 1] or exists([*chosen, pair])))
 
-    extend([])
-    return len(images)
+    # the group has a factorial number of members (every methyl permutes) and the images are many: they are
+    # counted, not listed.  In a given order they are the product of the images of each bond while the ones
+    # before it are held (orbit and stabilizer), and each set of bonds comes in as many orders as the first
+    ways = prod(images_of_next(pairs[:k]) for k in range(len(pairs))) // onto_themselves([])
+    if ways > 1000:
+        raise ValueError("more than 1000 equivalent ways: give the bonds that change")
+    return ways
 
 
 def _wavenumbers(verification: Mapping | None) -> list | None:

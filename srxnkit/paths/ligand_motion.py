@@ -30,6 +30,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from ..graphs.roles import StructureRoles
+from ..numerics import ordered_pairs
 from .image_checks import ImageReport, image_report
 from .ligand_numbering import ASSIGNMENTS_LISTED, MAPS_TRIED, match_ligands
 from .ligand_ways import (
@@ -42,7 +43,6 @@ from .ligand_ways import (
     PATH_STEPS,
     STRAIN_PRICE,
     WIDE_SWING,
-    bond_set,
     cheapest_motion,
     checked_ends,
     unwrapped_onto,
@@ -93,8 +93,8 @@ def ligand_images(positions: ArrayLike, final: ArrayLike, symbols: Sequence[str]
     if n_images < 1:
         raise ValueError("a band needs at least one image between its ends")
     a, b, mobile, image = checked_ends(positions, final, symbols, held, cell, pbc, roles)
-    first = bond_set(bonds)
-    shared = first if bonds_final is None else first & bond_set(bonds_final)
+    first = ordered_pairs(bonds)
+    shared = first if bonds_final is None else first & ordered_pairs(bonds_final)
     if unwrap:
         a = unwrapped_onto(a, a, shared, mobile, image)
         b = unwrapped_onto(a, b, shared, mobile, image)

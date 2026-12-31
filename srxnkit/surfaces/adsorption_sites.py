@@ -30,6 +30,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from ..graphs.bonds import connected_pieces
 from ..graphs.elements import is_metal
 from ..numerics import (
     check_cell,
@@ -365,15 +366,7 @@ def site_orbits(sites: Iterable[AdsorptionSite], cell: ArrayLike,
     representative per orbit.  The operations are applied about the slab's
     own origin, so sites must be in the frame the operations were found in."""
     a = in_plane_lattice(cell)
-    n = len(sites)
-    parent = list(range(n))
-
-    def find(i):
-        while parent[i] != i:
-            parent[i] = parent[parent[i]]
-            i = parent[i]
-        return i
-
+    alike = []
     xy = np.array([s.position[:2] for s in sites])
     for op in operations:
         r, t = np.asarray(op.rotation)[:2, :2], np.asarray(op.translation)[:2]
@@ -382,18 +375,9 @@ def site_orbits(sites: Iterable[AdsorptionSite], cell: ArrayLike,
         for i, d in enumerate(away):
             j = int(np.argmin(d))
             if d[j] < tol_A and sites[i].kind == sites[j].kind:
-                ri, rj = find(i), find(j)
-                if ri != rj:
-                    parent[max(ri, rj)] = min(ri, rj)
-    roots = [find(i) for i in range(n)]
-    label = {}
-    for s, r in zip(sites, roots):
-        s.orbit = label.setdefault(r, len(label))
-    for s in sites:
-        s.multiplicity = sum(1 for o in sites if o.orbit == s.orbit)
-    seen, reps = set(), []
-    for s in sites:
-        if s.orbit not in seen:
-            seen.add(s.orbit)
-            reps.append(s)
-    return reps
+                alike.append((i, j))
+    members = connected_pieces(range(len(sites)), alike)
+    for orbit, of_it in enumerate(members):
+        for i in of_it:
+            sites[i].orbit, sites[i].multiplicity = orbit, len(of_it)
+    return [sites[of_it[0]] for of_it in members]

@@ -11,8 +11,9 @@ import numpy as np
 from ..graphs.bonds import bonded_neighbors, covalent_radius
 from ..graphs.contacts import contact_distance
 from ..graphs.elements import is_metal
+from ..numerics import ordered_pairs
 from ..numerics.accel import compiled, threads
-from .ligand_ways import bond_set, checked_ends
+from .ligand_ways import checked_ends
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -81,8 +82,8 @@ def image_report(images: np.ndarray, symbols: Sequence[str], bonds: Iterable,
         nan = float("nan")
         return ImageReport(nan, (), nan, (), nan, (), nan, (), nan, nan, (), False)
     _, _, mobile, image = checked_ends(x[0], x[-1], symbols, held, cell, pbc)
-    first = bond_set(bonds)
-    last = first if bonds_final is None else bond_set(bonds_final)
+    first = ordered_pairs(bonds)
+    last = first if bonds_final is None else ordered_pairs(bonds_final)
     shared, either = first & last, first | last
     moving = set(mobile)
     i, j = np.triu_indices(len(symbols), 1)
