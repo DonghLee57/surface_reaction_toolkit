@@ -152,7 +152,7 @@ class GuardReport:
             self.add(v)
         return self
 
-    def absorb(self, artifact: dict | str, source: str = "") -> GuardReport:
+    def absorb(self, artifact: dict | GuardReport | str, source: str = "") -> GuardReport:
         """Take on the verdicts of a sub-calculation this one reads a number from.
 
         A runner that consumes another runner's output inherits its verdicts.
@@ -164,13 +164,14 @@ class GuardReport:
         because a number that could not be trusted where it was measured does
         not become trustworthy by being used somewhere else.
 
-        Accepts a whole artifact dict or just its ``guards`` block. Absorbed
+        Accepts a whole artifact dict or just its ``guards``, a report or the
+        plain data of one. Absorbed
         verdicts are not re-logged -- the sub-run already logged them -- but
         they are tagged with where they came from.
         """
-        if not isinstance(artifact, dict):
-            return self
-        g = artifact.get("guards", artifact)
+        g = artifact.get("guards", artifact) if isinstance(artifact, dict) else artifact
+        if isinstance(g, GuardReport):
+            g = g.to_dict()
         if not isinstance(g, dict):
             return self
         for d in g.get("verdicts", []):

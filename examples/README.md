@@ -32,6 +32,7 @@ New here: [surfaces/slabs_and_sites](surfaces/slabs_and_sites/README.md), then
 |---|---|---|
 | [networks/half_reaction_with_inhibitor](networks/half_reaction_with_inhibitor/README.md) | a reaction network beside an inhibitor that has to stay whole | `StructureRoles`, `enumerate_network`, `half_reaction_network`, `network_structures` |
 | [networks/ligand_decomposition](networks/ligand_decomposition/README.md) | how precursors on a surface fall apart, and barriers by two potentials | `decomposition_network`, `step_ends`, `load_umlip`, `refine_barrier_with_calculator` |
+| [networks/network_barriers](networks/network_barriers/README.md) | a whole network computed: states relaxed, a verified barrier on each step, a run taken up again, bands refined with a second potential | `explore_network`, `explore_gas_network`, `released_molecules`, `read_bands`, `refine_network_bands` |
 
 ## `running`: speed and workflows
 
@@ -74,9 +75,9 @@ No example calls these. The [user guide](../docs/USER_GUIDE.md) describes them.
 
 | Part | Functions |
 |---|---|
-| a whole network computed: states relaxed, a band on each step, a run taken up again, bands refined with an accurate potential | `explore_network`, `explore_gas_network`, `released_molecules`, `refine_network_bands`; the `network_barriers` step of a workflow |
+| barriers of a network from a workflow file | the `network_barriers` step |
 | the second half reaction, and two adsorbates side by side | `coreactant_network`, `coadsorbed_network` |
-| steps without templates, as the family of a network | `families="bond_change"` |
+| steps without templates on a surface | `families="bond_change"` of `half_reaction_network` |
 | barriers in fewer force calls | `refine="surrogate"`, `descent_settings=QUICK_DESCENT` |
 | molecules that adsorb in pieces | `dissociated_candidates` |
 | how thick a slab has to be | `scan_slab_size`, `smallest_converged` |

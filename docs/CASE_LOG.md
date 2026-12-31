@@ -1102,3 +1102,18 @@ for all of the 4 wrong ones.
   two faces. On this crowded slab and toy potential, 1e-7 A in the slab changes where TiCl4 comes
   to rest, by up to 2.1 eV and 0.6 A, on the top face as well. The test now reads which way each
   molecule is placed.
+
+## C43: verdicts of a network lost on the way up
+
+| No. | Where | What went wrong | Cause | What was done | Held by | State |
+|---|---|---|---|---|---|---|
+| F162 | `GuardReport.absorb` | a report that absorbed the `guards` of a network stayed trusted although a step in them had failed | found: the results of `networks` hold a `GuardReport`, those of `atoms` its plain data, and `absorb` took only the latter and passed over anything else without a word | it takes both | `test_a_verdict_round_trips_through_its_dict_and_absorb_keeps_severity` | fixed |
+
+- **How it showed**: a new example refined two bands, printed a FAIL and closed with "all checks
+  passed". Nothing in the package or the other examples hands `absorb` a `GuardReport`. Code that
+  absorbed `explore_network(...)["guards"]` or that of the other `networks` functions should be run
+  again.
+- **The step that failed** was HBr + Cl to BrCl + H on a LEPS formula, whose pass is 0.007 eV above the
+  products. Its search from the saddle of a similar potential met the default `fmax` after 3 force
+  calls, where it began, and both ways down led to the start. With `fmax` 0.01 and 0.003 it goes 0.1
+  to 0.2 A on, to the same 1.669 eV, and connects the two ends. The default was not changed.

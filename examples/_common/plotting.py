@@ -25,7 +25,7 @@ INK, MUTED, GRID, PALE = "#191919", "#666666", "#dddddd", "#c9c9c9"
 #: one hue, light to dark, for a magnitude
 SEQUENTIAL = LinearSegmentedColormap.from_list(
     "magnitude", ["#cce3fd", "#84b9f3", "#338ced", "#1b64be", "#0e3d7e"])
-ELEMENTS = {"H": "#f4f4f4", "C": "#6f6f6f", "N": "#8fb2ea", "O": "#ec6a6a", "Al": "#c9b8d8",
+ELEMENTS = {"H": "#f4f4f4", "Li": "#b79ae0", "C": "#6f6f6f", "N": "#8fb2ea", "O": "#ec6a6a", "Al": "#c9b8d8",
             "Cl": "#7cc46f", "Cu": "#e0b48c", "Mg": "#a9cf9a", "Pt": "#d2d2da", "Si": "#e3cf9f", "Ti": "#9fb3c0",
             "Zr": "#86c5c5"}
 

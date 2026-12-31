@@ -8,6 +8,9 @@ numbers that older documents and results name, are kept by pull request 66:
 
 ### Added
 
+- The example `networks/network_barriers`: a network on a surface and one in the gas computed with
+  `explore_network` and `explore_gas_network`, a run stopped and taken up again, and its bands
+  refined with a second potential.
 - `families` of `explore_network` and `explore_gas_network`, `separation_A` and `separation_tries`
   of the latter: settings of the bands that could not be given there. The records of exploring are
   now those of the bands with more.
@@ -193,6 +196,9 @@ numbers that older documents and results name, are kept by pull request 66:
 
 ### Fixed
 
+- `GuardReport.absorb` took on nothing from a `GuardReport`, which the results of `networks` hold, and
+  said nothing: a report could stay trusted over a failed step. It takes a report and its plain data
+  (C43 in `docs/CASE_LOG.md`).
 - `networks.explore_network` built the states and bands of the lower face
   (`side="bottom"`) above the slab: `realize_network` and `network_bands` had to be told
   `normal=-1.0`, and it had no way to. A network now knows its side (`ReactionNetwork.normal`), and
