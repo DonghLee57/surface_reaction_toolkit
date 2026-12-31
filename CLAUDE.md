@@ -35,8 +35,8 @@
   - one commit on `main` for each pull request: merge with
     `gh pr merge N --squash`, never `--merge` or `--rebase`; its subject is
     the title of the pull request, and its message keeps the trailer below;
-  - never delete the branch `archive/history-before-2026-12-30`: it holds the
-    commits that the documents, `msdep` and earlier results name;
+  - the commits before 2026-12-30, which the documents, `msdep` and earlier
+    results name, are on no branch: `git fetch origin refs/pull/66/head`;
   - never bare `git stash`;
   - never `git add -A` on a shared checkout;
   - commit trailer `Assisted-by: Claude Code, <model> (<scope>)`, never

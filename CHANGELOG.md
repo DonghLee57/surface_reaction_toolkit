@@ -3,8 +3,8 @@
 ## Unreleased (0.2.0)
 
 The commits of `main` were grouped into twelve on 2026-12-30. The ones before, with the
-numbers that older documents and results name, are on the branch
-`archive/history-before-2026-12-30`. A pull request is one commit from now on.
+numbers that older documents and results name, are kept by pull request 66:
+`git fetch origin refs/pull/66/head`. A pull request is one commit from now on.
 
 ### Added
 
@@ -120,8 +120,8 @@ numbers that older documents and results name, are on the branch
 - The scope in writing: thermochemistry, rates, Monte Carlo and deposition cycles belong to
   `msdep`, a package built on this one (`docs/MSDEP_HANDOFF.md`, `tests/test_scope.py`).
   Monte Carlo and deposition cycles were in the repository between releases and are now in
-  `msdep`; the version from here is at commit `d027391`, on the branch
-  `archive/history-before-2026-12-30`.
+  `msdep`; the version from here is at commit `d027391`, which
+  `git fetch origin refs/pull/66/head` brings.
 - `networks.decomposition_network`: how the ligands of a precursor on a surface break by
   heat, each edge named for its mechanism (`reactions.decomposition_families`: beta-H and
   beta-alkyl elimination, alpha-H abstraction, metallaziridines, elimination from the third
