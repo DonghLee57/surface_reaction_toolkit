@@ -21,9 +21,9 @@ and process simulation.
 In `msdep`, as the subpackage `msdep.offlattice` (since 2026-12-27).  It was in srxnkit for
 a short time and never released; that version stays at commit `d027391`, for whoever builds
 another package.  `main` does not hold it: its commits were grouped on 2026-12-30, and the
-ones before are on the branch `archive/history-before-2026-12-30`:
+ones before are kept by pull request 66:
 
-    git fetch origin archive/history-before-2026-12-30
+    git fetch origin refs/pull/66/head
     git show d027391:srxnkit/surfaces/gcmc.py
 
 | In `msdep` | At `d027391` | Holds |
@@ -43,7 +43,7 @@ below; when one of these names changes, `msdep` has to follow.
 
 ## How it came about
 
-For whoever goes on from here.  All are on `archive/history-before-2026-12-30`; `git show` with
+For whoever goes on from here.  `git fetch origin refs/pull/66/head` brings all of them; `git show` with
 the commit gives the description, and for a merge `git diff COMMIT^1 COMMIT` what changed.
 
 | Commit | Pull request | What it did |
