@@ -45,9 +45,11 @@ def test_the_report_ranks_by_severity_then_kelvin():
 def test_a_verdict_round_trips_through_its_dict_and_absorb_keeps_severity():
     v = _v(Severity.FAIL, interpretation="why", blind_to="what", defect_class="K1")
     assert Verdict.from_dict(v.to_dict()) == v
-    child = GuardReport("child").add(v).to_dict()
-    parent = GuardReport("parent").absorb({"guards": child}, "relax")
-    assert not parent.trusted and parent.verdicts[0].detail.startswith("[relax]")
+    child = GuardReport("child").add(v)
+    for given in ({"guards": child.to_dict()}, {"guards": child}, child):
+        parent = GuardReport("parent").absorb(given, "relax")
+        assert not parent.trusted and parent.verdicts[0].detail.startswith("[relax]")
+    assert not child.verdicts[0].detail.startswith("[relax]")
     assert GuardReport("p").absorb("not an artifact").verdicts == []
 
 
