@@ -78,6 +78,17 @@ true only when every check of its `verdict` passed.  `mechanism_tag` is one of
 `export.msdep_handoff.MECHANISMS`; one without a name there is `other`, with its name in
 `mechanism_detail`.  `ts_xyz_path` is relative to the folder the request was read from.
 
+Two channels came later: `desorption` and `diffusion`.  A step between sites has
+`origin_site`, `target_site` and `jump_vector_A`, and its `degeneracy_sigma` is given, not counted
+from bonds; a diffusion step without them is refused.  One with `barrierless: true` has no saddle:
+`E_elec_ts_eV` is then the higher of its two ends and `n_imag_ts` is empty.  A loader has to read
+that field before it asks for one imaginary mode.  Older files are read as before.
+
+`export.write_event_catalog` writes such a file from an `export.TransitionStore`, the folder where
+`measure_transition`, `measure_approach` and `measure_network` (the steps of an explored network,
+each checked again from its saddle) keep what they computed, failures with their reason
+included.  Only trusted records go in; the names of the ones left out are returned.
+
 ## What to import
 
 | For | Import |

@@ -71,6 +71,7 @@ These have their own output, described in each:
 | [studies/ligand_images](studies/ligand_images/README.md) | first images of real complexes, three ways |
 | [studies/saddle_search_cost](studies/saddle_search_cost/README.md) | evaluations a saddle takes: searches on the surface itself, on a Gaussian process and on three linear surrogates |
 | [studies/tma_on_alumina](studies/tma_on_alumina/README.md) | Al(CH3)3 on hydroxylated alumina: steps found by force-biased walks, and barriers written as a hand-off file; needs `sevennet` |
+| [studies/transition_learning](studies/transition_learning/README.md) | hops, exchanges, dimers, adsorption and desorption on nine metal surfaces, computed in rounds that a learned barrier model chooses; one catalog of all |
 
 ## Not shown yet
 

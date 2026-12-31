@@ -35,6 +35,7 @@
                 with few calls of a costly calculator
     tfmc        :func:`force_bias_walk`, a walk that changes bonds in few evaluations, and
                 :func:`collect_rearrangements`, the pairs of minima any walk went through
+    transition_features  descriptors of a transition from its two ends, and a guessed saddle
     structure_match  :func:`match_structures`: whether two structures are one,
                 moved, turned and renumbered, and if not, why
 
@@ -63,6 +64,7 @@ if TYPE_CHECKING:
         structure_match,
         surrogate_path,
         tfmc,
+        transition_features,
         verify,
         vibrations,
     )
@@ -98,6 +100,11 @@ if TYPE_CHECKING:
     from .structure_match import StructureMatch, match_structures
     from .surrogate_path import surrogate_transition_state
     from .tfmc import ForceBiasSettings, collect_rearrangements, force_bias_walk
+    from .transition_features import (
+        guessed_saddle,
+        saddle_place,
+        transition_descriptors,
+    )
     from .verify import classify_stationary_point, descend_and_match
     from .vibrations import modes_from_calculator
 
@@ -118,6 +125,7 @@ __getattr__, __dir__ = on_demand(__name__, {
                "relax_to_minimum"),
     "structure_match": ("StructureMatch", "match_structures"),
     "surrogate_path": ("surrogate_transition_state",),
+    "transition_features": ("guessed_saddle", "saddle_place", "transition_descriptors"),
     "tfmc": ("ForceBiasSettings", "collect_rearrangements", "force_bias_walk"),
     "verify": ("classify_stationary_point", "descend_and_match"),
     "vibrations": ("modes_from_calculator",),
@@ -153,6 +161,7 @@ __all__ = [
     "find_saddle",
     "force_bias_walk",
     "gas_phase",
+    "guessed_saddle",
     "isolated",
     "load_umlip",
     "match_structures",
@@ -165,12 +174,15 @@ __all__ = [
     "relaxed_molecule",
     "resolve_active",
     "rigid_kind",
+    "saddle_place",
     "search",
     "spin_coverage",
     "structure_match",
     "surrogate_path",
     "surrogate_transition_state",
     "tfmc",
+    "transition_descriptors",
+    "transition_features",
     "unwrap_to",
     "verify",
     "vibrations",

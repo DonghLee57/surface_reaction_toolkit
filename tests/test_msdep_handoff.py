@@ -131,3 +131,15 @@ def test_the_file_has_the_keys_agreed_on_and_no_flag_is_lost():
     assert third["mechanism_tag"] in MECHANISMS and third["Ea_fwd_eV"] is None
     made["reactions"][1]["converged"] = made["reactions"][1]["verdict"]["converged"] = True
     assert any("check that failed" in p for p in validate_handoff(made))
+
+
+def test_a_heavy_atom_has_a_soft_imaginary_mode():
+    """A mode of a verified saddle counts from the floor it was verified with (F164)."""
+    step = dict(step_id="hop", channel="diffusion", mechanism_tag="other", level_of_theory="EMT",
+                provenance="test", E_elec_is_eV=0.0, E_elec_ts_eV=0.16, E_elec_fs_eV=0.0,
+                dZPE_eV=0.0, vib_is_cm_inv=[60.0], vib_ts_cm_inv=[-38.0, 70.0],
+                vib_fs_cm_inv=[60.0], saddle_fmax_eV_A=0.01, connectivity_ok=True,
+                endpoint_relaxed=True)
+    assert step_record({**step, "imaginary_floor_cm_inv": 8.07})["converged"]
+    # without the floor of a verification a mode this soft may be noise
+    assert step_record(step)["n_imag_ts"] == 0

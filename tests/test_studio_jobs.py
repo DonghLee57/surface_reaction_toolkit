@@ -144,7 +144,8 @@ def test_a_step_that_is_refused(step, message):
 
 
 def test_the_catalog_says_what_the_library_takes():
-    assert tuple(TASKS["export_handoff"]["parameters"]["channel"]["enum"]) == CHANNELS
+    # a diffusion step needs the two sites, which a path of a workflow does not know
+    assert {*TASKS["export_handoff"]["parameters"]["channel"]["enum"], "diffusion"} == {*CHANNELS}
     assert tuple(TASKS["export_handoff"]["parameters"]["mechanism_tag"]["enum"]) == MECHANISMS
     assert set(CALCULATORS) == set(BACKENDS)
     catalog = json.loads(json.dumps(task_catalog(), allow_nan=False))

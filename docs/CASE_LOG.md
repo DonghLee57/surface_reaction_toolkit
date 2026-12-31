@@ -1128,3 +1128,15 @@ for all of the 4 wrong ones.
   gases, may hold such states; none was in those with one precursor and the known kinds of step.
 - **Not changed**: `closed_shell` itself, the gas-phase networks, and that Al(CH3) with an even number of
   electrons may leave.
+
+## C45: transitions on metals found, computed and learned from
+
+| No. | Where | What went wrong | Cause | What was done | Held by | State |
+|---|---|---|---|---|---|---|
+| F164 | `export.msdep_handoff`, Pt hopping on Pt(111) with EMT | the saddle, verified with one imaginary mode, was handed on as one with none, and the step as not converged | found: modes above -50 cm^-1 were taken for noise whatever the verification said; a heavy atom on a flat way has a softer one | `path_fields` hands on the floor the saddle was verified with, and `step_record` counts from it; without one the bound is as before | `test_a_heavy_atom_has_a_soft_imaginary_mode` | fixed |
+| F165 | `surfaces.approach_profile`, metal atoms leaving metals with EMT | 31 of 83 adsorptions seemed to have a barrier of 1 to 5 meV | found: the slab went back to its own shape evenly over the whole way, and was still bent when the atom was gone | the slab is let go sooner as well, and the way of the least rise counts; the tolerance of 1 meV is as it was. All 83 are without a barrier | `test_a_slab_that_stays_bent_is_not_taken_for_a_barrier` | fixed |
+| F166 | `export.measure_transition`, "O-H breaks" and "N-H breaks" on six metals | a trusted record of a bond breaking in which none broke | found: with EMT both molecules fall apart while the start is relaxed, so both ends had the bonds of the end | `breaks` names the pairs; when the relaxed ends do not differ in them the record fails as `other_step`, and ends that came to one minimum as `same_minimum`, before any search | `test_a_step_is_what_its_relaxed_ends_say` | fixed |
+
+- **F165 and F166** were in code of this case, before it was merged; F164 was in the library before.
+- **EMT for bonds of molecules**: C-O and C-N stay whole on a metal, but the reaction energy of breaking them is below 0.03 eV,
+  which is not physical. The bonds that break in the study are those of metal dimers.
