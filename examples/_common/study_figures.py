@@ -25,7 +25,7 @@ METHODS = {"CI-NEB": "CI-NEB", "band+eigenvector": "loose band, then eigenvector
 
 def to_results(fig, study: str, name: str) -> Path:
     """The figure as a small bitmap in the results of the study."""
-    target = EXAMPLES / study / "results" / "figures" / f"{name}.png"
+    target = EXAMPLES / "studies" / study / "results" / "figures" / f"{name}.png"
     target.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as folder:
         large = Path(folder, "large.png")

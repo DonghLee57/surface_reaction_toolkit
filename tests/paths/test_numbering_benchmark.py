@@ -1,5 +1,5 @@
 """Ligands of five real complexes that would cross their metal, renumbered at
-random (``examples/ligand_images``).
+random (``examples/studies/ligand_images``).
 
 What is known beforehand: which bonds the step changes, that nothing may pass
 through a metal or another ligand, and, for a molecule that only turned, how
@@ -19,7 +19,7 @@ pytest.importorskip("scipy")
 
 from srxnkit.paths import image_report, ligand_images, match_ligands
 
-EXAMPLE = Path(__file__).resolve().parents[2] / "examples" / "ligand_images"
+EXAMPLE = Path(__file__).resolve().parents[2] / "examples" / "studies" / "ligand_images"
 #: the turn of each case that is only one, degrees
 TURN_DEG = {"mo_ntbu2_nme2_2": 180, "zr_cp_nme2_3": 160,
             "co_amidinate_2": 180, "al_acac_3": 140}

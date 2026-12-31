@@ -1,5 +1,5 @@
 """Saddles found on a surrogate, against roots of the analytic gradient; the comparison
-with bands over many starts is ``examples/saddle_search_cost/bench_surrogate_ts.py``."""
+with bands over many starts is ``examples/studies/saddle_search_cost/bench_surrogate_ts.py``."""
 
 from __future__ import annotations
 

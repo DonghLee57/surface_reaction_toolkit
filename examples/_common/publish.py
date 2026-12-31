@@ -1,6 +1,6 @@
 """Put what an example computed where a reader of the repository sees it.
 
-    python examples/01_slab_sites_and_coordination/run.py --out OUT
+    python examples/surfaces/slabs_and_sites/run.py --out OUT
     python examples/_common/publish.py OUT [OUT ...]
 
 ``OUT`` stays out of the repository.  From it ``results/`` beside ``run.py`` gets the summary

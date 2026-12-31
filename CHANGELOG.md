@@ -55,13 +55,13 @@ numbers that older documents and results name, are kept by pull request 66:
   Cartesian coordinates or inverse distances, alone or on top of a cheap potential, and a
   search for a saddle on it, a band and then a saddle walk, that computes one structure a
   round. `atoms.surrogate_transition_state` for ASE structures.
-  `examples/saddle_search_cost/bench_surrogate_ts.py`, `docs/surrogate_ts_report.md`.
+  `examples/studies/saddle_search_cost/bench_surrogate_ts.py`, `docs/surrogate_ts_report.md`.
 - `surrogate.SurrogateModel`, what every learned surface has, and three linear ones beside the
   Gaussian process: random Fourier features, splines and products of coordinates, and a
   correction of the last layer of a cheap network. `surrogate_saddle_search(model=...)`
-  takes any of them. `examples/saddle_search_cost/compare_ts_methods.py`,
+  takes any of them. `examples/studies/saddle_search_cost/compare_ts_methods.py`,
   `docs/surrogate_ts_benchmark_report.md`.
-- `examples/lit_01` to `lit_05`: published counts, buried volumes, mechanisms and barriers
+- `examples/literature`: published counts, buried volumes, mechanisms and barriers
   beside those of srxnkit, with the source of every expected value
   (`docs/BENCHMARKS.md`, tier 3).
 - `export.msdep_handoff`: computed surface steps and the room of surface species as one
@@ -69,8 +69,9 @@ numbers that older documents and results name, are kept by pull request 66:
   `mechanism_tag` is one of `MECHANISMS`; `path_fields` takes a computed band.
 - `atoms.force_bias_walk` (tfMC, two distributions) and `atoms.collect_rearrangements`: a
   search for steps nobody named, each change of bonds kept as a pair of minima.
-  `examples/tfmc_tma_al2o3_poc.py` compares it with molecular dynamics.
-- `examples/08` to `10`: saddles on a surrogate and force-biased walks, sterics with the
+  `examples/studies/tma_on_alumina/force_bias_walk.py` compares it with molecular dynamics.
+- `barriers/surrogate_and_force_bias`, `surfaces/sterics_and_blocking` and
+  `running/studio_workflows` in `examples`: saddles on a surrogate and force-biased walks, sterics with the
   hand-off file, and workflows without a browser.
 - `explore_network`, `explore_gas_network` and their stages go on past a state or band that
   raises (`network.computed`), keep each in `workdir` as it is done, and take a run up again
@@ -144,6 +145,9 @@ numbers that older documents and results name, are kept by pull request 66:
 
 ### Changed
 
+- The examples are in folders that follow the library, `surfaces`, `barriers`, `networks`,
+  `running`, `literature` and `studies`, and are named after what they compute, without numbers.
+  `examples/README.md` lists them, and what none of them shows yet.
 - `export.path_degeneracy` counts the equivalent ways of a step without listing them: the same
   numbers in 171 cases, in 0.5 s where it took 4.4 s; up to 100 times faster on a slab.
 - `numerics.ordered_pairs` takes the place of `paths.ligand_ways.bond_set`, which is gone, and of
@@ -230,7 +234,7 @@ numbers that older documents and results name, are kept by pull request 66:
   `network.clean_surface`, `network.reactants`, `network.refined_ends`, `mlip.spin_coverage`
   of a calculator known to have no spin, and `relaxation.minima` when the lowest structure is
   no minimum. Of a step joined by `connected_path` the chain is judged, not the first band.
-  Stored results of `lit_04` and `lit_05` were judged again: four are no longer trusted.
+  Stored results of `literature/metal_surface_barriers` and `literature/deposition_barriers` were judged again: four are no longer trusted.
 - `GuardReport.trusted` is false, and `worst` of its record `None`, when nothing was checked;
   `GuardReport.checked`. A `connected_path` stopped before its end had said `trusted: true`.
 - `atoms.find_saddle` with one of `initial` and `final` asks for that one only, and of two ends
@@ -338,7 +342,7 @@ numbers that older documents and results name, are kept by pull request 66:
   parent's with `embed_graph`, `state_of` reads a structure back, and
   `network_structures` gives every state its start, nothing relaxed;
   `exchange` builds the structures of one ligand exchange. Example:
-  `examples/half_reaction_network`, DIPAS on hydroxylated SiO2.
+  `examples/studies/aminosilane_on_silica`, DIPAS on hydroxylated SiO2.
 - `srxnkit.networks`: a reaction network generated, computed and drawn.
   `realize_network` builds every state from its parent's relaxed structure
   and relaxes it, giving a state whose graph does not survive an infinite
@@ -351,7 +355,7 @@ numbers that older documents and results name, are kept by pull request 66:
   the separated molecules, ARTn coverage with a Good-Turing estimate of what
   is unseen. A step's rate is passed in as a function of the relaxed
   endpoints and saddle. `drawings` draws states and routes as structural
-  formulas (the `draw` extra). Example: `examples/gas_ligand_exchange`,
+  formulas (the `draw` extra). Example: `examples/studies/gas_ligand_exchange`,
   Mo(NtBu)2(NMe2)2 and CPME.
 - `srxnkit.paths.saddle_from_band`: from a band to the saddle that joins its
   ends. A band across which a bond jumps between two images is refined there;
@@ -368,7 +372,7 @@ numbers that older documents and results name, are kept by pull request 66:
   in them; `ligand_images` turns the molecule as a whole and each ligand about
   the metal with all of its donors, chelates and rings included, and leads
   ligands past each other; `image_report` measures any images, between them as
-  well. `examples/ligand_images` compares numberings and image generators on
+  well. `examples/studies/ligand_images` compares numberings and image generators on
   five complexes.
 - `srxnkit.surfaces`: surface states. One `Site` record for a top, bridge
   or hollow site (`adsorption_sites`, grouped into orbits by the slab's layer

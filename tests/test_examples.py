@@ -30,7 +30,8 @@ from srxnkit.graphs import read_roles
 FOLDER = Path(__file__).parents[1] / "examples"
 EXAMPLES = sorted(FOLDER.rglob("*.py"))
 #: those that write the files ``examples/README.md`` lists
-NUMBERED = sorted(p.name for p in FOLDER.iterdir() if re.match(r"(lit_)?\d\d_", p.name))
+CHECKED = sorted(p.parent.relative_to(FOLDER).as_posix() for p in FOLDER.glob("*/*/run.py")
+                 if p.parts[-3] != "studies")
 
 
 class NoForces(Calculator):
@@ -63,7 +64,7 @@ def test_no_function_replaces_another_of_its_name(path):
 
 
 def test_ligand_images_are_compared_and_drawn(monkeypatch, tmp_path):
-    run = example("ligand_images/compare.py", monkeypatch, tmp_path)
+    run = example("studies/ligand_images/compare.py", monkeypatch, tmp_path)
     monkeypatch.setattr(sys, "argv", ["compare.py", "--case", "3"])
     # a numbering that tears bonds takes minutes to follow
     monkeypatch.setattr(run, "NUMBERINGS", {"by path": run.NUMBERINGS["by path"]})
@@ -78,7 +79,7 @@ def test_ligand_images_are_compared_and_drawn(monkeypatch, tmp_path):
 def exchange(monkeypatch, tmp_path):
     """The gas exchange example with its two molecules built."""
     pytest.importorskip("rdkit")
-    run = example("gas_ligand_exchange/run.py", monkeypatch, tmp_path)
+    run = example("studies/gas_ligand_exchange/run.py", monkeypatch, tmp_path)
     monkeypatch.setattr(run, "calculator", NoForces)
     run.build(argparse.Namespace())
     return run
@@ -100,7 +101,7 @@ def test_the_gas_network_is_relaxed_and_its_states_listed(exchange, tmp_path):
 @pytest.mark.slow
 def test_the_half_reaction_network_passes_its_checks(monkeypatch, tmp_path):
     pytest.importorskip("matplotlib")
-    run = example("half_reaction_network/run.py", monkeypatch, tmp_path)
+    run = example("studies/aminosilane_on_silica/run.py", monkeypatch, tmp_path)
     run.main()                                   # exits when a check of its own fails
     assert len(list((tmp_path / "states").glob("*.extxyz"))) == 8
     assert "FAIL" not in (tmp_path / "verification.md").read_text(encoding="utf-8")
@@ -116,9 +117,12 @@ def numbers(value):
         yield value
 
 
-def test_there_are_ten_numbered_examples_and_five_from_the_literature():
-    assert len(NUMBERED) == 15
-    assert sum(n.startswith("lit_") for n in NUMBERED) == 5
+def test_the_overview_lists_every_example_and_only_these():
+    assert len(CHECKED) >= 15
+    text = (FOLDER / "README.md").read_text(encoding="utf-8")
+    there = {p.parent.relative_to(FOLDER).as_posix() for p in FOLDER.glob("*/*/*.py")}
+    assert set(re.findall(r"^\| \[([\w/]+)\]\(\1/README\.md\)", text, re.MULTILINE)) == there
+    assert all((FOLDER / name / "README.md").is_file() for name in there)
 
 
 def published_counts(results):
@@ -171,23 +175,25 @@ def published_deposition(results):
     assert rings["TMA_OH_methane"] == rings["DIPAS_OH_amine"] == 4
 
 
-PUBLISHED = {"lit_01": published_counts, "lit_02": published_volumes,
-             "lit_03": published_mechanisms, "lit_04": published_metal_barriers,
-             "lit_05": published_deposition}
+PUBLISHED = {"literature/slab_and_site_counts": published_counts,
+             "literature/buried_volumes": published_volumes,
+             "literature/reaction_mechanisms": published_mechanisms,
+             "literature/metal_surface_barriers": published_metal_barriers,
+             "literature/deposition_barriers": published_deposition}
 
 
 def test_what_the_readmes_show_is_what_was_published(monkeypatch):
     """The text between the markers comes from the summary, and every figure is there."""
     monkeypatch.syspath_prepend(str(FOLDER / "_common"))
     publish = importlib.import_module("publish")
-    for name in NUMBERED:
+    for name in CHECKED:
         summary = (FOLDER / name / "results/summary.md").read_text(encoding="utf-8")
         found = publish.MARKED.findall((FOLDER / name / "README.md").read_text(encoding="utf-8"))
         assert len(found) == 1, name
         _, figure, heading, columns, text, _ = found[0]
         assert text == publish.shown(summary, figure, heading, columns or None), name
         assert "All checks passed: **yes**" in summary, name
-    for page in [*FOLDER.rglob("results/summary.md"), *FOLDER.glob("*/README.md")]:
+    for page in [*FOLDER.rglob("results/summary.md"), *FOLDER.glob("*/*/README.md")]:
         for link in re.findall(r"!\[[^\]]*\]\(([^)]+)\)", page.read_text(encoding="utf-8")):
             assert (page.parent / link).is_file(), f"{page}: {link}"
     wide = "| a | trusted |\n|---|---|\n| 1 | no |"
@@ -195,8 +201,8 @@ def test_what_the_readmes_show_is_what_was_published(monkeypatch):
         publish.with_columns(wide, "a")
 
 
-@pytest.mark.parametrize("name", NUMBERED)
-def test_a_numbered_example_runs_and_writes_its_files(name, tmp_path):
+@pytest.mark.parametrize("name", CHECKED)
+def test_an_example_runs_and_writes_its_files(name, tmp_path):
     pytest.importorskip("matplotlib")
     out = tmp_path / "out"
     done = subprocess.run(
@@ -222,14 +228,15 @@ def test_a_numbered_example_runs_and_writes_its_files(name, tmp_path):
     results = json.loads((out / "data/results.json").read_text(encoding="utf-8"),
                          parse_constant=refuse)
     assert results["trusted"] is True and results["verdicts"]
-    PUBLISHED.get(name[:6], lambda _: None)(results)
+    PUBLISHED.get(name, lambda _: None)(results)
     found = list(numbers(results))
     assert found and all(map(math.isfinite, found))
     with (out / "data/table.csv").open(encoding="utf-8", newline="") as file:
         assert len(list(csv.reader(file))) > 1
 
     # none cut short, and no adsorbate in pieces
-    relaxed = {"02": "relaxed", "06": "states"}.get(name[:2])
+    relaxed = {"surfaces/adsorption_and_coverage": "relaxed",
+               "running/parallel_speed": "states"}.get(name)
     if relaxed:
         assert results[relaxed]
         for row in results[relaxed]:
@@ -249,11 +256,11 @@ def test_a_numbered_example_runs_and_writes_its_files(name, tmp_path):
     for path in structures:
         images = read(out / path, ":")
         assert images and all(len(atoms) for atoms in images)
-        if name.startswith("04"):
+        if name == "networks/half_reaction_with_inhibitor":
             assert all(read_roles(atoms).of("inhibitor") for atoms in images)
 
 
-@every("name", NUMBERED)
+@every("name", CHECKED)
 def test_every_name_in_a_readme_exists(name):
     text = (FOLDER / name / "README.md").read_text(encoding="utf-8")
     names = set(re.findall(r"`(srxnkit(?:\.\w+)+)", text))
