@@ -1,7 +1,7 @@
 # Transition states on a Gaussian process
 
 What `srxnkit.surrogate` computes, what was measured with it, and where it falls short.
-Every number here is from `examples/saddle_search_cost/bench_surrogate_ts.py`; section 4 says how to repeat it.
+Every number here is from `examples/studies/saddle_search_cost/bench_surrogate_ts.py`; section 4 says how to repeat it.
 
 ## Summary
 
@@ -124,8 +124,8 @@ The check cannot replace the descents.  They are made by `atoms.surrogate_transi
 
 ## 4. How it was measured
 
-    python examples/saddle_search_cost/bench_surrogate_ts.py --group GROUP --json FILE
-    python examples/saddle_search_cost/bench_surrogate_ts.py --tables FILE
+    python examples/studies/saddle_search_cost/bench_surrogate_ts.py --group GROUP --json FILE
+    python examples/studies/saddle_search_cost/bench_surrogate_ts.py --tables FILE
 
 Python 3.11, one thread a process.  **All seconds were taken under load**: two or three processes of this
 benchmark or the tests, and three computations of others on the same computer.  Numbers of calls do not depend on

@@ -1,4 +1,4 @@
-"""What the ``lit_*`` examples compare with, and how much of each source was read.
+"""What the examples of ``literature`` compare with, and how much of each source was read.
 
 A value of a source stands in the example that uses it, beside the key it has here.
 ``READ`` says where the value was seen: in the paper, in its abstract, or in another

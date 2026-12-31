@@ -312,7 +312,7 @@ and its state keys, and the first images of a band.
 
 ## Tier 3: against the literature
 
-`examples/lit_01` to `lit_05`. The expected values are of papers, of the tests of another
+`examples/literature`. The expected values are of papers, of the tests of another
 program, or exact; none was made with srxnkit. `examples/_common/literature.py` says of
 every source what was read of it: the paper, its abstract, or a document that quotes it.
 
@@ -350,8 +350,8 @@ test, since the rule was changed with the answers known.  What is missing and wh
 
 | Set | Published | Example |
 |---|---|---|
-| H2 + Cu(111), CH4 + Pt(111), CH4 + Ni(111), N2 + Ru(0001) | SBH17, 2023 | `lit_04` |
-| Al(CH3)3 + OH, H2O + AlCH3, aminosilane + Si-OH, SiH4 and Si2H6 + Si(100) | seven values or ranges of five sources; none for Si2H6 or for H2 from the aminosilane | `lit_05` |
+| H2 + Cu(111), CH4 + Pt(111), CH4 + Ni(111), N2 + Ru(0001) | SBH17, 2023 | `literature/metal_surface_barriers` |
+| Al(CH3)3 + OH, H2O + AlCH3, aminosilane + Si-OH, SiH4 and Si2H6 + Si(100) | seven values or ranges of five sources; none for Si2H6 or for H2 from the aminosilane | `literature/deposition_barriers` |
 
 Computed on a workstation with 7net (`computed.json` of each example), in eV:
 
@@ -375,8 +375,8 @@ not the search. The saddle found for Si2H6 leads to the product both ways and is
 **Three barriers of this table are not trusted** by the rule that both descents reach the two
 ends given: CH4 + Ni(111) and the loss of the amine reach one, N2 + Ru(0001) none. They were
 stored as `trusted: true`, when a missed end was only a warning; `computed.json` now has what
-the `reached` stored with them says, and its energies are as they were. The READMEs of `lit_04`
-and `lit_05` say where the descents went.
+the `reached` stored with them says, and its energies are as they were. The READMEs of `literature/metal_surface_barriers`
+and `literature/deposition_barriers` say where the descents went.
 
 The tests run only the first stage of these two: the ends, the first images and the
 published saddles as structures. The barriers need a potential that CI does not have.

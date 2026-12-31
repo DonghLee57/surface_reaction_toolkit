@@ -178,7 +178,7 @@ O at higher coverage, spin, comparison with DFT.
 ## C03. Ligands crossing their metal
 
 Eight pairs of structures of five complexes (37 to 55 atoms) in
-`examples/ligand_images`: Ti(NMe2)4, Mo(NtBu)2(NMe2)2, CpZr(NMe2)3,
+`examples/studies/ligand_images`: Ti(NMe2)4, Mo(NtBu)2(NMe2)2, CpZr(NMe2)3,
 Co(amidinate)2, Al(acac)3.  The question is geometric: is the start of a band
 free of crossings?
 
@@ -277,7 +277,7 @@ routine: bonded pairs pulled to their covalent distance, pairs two bonds
 apart to a tetrahedral angle, every other pair pushed to 1.4 times the
 covalent distance.  `embed_graph` replaces it.  Two networks to depth 2,
 eight states each, nothing relaxed: TiCl4 on two hydroxyls of a frozen
-Al(111) slab, and DIPAS on hydroxylated SiO2 (`examples/half_reaction_network`).
+Al(111) slab, and DIPAS on hydroxylated SiO2 (`examples/studies/aminosilane_on_silica`).
 A contact is measured over its van der Waals distance, bonded and 1-3 pairs
 left out.
 
@@ -322,7 +322,7 @@ suspicion, no calculator involved.
 | F46 | site directions | H2 on fcc(111): 27 arrangements per surface atom in a 1x1 cell, 36 from 3x3 on; hcp(0001) 30 of 36, bcc(110) 33 of 34; names with an `x` (no site there) in 1x1 cells of all five surfaces tried | found: `site_azimuths` and the candidate names took one image of each site, the rounded one; in a small cell several are equally near, in a skewed one the rounded one need not be nearest | all images up to two lattice vectors away (`in_plane_images`) | `test_the_candidates_do_not_depend_on_the_size_of_the_cell` | fixed: the same from 1x1 to 4x4 |
 | F47 | ARTn descents | `explore_network` relaxed the descents with the default settings, whatever it was given | found: `settings` not passed on; the gas version does | passed on | `test_the_relaxation_settings_reach_the_descents_of_artn` | fixed |
 | F48 | ligand exchange | AlCl3 beside an O-H across a cell edge was put on the O 11 degrees above the surface, 57 when both lie inside the cell | found: plain differences of positions in `product_structure` and `band_end_structure` | shortest periodic images; no atom is taken across the cell between the band's ends | `test_an_exchange_across_a_cell_edge_is_the_one_inside_the_cell` | fixed |
-| F49 | example | `examples/gas_ligand_exchange/run.py build` stopped with a `TypeError` | found: two functions named `_methyl`, the later replacing the first | the first renamed | `test_no_function_replaces_another_of_its_name` | fixed; later stages not run |
+| F49 | example | `examples/studies/gas_ligand_exchange/run.py build` stopped with a `TypeError` | found: two functions named `_methyl`, the later replacing the first | the first renamed | `test_no_function_replaces_another_of_its_name` | fixed; later stages not run |
 
 ## C07: the answers to F09 and F13 in the search every caller uses
 
@@ -509,7 +509,7 @@ allyl-PdCl, which let a carbon beside the metal keep an unpaired electron.
 
 ## C14: the time the library itself takes
 
-Profiles of the test suite and of `examples/half_reaction_network` (336 atoms, 96
+Profiles of the test suite and of `examples/studies/aminosilane_on_silica` (336 atoms, 96
 symmetry operations), with EMT and toy potentials.  Results are the same as
 before; the state keys are equal text for text.
 
@@ -580,7 +580,7 @@ bit for bit.
 | Where | Cost found | Change | Before, s | After, s |
 |---|---|---|---|---|
 | `enumerate_network`, families and `BondChange` | pi regions walked from every atom; colors hashed again; every edited state checked and its neighbors counted anew | the short atoms of a state once; colors kept by neighborhood; an edit carries over what it leaves alone | 42.4 | 20.2 |
-| `examples/half_reaction_network` | the shortest image, one pair at a time, for the figures | one call | 30.0 | 13.4 |
+| `examples/studies/aminosilane_on_silica` | the shortest image, one pair at a time, for the figures | one call | 30.0 | 13.4 |
 | `embed_graph`, 8 states on a slab | the energy of the springs, 19000 times | by component, one sum | 2.1 | 1.6 |
 | `match_ligands`, two complexes | rotations one by one | an array of angles at once | 4.5 | 3.9 |
 | `find_adsorption_sites`, four 2x2 slabs | spread evenly | none | 0.16 | 0.15 |
@@ -722,7 +722,7 @@ and ethylene with a model that keeps them whole.
 | F101 | `relax_candidates` with coverages, as first extended | a second call did not find the files the first had written | found: the name of an arrangement, `O@top1+O@top1`, was in the file's name, and ASE reads what follows `@` as the number of a structure in the file | `@` is replaced, and a name cut to 80 characters: that of sixteen O is 159 | `test_arrangements_relax_and_equal_minima_are_merged`, `test_a_full_layer_has_a_file_name_that_fits` | fixed |
 
 - **EMT tears molecules**: CO on Cu(100) came apart and ethylene lost H. It has no
-  parameters for bonds inside a molecule. Example 02 relaxes O with it, not molecules.
+  parameters for bonds inside a molecule. `examples/surfaces/adsorption_and_coverage` relaxes O with it, not molecules.
 
 ## C23: processes for work that is done sooner without them
 
@@ -785,7 +785,7 @@ of scope; code, tests and example are at commit `d027391`, the rules in
 ## C26: ligands of a bound precursor falling apart
 
 Zr(NEtMe)3, Al(CH3)2 and Ti(OiPr)3 on the oxygen of (HO)3Si-O-, the cluster held
-(`examples/07_intraligand_decomposition`).  Potential for the bands: 7net-nano-6.0.
+(`examples/networks/ligand_decomposition`).  Potential for the bands: 7net-nano-6.0.
 
 | No. | Where | What went wrong | Cause | What was done | Held by | State |
 |---|---|---|---|---|---|---|
@@ -820,7 +820,7 @@ Zr(NEtMe)3, Al(CH3)2 and Ti(OiPr)3 on the oxygen of (HO)3Si-O-, the cluster held
 
 ## C27: barriers of the literature, by two potentials
 
-H2 + Cu(111) of SBH17 (`examples/lit_04_sbh17_metal_barriers`), 18 atoms, the slab held:
+H2 + Cu(111) of SBH17 (`examples/literature/metal_surface_barriers`), 18 atoms, the slab held:
 band and saddle with 7net-nano, then `refine_barrier_with_calculator` with 7net-omni (`mpa`).
 
 | No. | Where | What went wrong | Cause | What was done | Held by | State |
@@ -830,7 +830,7 @@ band and saddle with 7net-nano, then `refine_barrier_with_calculator` with 7net-
 
 ## C28: saddles on a Gaussian process
 
-Model surfaces and metal adatoms (EMT), `examples/saddle_search_cost/bench_surrogate_ts.py`; the numbers are
+Model surfaces and metal adatoms (EMT), `examples/studies/saddle_search_cost/bench_surrogate_ts.py`; the numbers are
 in `docs/surrogate_ts_report.md`.
 
 | No. | Where | What went wrong | Cause | What was done | Held by | State |
@@ -853,7 +853,7 @@ Every task of `srxnkit.studio.runner` on small cells (Cu, Pt, EMT).
 ## C30: Al(CH3)3 on hydroxylated alumina, hand-off and force-biased walks
 
 Clusters of 24 atoms; walks and bands with 7net-nano, saddles with 7net-omni
-(`examples/tma_al2o3_handoff.py`, `examples/tfmc_tma_al2o3_poc.py`).
+(`examples/studies/tma_on_alumina/handoff.py`, `examples/studies/tma_on_alumina/force_bias_walk.py`).
 
 | No. | Where | What went wrong | Cause | What was done | Held by | State |
 |---|---|---|---|---|---|---|
@@ -907,7 +907,7 @@ after it, with the system known.
 
 ## C34: what `trusted` said of results its own verdicts denied
 
-Found by reading every verdict that is a warning, and the stored results of `lit_04` and `lit_05`.
+Found by reading every verdict that is a warning, and the stored results of `literature/metal_surface_barriers` and `literature/deposition_barriers`.
 A verdict that says the number is not the one asked for is a failure; one that says it may be
 less accurate, or that something was left out, stays a warning.
 
