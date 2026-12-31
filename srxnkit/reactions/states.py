@@ -555,10 +555,21 @@ def molecules_of(state: NetworkState) -> tuple:
                         for piece in state.components()))
 
 
+def _one_electron_too_many(symbols: Iterable[str]) -> bool:
+    """An odd number of electrons in a molecule without a transition metal: one is unpaired,
+    whatever the bonds.  The bond rules do not count the electrons of a metal, so they alone
+    would let Al(CH3)2 go; a Ti(III) halide may have its d electron."""
+    from ase.data import atomic_numbers
+    numbers = [atomic_numbers[s] for s in symbols]
+    open_shells = any(a <= z <= b for z in numbers
+                      for a, b in ((21, 29), (39, 47), (57, 79), (89, 111)))
+    return not open_shells and sum(numbers) % 2 == 1
+
+
 def _releases_closed_shell(state: NetworkState, framework) -> bool:
     state = _prune_stale_contacts(state)
     return all(
-        closed_shell(state, mol)
+        closed_shell(state, mol) and not _one_electron_too_many(state.symbols[i] for i in mol)
         for piece in state.components()
         if not piece & framework
         for mol in _covalent_pieces(state, piece)

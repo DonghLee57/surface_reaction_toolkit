@@ -553,6 +553,22 @@ def test_literature_mo_bis_imido_isobutylene_and_nitrido_tautomer():
                for st in net.states.values())
 
 
+def test_a_main_group_metal_does_not_leave_with_an_odd_electron():
+    from srxnkit.reactions import Dissociation
+    from srxnkit.reactions.states import _one_electron_too_many
+    cases = {("Al", *"CHHH" * 2): True, ("Al", *"CHHH" * 3): False, ("Zn", *"CHHH"): True,
+             ("Zn", *"CHHH" * 2): False, ("Ti", "Cl", "Cl", "Cl"): False}
+    assert {k: _one_electron_too_many(k) for k in cases} == cases
+    slab = {0: "Al", 1: "O", 2: "Al"} | dict(enumerate("CHHHCHHH", start=3))
+    bonds = [(0, 1), (1, 2), (2, 3), (3, 4), (3, 5), (3, 6), (2, 7), (7, 8), (7, 9), (7, 10)]
+    state = NetworkState.from_graph(slab, bonds)
+    kept, freed = (enumerate_network(state, [Dissociation(centers=("Al",))], framework={0, 1},
+                                     max_depth=1, closed_shell_release=rule)
+                   for rule in (True, False))
+    kept, freed = ({f for s in net.states.values() for f in s.gas_dict} for net in (kept, freed))
+    assert "C2H6Al" in freed and "C2H6Al" not in kept
+
+
 def test_closed_shell_release_blocks_radicals_and_splits_stale_contacts():
     """Guard 1: surface enumeration drops radical-releasing moves by default,
     and stale H-bond contacts are pruned before release so CH4 and DME leave
