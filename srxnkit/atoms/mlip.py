@@ -275,7 +275,8 @@ def refine_barrier_with_calculator(
         rigid: str = "auto", settings: EigenvectorFollowingSettings | None = None,
         relax_settings: FollowingSettings = FollowingSettings(),
         identity: str = "positions", open_shell: bool = False, delta_A: float = 0.01,
-        floor_meV: float = IMAGINARY_FLOOR_MEV, workdir: str | Path | None = None,
+        floor_meV: float = IMAGINARY_FLOOR_MEV,
+        descent_settings: FollowingSettings | None = None, workdir: str | Path | None = None,
         tag: str = "refined") -> RefinedPathArtifact:
     """A step found with a fast calculator, converged again with ``calculator``.
 
@@ -290,6 +291,7 @@ def refine_barrier_with_calculator(
     out of steps begins again.  Then the imaginary modes are counted and both descents
     compared with the minima, by ``identity`` (:func:`~.verify.same_minimum`):
     ``"bond_graph"`` where the two calculators may prefer different conformers.
+    ``descent_settings`` are those of :class:`~.path_settings.MinimumPathSettings`.
     ``open_shell`` -- the step makes radicals: :func:`spin_coverage` is among the verdicts.
 
     Returns the artifact of a path without a band: ``images`` are the minimum, the saddle and
@@ -321,7 +323,7 @@ def refine_barrier_with_calculator(
         objective, saddle, kind, report, verify=True, descend=True,
         endpoints={name: run["atoms"] for name, run in minima.items()}, delta_A=delta_A,
         floor_meV=floor_meV, tag=tag, settings_fmax=settings.fmax, identity=identity,
-        endpoint_energies=energies)
+        endpoint_energies=energies, descent_settings=descent_settings)
     after = barriers(record["energy_eV"], energies)
     moved = largest_displacement(x0, objective.x_of(frames["saddle"]))
     report.add(_shift(before, after, moved, tag))
@@ -341,7 +343,9 @@ def refine_barrier_with_calculator(
     artifact = artifact_record(
         "transition_state", tag, objective, kind,
         dict(method="eigenvector", settings=asdict(settings), identity=identity,
-             relax_settings=asdict(relax_settings), delta_A=delta_A, floor_meV=floor_meV,
+             relax_settings=asdict(relax_settings),
+             descent_settings=None if descent_settings is None else asdict(descent_settings),
+             delta_A=delta_A, floor_meV=floor_meV,
              open_shell=open_shell, hessian="given" if initial_hessian is not None else
              "own" if fast is None else "fast calculator"), report,
         method="eigenvector", settings=asdict(settings), saddle=record,

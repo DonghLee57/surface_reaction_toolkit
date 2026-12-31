@@ -33,6 +33,7 @@ if TYPE_CHECKING:
     from ase import Atoms
     from ase.calculators.calculator import Calculator
 
+    from ..saddles import FollowingSettings
     from ..surrogate.two_stage_search import SurrogateSearchResult
 
 __all__ = ["surrogate_transition_state"]
@@ -63,7 +64,8 @@ def surrogate_transition_state(
         band: NEBSettings = NEBSettings(), regression: RegressionSettings = RegressionSettings(),
         interpolation: str = "idpp", images: Sequence[Atoms] | None = None,
         relabel: str | bool | Sequence = "auto", descend: bool = True,
-        identity: str = "positions", workdir: str | Path | None = None,
+        identity: str = "positions", descent_settings: FollowingSettings | None = None,
+        workdir: str | Path | None = None,
         tag: str = "surrogate_path") -> PathArtifact:
     """The saddle between two minima with few calls of ``calculator``.
 
@@ -90,6 +92,7 @@ def surrogate_transition_state(
         relabel: whether like atoms of ``final`` are renumbered, as for a band.
         descend: relax from both sides of the saddle and compare with the two minima;
             this takes tens to hundreds of calls, more than the search.
+        descent_settings: how, as for :class:`~.path_settings.MinimumPathSettings`.
         identity: what makes two minima one, as for a band.
         workdir: where to write the artifact.
         tag: its name.
@@ -127,13 +130,15 @@ def surrogate_transition_state(
         objective, saddle, kind, report, verify=False, descend=descend,
         endpoints={"initial": initial, "final": final}, delta_A=settings.delta_A,
         floor_meV=transition_guards.IMAGINARY_FLOOR_MEV, tag=tag,
-        settings_fmax=settings.fmax, identity=identity, endpoint_energies=ends)
+        settings_fmax=settings.fmax, identity=identity, endpoint_energies=ends,
+        descent_settings=descent_settings)
     surface = found.surface
     artifact = artifact_record(
         "transition_state", tag, objective, kind,
         dict(settings=asdict(settings), band=asdict(band), regression=asdict(regression),
              coordinates=coordinates, cutoff_A=cutoff_A, interpolation=interpolation,
-             descend=descend, identity=identity), report,
+             descend=descend, identity=identity, descent_settings=None
+             if descent_settings is None else asdict(descent_settings)), report,
         method=saddle.method, settings=asdict(settings), saddle=record,
         endpoint_energies_eV=ends, **barriers(saddle.energy_eV, ends),
         verification=verification, descent=descent,

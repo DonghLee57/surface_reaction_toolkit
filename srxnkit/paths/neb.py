@@ -27,7 +27,7 @@ import numpy as np
 
 from ..numerics import check_settings
 from ..saddles.objective import as_counted, max_atom_norm
-from ..saddles.optimize import Fire, LimitedBFGS
+from ..saddles.optimize import OPTIMIZERS, Fire, LimitedBFGS
 from ..saddles.results import NEBResult
 
 if TYPE_CHECKING:
@@ -49,8 +49,6 @@ __all__ = [
 
 logger = logging.getLogger(__name__)
 
-#: how the images are moved
-OPTIMIZERS = {"fire": Fire, "lbfgs": LimitedBFGS}
 #: L-BFGS has lost a band whose largest force is this many times the lowest it had, or
 #: that had no lower one for so many steps
 RUNAWAY, STALLED_STEPS = 10.0, 15

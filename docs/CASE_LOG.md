@@ -1045,3 +1045,45 @@ for all of the 4 wrong ones.
 - **No toy network here gave a barrier of one band**: the test of a sound one goes through a chain of
   steps, and that of the refinement takes a band as if it were one step.
 - **Only toy potentials and EMT were run**: no network of a real precursor with a machine-learned one.
+
+## C41: descents in fewer force calls
+
+| No. | Where | What went wrong | Cause | What was done | Held by | State |
+|---|---|---|---|---|---|---|
+| F157 | `saddles.lanczos_lowest`, `curvature_method="lanczos"` | a soft negative curvature was missed in 1 to 3 % of random starts on an eclipsed butane, CH3SiCl3 and neopentane; on a diamine of 24 atoms 93 % of the runs ended without convergence | found: it stops when its value sits still, which it does before the soft mode has come into the subspace; and that it had not converged was dropped | `curvature_method="krylov"` stops by the residual or with every direction taken: none missed in 1,500 starts. `cycles` has `curvature_converged` for the old one | `test_krylov_does_not_stop_beside_a_soft_mode` | open for `"lanczos"`, which `"auto"` still takes above 90 coordinates |
+| F158 | `saddles.minimize(optimizer="lbfgs")`, while it was written | 94 steps where FIRE took 29, from the saddle of Cu on Cu(111) | found: where the energy curves down no pair gives a step length, and each step was as short as the first | the steps there double (`LimitedBFGS.growth`); a band keeps 1 | the comparison below | fixed |
+| F159 | the same | no gain for CH3SiCl3, neopentane, ethanol: FIRE did most of it | found: one step too long over a stiff bond was taken for a lost minimization | a step that goes up is taken back, and the next ones are at most half as long | `test_lbfgs_takes_back_a_step_that_went_up_and_gives_way_to_fire` | fixed |
+
+- **Force calls of both descents of one saddle**, and those with `QUICK_DESCENT`. All but
+  SiH3NH2 + H2O ended on the same minima, within 1.3 meV and never more than 0.02 meV above. The
+  saddle of TMEDA had not converged.
+
+| Saddle | Potential | Atoms that move | FIRE, Hessian | L-BFGS, Hessian | `QUICK_DESCENT` | Fewer |
+|---|---|---|---|---|---|---|
+| Cu Cu100 | EMT | 10 | 236 | 155 | 83 | 65 % |
+| O Cu100 | EMT | 10 | 271 | 170 | 86 | 68 % |
+| N Pt100 | EMT | 10 | 328 | 175 | 91 | 72 % |
+| Au Cu110 row | EMT | 10 | 238 | 181 | 90 | 62 % |
+| Cu Cu111 fcc-hcp | EMT | 10 | 182 | 157 | 79 | 57 % |
+| ethane rotation | MMFF94 | 8 | 262 | 142 | 75 | 71 % |
+| butane anti-gauche | MMFF94 | 14 | 1013 | 259 | 157 | 85 % |
+| butane syn | MMFF94 | 14 | 863 | 258 | 155 | 82 % |
+| CH3SiCl3 rotation | MMFF94 | 8 | 678 | 161 | 98 | 86 % |
+| neopentane methyl | MMFF94 | 17 | 621 | 297 | 166 | 73 % |
+| TMEDA | MMFF94 | 24 | 2638 | 529 | 355 | 87 % |
+| pentane | MMFF94 | 17 | 1234 | 371 | 250 | 80 % |
+| ethanol OH | MMFF94 | 9 | 390 | 195 | 128 | 67 % |
+| diethylamine | MMFF94 | 16 | 1291 | 331 | 219 | 83 % |
+| NH3 inversion | 7net-nano | 4 | 112 | 68 | 32 | 71 % |
+| HCN-HNC | 7net-nano | 3 | 170 | 70 | 40 | 76 % |
+| SiH3NH2 + H2O | 7net-nano | 10 | 1076 | 429 | 543 | 50 % |
+| O Pt111 | 7net-nano | 5 | 169 | 100 | 68 | 60 % |
+
+- **SiH3NH2 + H2O ended 8 and 40 meV lower**, with the bonds of the other ends but the two molecules
+  0.6 and 1.6 A away from there. The least curvatures are about 0.005 eV/A^2 on both, as small as the
+  noise of this potential in single precision. `identity="positions"` would call them other minima
+  than given ends, and the path untrusted; `"bond_graph"` would not.
+- **The missed modes were counted on the quadratic form of a force field's Hessian**, without the noise
+  of forces.
+- **Not tried**: a real precursor on a surface, a DFT code, and saddles with a second soft negative
+  mode beside a stiff one. The default stays, and the networks do not take the option.

@@ -14,7 +14,7 @@ from ase.calculators.morse import MorsePotential
 from ase.constraints import FixAtoms
 from ase.optimize import BFGS
 
-from srxnkit.atoms import surrogate_transition_state
+from srxnkit.atoms import QUICK_DESCENT, surrogate_transition_state
 from srxnkit.atoms.artifact_types import PathArtifact
 from srxnkit.paths import NEBSettings
 
@@ -47,7 +47,8 @@ def test_an_adatom_hop_takes_few_calls(hop, coordinates, prior):
     cheap = prior and MorsePotential(epsilon=0.35, r0=2.55, rho0=3.6, rcut1=1.6, rcut2=1.9)
     out = surrogate_transition_state(
         initial, final, EMT(), prior_calculator=cheap, coordinates=coordinates,
-        band=NEBSettings(n_images=5), interpolation="linear", descend=prior is not None)
+        band=NEBSettings(n_images=5), interpolation="linear", descend=prior is not None,
+        descent_settings=QUICK_DESCENT)
     assert out["trusted"], [v for v in out["guards"]["verdicts"]
                             if v["severity"] in ("WARN", "FAIL")]
     barrier = symmetric.get_potential_energy() - initial.get_potential_energy()

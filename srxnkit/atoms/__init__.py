@@ -84,6 +84,7 @@ if TYPE_CHECKING:
     )
     from .objective import AtomsObjective, resolve_active, rigid_kind, unwrap_to
     from .path_settings import (
+        QUICK_DESCENT,
         ConnectedPathSettings,
         MinimumPathSettings,
         SaddleSearchSettings,
@@ -111,7 +112,7 @@ __getattr__, __dir__ = on_demand(__name__, {
     "mlip": ("MLIPHandle", "load_umlip", "refine_barrier_with_calculator",
              "spin_coverage"),
     "objective": ("AtomsObjective", "resolve_active", "rigid_kind", "unwrap_to"),
-    "path_settings": ("ConnectedPathSettings", "MinimumPathSettings",
+    "path_settings": ("QUICK_DESCENT", "ConnectedPathSettings", "MinimumPathSettings",
                       "SaddleSearchSettings"),
     "search": ("SADDLE_METHODS", "find_saddle", "minimum_energy_path",
                "relax_to_minimum"),
@@ -124,6 +125,7 @@ __getattr__, __dir__ = on_demand(__name__, {
 
 __all__ = [
     "GAS_VACUUM_A",
+    "QUICK_DESCENT",
     "SADDLE_METHODS",
     "AtomsObjective",
     "ConnectedPathArtifact",

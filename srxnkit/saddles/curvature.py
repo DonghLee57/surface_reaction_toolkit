@@ -93,13 +93,16 @@ def _project(objective, v, x):
 def lanczos_lowest(objective: Callable, x: np.ndarray, forces: np.ndarray,
                    start: np.ndarray, *, h: float = DEFAULT_SEPARATION_A,
                    max_iterations: int = 20, tolerance: float = 1.0e-2,
-                   min_iterations: int = 2) -> LowestMode:
+                   min_iterations: int = 2,
+                   residual_eV_A2: float | None = None) -> LowestMode:
     """The lowest eigenpair of the Hessian at ``x`` by Lanczos.
 
     Converged when the lowest Ritz value changes by less than ``tolerance`` of
     its size between iterations, after at least ``min_iterations`` -- from a
     random start the first Ritz values can sit still on a mode that is not the
-    lowest, so a test for *any* negative curvature asks for more.  Full reorthogonalization: the subspace is a
+    lowest, so a test for *any* negative curvature asks for more.  With
+    ``residual_eV_A2`` it is converged when the residual is below that instead: a Ritz
+    value that sits still beside a soft mode has one.  Full reorthogonalization: the subspace is a
     few tens of vectors, and without it a finite-difference Lanczos produces
     ghost copies of the lowest mode.  The returned vector has the sign of
     ``start``, so a search following it does not flip direction.
@@ -121,12 +124,17 @@ def lanczos_lowest(objective: Callable, x: np.ndarray, forces: np.ndarray,
         t = np.diag(alphas) + np.diag(betas, 1) + np.diag(betas, -1)
         evals, evecs = np.linalg.eigh(t)
         value, ritz = float(evals[0]), evecs[:, 0]
-        if (previous is not None and iteration >= min_iterations
+        beta = float(np.linalg.norm(w))
+        residual = beta * abs(float(ritz[-1]))
+        if residual_eV_A2 is not None:
+            if iteration >= min_iterations and residual <= residual_eV_A2:
+                converged = True
+                break
+        elif (previous is not None and iteration >= min_iterations
                 and abs(value - previous) <= tolerance * max(abs(value), 1.0e-3)):
             converged = True
             break
         previous = value
-        beta = float(np.linalg.norm(w))
         if beta < 1.0e-10:
             converged = True
             break
@@ -137,7 +145,7 @@ def lanczos_lowest(objective: Callable, x: np.ndarray, forces: np.ndarray,
     if vector @ q < 0.0:
         vector = -vector
     return LowestMode(curvature_eV_A2=value, vector=vector, force_calls=calls,
-                      converged=converged, iterations=iteration)
+                      converged=converged, iterations=iteration, residual_eV_A2=residual)
 
 
 def davidson_lowest(objective: Callable, x: np.ndarray, forces: np.ndarray,

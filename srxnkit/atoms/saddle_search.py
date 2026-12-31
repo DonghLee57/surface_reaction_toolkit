@@ -42,6 +42,7 @@ if TYPE_CHECKING:
     from ase import Atoms
     from ase.calculators.calculator import Calculator
 
+    from ..saddles import FollowingSettings
     from .objective import AtomsObjective
 
 __all__ = [
@@ -195,7 +196,8 @@ def saddle_record(objective: AtomsObjective, saddle: SaddleResult, kind: str,
                   endpoints: Mapping[str, Atoms] | None, delta_A: float,
                   floor_meV: float, tag: str, settings_fmax: float,
                   identity: str = "positions", true_saddle: bool = True,
-                  endpoint_energies: Mapping[str, float] | None = None) -> tuple:
+                  endpoint_energies: Mapping[str, float] | None = None,
+                  descent_settings: FollowingSettings | None = None) -> tuple:
     """``(record, verification, descent, frames)`` of a saddle found: verified,
     moved off extra modes (``true_saddle``) and descended, as asked; its
     verdicts go into ``report``."""
@@ -220,7 +222,8 @@ def saddle_record(objective: AtomsObjective, saddle: SaddleResult, kind: str,
     if descend and saddle.converged:
         got = descend_and_match(objective, saddle, rigid=kind,
                                 endpoints=endpoints, identity=identity,
-                                endpoint_energies=endpoint_energies)
+                                endpoint_energies=endpoint_energies,
+                                settings=descent_settings)
         report.add(got["verdict"])
         descent, step = got["sides"], got["step"]
         for side, result in got["results"].items():
@@ -250,6 +253,7 @@ def find_saddle(atoms: Atoms, calculator: Calculator | None = None, *,
                 verify: bool = True, descend: bool = True, identity: str = "positions",
                 true_saddle: bool = True, delta_A: float = 0.01,
                 floor_meV: float = transition_guards.IMAGINARY_FLOOR_MEV,
+                descent_settings: FollowingSettings | None = None,
                 workdir: str | Path | None = None, tag: str = "saddle", seed: int = 0,
                 options: SaddleSearchSettings | None = None) -> SaddleArtifact:
     """A first-order saddle from ``atoms``.
@@ -271,7 +275,7 @@ def find_saddle(atoms: Atoms, calculator: Calculator | None = None, *,
     opt = settings_from(SaddleSearchSettings, options, dict(
         method=method, settings=settings, verify=verify, descend=descend,
         identity=identity, true_saddle=true_saddle, delta_A=delta_A,
-        floor_meV=floor_meV, seed=seed))
+        floor_meV=floor_meV, seed=seed, descent_settings=descent_settings))
     method, settings = opt.method, opt.settings or SADDLE_SETTINGS[opt.method]()
     objective, kind, counted = search_setup(atoms, calculator, active, rigid)
     if direction is None and push_atoms is not None:
@@ -288,7 +292,7 @@ def find_saddle(atoms: Atoms, calculator: Calculator | None = None, *,
         objective, saddle, kind, report, verify=opt.verify, descend=opt.descend,
         endpoints=endpoints or None, endpoint_energies=endpoint_energies, delta_A=opt.delta_A, floor_meV=opt.floor_meV,
         tag=tag, settings_fmax=settings.fmax, identity=opt.identity,
-        true_saddle=opt.true_saddle)
+        true_saddle=opt.true_saddle, descent_settings=opt.descent_settings)
     if endpoint_energies:
         report.add(transition_guards.saddle_above_ends(
             {k: saddle.energy_eV - e for k, e in endpoint_energies.items()}, tag))
@@ -297,7 +301,8 @@ def find_saddle(atoms: Atoms, calculator: Calculator | None = None, *,
         dict(method=method, settings=asdict(settings), verify=opt.verify,
              identity=opt.identity, true_saddle=opt.true_saddle,
              descend=opt.descend, delta_A=opt.delta_A, floor_meV=opt.floor_meV,
-             seed=opt.seed,
+             seed=opt.seed, descent_settings=None if opt.descent_settings is None else
+             asdict(opt.descent_settings),
              push_atoms=None if push_atoms is None else
              [int(i) for i in push_atoms],
              endpoints=sorted(endpoints)), report,

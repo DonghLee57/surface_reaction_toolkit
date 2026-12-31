@@ -42,7 +42,7 @@ import numpy as np
 from ..numerics import check_settings, unit_vector
 from .curvature import DEFAULT_SEPARATION_A, finite_difference_hessian, lanczos_lowest
 from .objective import as_counted, max_atom_norm
-from .optimize import minimize
+from .optimize import OPTIMIZERS, minimize
 from .results import MinimizationResult, MinimumResult, SaddleResult
 from .tracked_hessian import FollowedMode, TrackedHessian, curvature_along
 
@@ -111,7 +111,13 @@ class FollowingSettings:
     ``curvature_method``: ``"hessian"`` diagonalizes the full finite-difference
     Hessian (every unstable mode, ``6 n`` force calls); ``"lanczos"`` finds the
     lowest mode only (tens of calls, any size); ``"auto"`` takes the Hessian up
-    to ``hessian_max_coordinates``.
+    to ``hessian_max_coordinates``.  ``"krylov"`` is Lanczos that stops at a residual of
+    ``krylov_residual_eV_A2``, or when it has taken every direction, which is at most half
+    the calls of the Hessian.  Prefer it to ``"lanczos"`` for a molecule: that one stops
+    when its value sits still, which it does beside a soft torsion now and then, or after
+    ``lanczos_iterations`` whether it has converged or not (``curvature_converged``).
+
+    ``optimizer`` is that of every minimization (:func:`~srxnkit.saddles.optimize.minimize`).
     """
 
     fmax: float = 0.01
@@ -124,27 +130,32 @@ class FollowingSettings:
     hessian_max_coordinates: int = 90
     lanczos_iterations: int = 40
     lanczos_tolerance: float = 1.0e-3
+    krylov_residual_eV_A2: float = 1.0e-3
     separation_A: float = DEFAULT_SEPARATION_A
     both_signs: bool = True
+    optimizer: str = "fire"
 
     def __post_init__(self) -> None:
-        if self.curvature_method not in ("auto", "hessian", "lanczos"):
-            raise ValueError("curvature_method must be auto, hessian or lanczos")
+        if self.curvature_method not in ("auto", "hessian", "lanczos", "krylov"):
+            raise ValueError("curvature_method must be auto, hessian, lanczos or krylov")
+        if self.optimizer not in OPTIMIZERS:
+            raise ValueError(f"optimizer must be one of {list(OPTIMIZERS)}")
         check_settings(positive=dict(max_step=self.max_step, separation_A=self.separation_A,
+                                     krylov_residual_eV_A2=self.krylov_residual_eV_A2,
                                      displacement_A=self.displacement_A),
                        not_negative=dict(fmax=self.fmax))
 
 
 def lowest_modes(obj: Any, x: np.ndarray, forces: np.ndarray,
                  settings: FollowingSettings, seed: int = 0) -> tuple:
-    """``(curvatures, unit modes, method, force calls)``, lowest first.
+    """``(curvatures, unit modes, method, force calls, converged)``, lowest first.
 
     The Hessian route returns every eigenpair outside the rigid-motion space;
-    Lanczos returns one.  A structure with nothing but rigid motion -- a
+    Lanczos and Krylov return one.  A structure with nothing but rigid motion -- a
     single free atom -- has no curvature to test, and returns zero.
     """
     if obj.projector.complement(x).shape[1] == 0:
-        return np.array([0.0]), np.zeros((1, x.size)), "none", 0
+        return np.array([0.0]), np.zeros((1, x.size)), "none", 0, True
     method = settings.curvature_method
     if method == "auto":
         method = "hessian" if x.size <= settings.hessian_max_coordinates else "lanczos"
@@ -152,14 +163,20 @@ def lowest_modes(obj: Any, x: np.ndarray, forces: np.ndarray,
         hessian, calls = finite_difference_hessian(obj, x, settings.separation_A)
         q = obj.projector.complement(x)
         values, vectors = np.linalg.eigh(q.T @ hessian @ q)
-        return values, (q @ vectors).T, method, calls
+        return values, (q @ vectors).T, method, calls, True
     start = obj.project(np.random.default_rng(seed).normal(size=x.size), x)
-    lowest = lanczos_lowest(obj, x, forces, start, h=settings.separation_A,
-                            max_iterations=settings.lanczos_iterations,
-                            tolerance=settings.lanczos_tolerance,
-                            min_iterations=min(10, settings.lanczos_iterations))
+    if method == "krylov":
+        lowest = lanczos_lowest(obj, x, forces, start, h=settings.separation_A,
+                                max_iterations=obj.projector.complement(x).shape[1],
+                                residual_eV_A2=settings.krylov_residual_eV_A2)
+        lowest.converged = True          # by its residual, or with every direction taken
+    else:
+        lowest = lanczos_lowest(obj, x, forces, start, h=settings.separation_A,
+                                max_iterations=settings.lanczos_iterations,
+                                tolerance=settings.lanczos_tolerance,
+                                min_iterations=min(10, settings.lanczos_iterations))
     return (np.array([lowest.curvature_eV_A2]), lowest.vector[None, :], method,
-            lowest.force_calls)
+            lowest.force_calls, lowest.converged)
 
 
 @dataclass(frozen=True)
@@ -507,16 +524,17 @@ def relax_with_mode_following(objective: Callable, x0: ArrayLike,
     for cycle in range(settings.max_cycles + 1):
         relaxed = minimize(obj, x, fmax=settings.fmax,
                            max_steps=settings.max_relax_steps,
-                           max_step=settings.max_step)
+                           max_step=settings.max_step, optimizer=settings.optimizer)
         x = relaxed.x
-        values, modes, method, calls = lowest_modes(obj, x, relaxed.forces,
-                                                    settings, seed + cycle)
+        values, modes, method, calls, sure = lowest_modes(obj, x, relaxed.forces,
+                                                          settings, seed + cycle)
         curvature = float(values[0])
         unstable = int(np.count_nonzero(values < -settings.curvature_floor_eV_A2))
         entry = dict(cycle=cycle, energy_eV=relaxed.energy_eV, fmax=relaxed.fmax,
                      relaxation_converged=relaxed.converged,
                      lowest_curvature_eV_A2=curvature, unstable_modes=unstable,
                      curvature_method=method, curvature_calls=int(calls),
+                     curvature_converged=bool(sure),
                      displaced=False)
         cycles.append(entry)
         if curvature >= -settings.curvature_floor_eV_A2:
@@ -533,7 +551,7 @@ def relax_with_mode_following(objective: Callable, x0: ArrayLike,
         for sign in ((1.0, -1.0) if settings.both_signs else (1.0,)):
             trial = minimize(obj, x + sign * step, fmax=settings.fmax,
                              max_steps=settings.max_relax_steps,
-                             max_step=settings.max_step)
+                             max_step=settings.max_step, optimizer=settings.optimizer)
             trials.append((sign, trial))
         sign, best = min(trials, key=lambda pair: pair[1].energy_eV)
         drop = relaxed.energy_eV - best.energy_eV
@@ -554,7 +572,7 @@ def relax_with_mode_following(objective: Callable, x0: ArrayLike,
 def descend_from_saddle(objective: Callable, x_saddle: np.ndarray, mode: np.ndarray, *,
                         displacement_A: float = 0.1, fmax: float = 0.01,
                         max_steps: int = 5000, max_step: float = 0.2,
-                        rigid: str = "none",
+                        rigid: str = "none", optimizer: str = "fire",
                         true_minima: FollowingSettings | None = None) -> dict[str, MinimizationResult]:
     """Relax from the saddle displaced each way along ``mode``.
 
@@ -569,6 +587,7 @@ def descend_from_saddle(objective: Callable, x_saddle: np.ndarray, mode: np.ndar
     :func:`relax_with_mode_following` with those settings: its lowest
     curvature is tested, and a negative one is left along its mode until none
     is. ``escaped_saddles`` on each result counts the times that happened.
+    ``optimizer`` is that of :func:`~srxnkit.saddles.optimize.minimize`.
     """
     obj = as_counted(objective, rigid)
     x = np.asarray(x_saddle, float).ravel()
@@ -577,7 +596,7 @@ def descend_from_saddle(objective: Callable, x_saddle: np.ndarray, mode: np.ndar
     sides = {}
     for name, sign in (("plus", 1.0), ("minus", -1.0)):
         result = minimize(obj, x + sign * step, fmax=fmax, max_steps=max_steps,
-                          max_step=max_step)
+                          max_step=max_step, optimizer=optimizer)
         if true_minima is not None:
             calls = obj.calls
             relaxed = relax_with_mode_following(obj, result.x, true_minima, rigid=rigid)

@@ -11,6 +11,7 @@ Two measurements, neither of which the search itself made:
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -18,7 +19,7 @@ import numpy as np
 from ..graphs.bonds import bond_graph_mapping, molecule_bonds
 from ..numerics.units import MEV, THZ_EV
 from ..saddles.curvature import project_rigid_hessian
-from ..saddles.following import descend_from_saddle
+from ..saddles.following import FollowingSettings, descend_from_saddle
 from ..saddles.objective import CountedObjective, RigidProjector
 from ..validation import mode_checks as vibration_guards
 from ..validation import modes as vib_est
@@ -190,7 +191,8 @@ def descend_and_match(objective: AtomsObjective, saddle: SaddleResult, *, rigid:
                       endpoints: dict | None, displacement_A: float = 0.1,
                       fmax: float = 0.01, max_steps: int = 5000,
                       true_minima: bool = True, identity: str = "positions",
-                      endpoint_energies: dict | None = None) -> dict:
+                      endpoint_energies: dict | None = None,
+                      settings: FollowingSettings | None = None) -> dict:
     """Relax off ``saddle`` both ways and name the minima that were reached.
 
     ``endpoints`` maps ``"initial"``/``"final"`` to atoms objects; a side that
@@ -210,19 +212,23 @@ def descend_and_match(objective: AtomsObjective, saddle: SaddleResult, *, rigid:
     sides (:func:`~.end_relations.end_relations`); neither changes what is ``reached``, but
     the verdict passes for ends that one symmetry operation has moved.
     ``endpoint_energies`` gives each side its energy over that end.
+    ``settings``, in place of ``fmax`` and ``max_steps``, says how each side goes down and
+    how its lowest curvature is found.
     """
-    from ..saddles import FollowingSettings
-
+    settings = settings or FollowingSettings(fmax=fmax, max_relax_steps=max_steps)
+    fmax = settings.fmax
     same = same_minimum(objective, identity, rigid)
     curvature = abs(float(getattr(saddle, "curvature_eV_A2", float("nan"))))
     if np.isfinite(curvature) and curvature > 0.0:
         fmax = min(fmax, DESCENT_FORCE_FRACTION * curvature * displacement_A)
+    settings = replace(settings, fmax=fmax)
     counted = CountedObjective(objective, RigidProjector(rigid))
     sides = descend_from_saddle(counted, saddle.x, saddle.mode,
                                 displacement_A=displacement_A, fmax=fmax,
-                                max_steps=max_steps, rigid=rigid,
-                                true_minima=FollowingSettings(fmax=fmax)
-                                if true_minima else None)
+                                max_steps=settings.max_relax_steps,
+                                max_step=settings.max_step, rigid=rigid,
+                                optimizer=settings.optimizer,
+                                true_minima=settings if true_minima else None)
     matches = None
     if endpoints:
         matches = {}

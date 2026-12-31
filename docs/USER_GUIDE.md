@@ -210,7 +210,21 @@ assert abs(path["initial_barrier_eV"] - 0.420) < 0.003
 ```
 
 The order of the saddle is still counted with a full Hessian, and the two descents still run;
-they are now most of the bill.  Where a call takes under a hundredth of a second, as with EMT,
+they are now most of the bill.  `descent_settings=QUICK_DESCENT` takes them down with L-BFGS and
+tests each end by its lowest curvature alone, in place of FIRE and a Hessian.  What is asked of the
+result is the same:
+
+```python
+from srxnkit.atoms import QUICK_DESCENT
+
+quick = minimum_energy_path(
+    initial, final, EMT(), refine="surrogate", descent_settings=QUICK_DESCENT,
+    settings=NEBSettings(fmax=0.3, climb=False, optimizer="lbfgs"))
+calls = [sum(side["force_calls"] for side in p["descent"].values()) for p in (path, quick)]
+assert quick["trusted"] and calls[1] < 0.5 * calls[0]
+```
+
+Where a call takes under a hundredth of a second, as with EMT,
 the other refinements are done sooner.  It is also less sure of its step: for N2 on Ru(0001)
 it ended on the saddle of another one in two starts of five, where a FIRE band with
 `refine="eigenvector"` did in none.  Look at `trusted`, and at the barrier from a second start.
@@ -1244,6 +1258,7 @@ The records of the methods go inside these:
 | dimer | `saddles.DimerSettings` | `refine_settings`; `settings` of `SaddleSearchSettings` |
 | eigenvector following | `saddles.EigenvectorFollowingSettings` | the same, with `refine` or `method="eigenvector"` |
 | following on a surrogate | `surrogate.SurrogateFollowingSettings` | the same, with `refine` or `method="surrogate"` |
+| descents from a saddle | `saddles.FollowingSettings`, `atoms.QUICK_DESCENT` | `descent_settings` of the searches in `atoms` |
 | ARTn | `saddles.ARTnSettings` | the same, with `"artn"`; `explore_settings` |
 | search on a surrogate, and what it assumes | `surrogate.SurrogateSearchSettings`, `surrogate.RegressionSettings` (`FourierSettings`, `LinearSettings`) | `settings`, `regression` of `atoms.surrogate_transition_state` |
 

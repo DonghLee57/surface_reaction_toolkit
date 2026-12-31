@@ -8,6 +8,14 @@ numbers that older documents and results name, are kept by pull request 66:
 
 ### Added
 
+- `descent_settings` of the searches in `atoms`, and `atoms.QUICK_DESCENT` for it: both sides of a
+  saddle go down with L-BFGS and the end of each is tested by its lowest curvature alone. In 18
+  cases the descents took 50 to 87 % fewer force calls; 17 ended on the same minima, and one, two
+  molecules held loosely, on lower ones with the same bonds (C41 in `docs/CASE_LOG.md`). The default
+  is as it was, and the networks do not take it yet.
+- `optimizer="lbfgs"` of `saddles.minimize` and `FollowingSettings`, and
+  `FollowingSettings(curvature_method="krylov")`: Lanczos that stops by its residual. The cycles of
+  a relaxation say whether the curvature converged (`curvature_converged`).
 - Each example shows its result: a figure and the main numbers in its README, all tables,
   figures and checks in `results/`. `examples/_common/publish.py` renews them from a full run
   and refuses one of which a check failed.
