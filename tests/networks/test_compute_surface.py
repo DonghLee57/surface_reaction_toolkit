@@ -21,6 +21,7 @@ ase = pytest.importorskip("ase")
 from ase import Atoms
 from ase.build import fcc111
 from ase.constraints import FixAtoms
+from every_case import every
 from pair_morse import PairMorse
 from test_compute_gas import Bursting
 
@@ -70,6 +71,32 @@ def test_levels_over_a_surface_that_changed_are_not_trusted():
     real = compute_surface.realize_network(net, slab, {}, Bursting(), settings=RELAX)
     said, = (v for v in real["guards"].verdicts if v.id == "network.clean_surface")
     assert said.severity is Severity.FAIL and not real["guards"].trusted
+
+
+@every("side, up", [("top", 1.0), ("bottom", -1.0)])
+def test_a_network_is_computed_on_the_side_it_was_made_for(monkeypatch, side, up):
+    """Every molecule is placed, and every band built, toward the gas of that side.  Where the
+    molecules come to rest is not compared: 1e-7 A in the slab changes it."""
+    placed, banded = [], []
+    build, bands = compute_surface.build_structure, compute_surface.edge_bands
+
+    def building(*args, normal, **kwargs):
+        placed.append(normal)
+        return build(*args, normal=normal, **kwargs)
+
+    def watched(network, *args, inputs, **kwargs):
+        banded.append(inputs[2])
+        return bands(network, *args, inputs=inputs, **kwargs)
+
+    monkeypatch.setattr(compute_surface, "build_structure", building)
+    monkeypatch.setattr(compute_surface, "edge_bands", watched)
+    slab = _hydroxylated()
+    slab.positions[:, 2] *= up
+    net = half_reaction_network(slab, TICL4, max_depth=1, side=side)
+    out = explore_network(net, slab, {"Cl4Ti": TICL4, "ClH": HCL}, PairMorse(),
+                          max_step_eV=-99.0, settings=RELAX)      # no edge is kept
+    assert len(placed) == len(net.states) - 1 and set(placed) == {up} and banded == [up]
+    assert net.normal == out["pruned"].normal == up
 
 
 @pytest.fixture(scope="module")

@@ -104,7 +104,7 @@ __all__ = [
 def realize_network(network: ReactionNetwork, slab: Atoms, molecules: dict,
                     calculator: Calculator, *,
                     settings: FollowingSettings = FollowingSettings(),
-                    normal: float = 1.0, tag: str = "network",
+                    normal: float | None = None, tag: str = "network",
                     n_workers: int = 1, workdir: str | Path | None = None,
                     resume: bool = False) -> RealizedNetworkArtifact:
     """Build and relax every state; levels relative to the clean surface.
@@ -112,7 +112,8 @@ def realize_network(network: ReactionNetwork, slab: Atoms, molecules: dict,
     ``slab`` is the root's structure (its atom ``k`` is id ``k``) with its
     ``FixAtoms``; ``molecules`` -- ``{formula: Atoms}`` for every molecule in
     a ledger (the precursor and each by-product); of two isomers each, under
-    any name, found by its bonds.  ``n_workers`` processes share out the
+    any name, found by its bonds.  ``normal`` -- 1.0 when the gas is above the slab,
+    -1.0 below; by default as in ``network``, which knows the side it was made for.  ``n_workers`` processes share out the
     states, each begun when its parent is relaxed
     (:mod:`srxnkit.numerics.parallel`); one does if the calculator cannot be
     copied to them (:func:`~srxnkit.numerics.calculator_workers`).  Each is kept in
@@ -123,6 +124,7 @@ def realize_network(network: ReactionNetwork, slab: Atoms, molecules: dict,
     (:class:`RealizedState` by key), ``levels_eV``, ``gas_energies_eV`` and a
     :class:`~srxnkit.validation.verdicts.GuardReport`.
     """
+    normal = network.normal if normal is None else normal
     report = GuardReport(f"{tag} states")
     n_workers = calculator_workers(calculator, n_workers)
     own = own_calculator(calculator, n_workers)
@@ -327,7 +329,8 @@ def _gas_molecules(network, molecules: dict) -> dict:
 
 
 def released_molecules(network: ReactionNetwork, slab: Atoms, molecules: dict, *,
-                       normal: float = 1.0, structures: Mapping | None = None) -> dict:
+                       normal: float | None = None,
+                       structures: Mapping | None = None) -> dict:
     """``molecules`` with a structure of every other one the steps of ``network`` release,
     for :func:`realize_network` and :func:`network_bands`.
 
@@ -339,6 +342,7 @@ def released_molecules(network: ReactionNetwork, slab: Atoms, molecules: dict, *
     comes out with other bonds in every step is left out, and :func:`realize_network` then
     says which is missing.
     """
+    normal = network.normal if normal is None else normal
     out = dict(molecules)
     if structures is None:
         structures = network_structures(network, slab, molecules, normal=normal)
@@ -461,15 +465,14 @@ def network_bands(network: ReactionNetwork | None, realized: dict, molecules: di
                   neb_settings: NEBSettings | None = None, refine: str | None = "dimer",
                   connect_intermediates: bool = False, identity: str = "positions",
                   settings: FollowingSettings = FollowingSettings(),
-                  rate: Callable | None = None, normal: float = 1.0,
+                  rate: Callable | None = None, normal: float | None = None,
                   lift_A: float = LIFT_A, lift_step_A: float | None = None,
                   lift_tries: int = 3, tag: str = "network", n_workers: int = 1,
                   workdir: str | Path | None = None, resume: bool = False,
                   options: SurfaceBandSettings | None = None) -> BandsArtifact:
     """Bands on ``edges`` (default: every edge of ``network``, which should be
     the pruned one) of the activated ``families``; an edge and its reverse
-    are one band.  ``normal`` is 1.0 for
-    the top face, -1.0 for the bottom one.  The other keywords are those of
+    are one band.  ``normal`` is as in :func:`realize_network`.  The other keywords are those of
     :class:`~.network_settings.SurfaceBandSettings`, which says what each does; given as
     ``options``, they are not given here.  Each band is kept in ``workdir`` when it is
     done, and read from there with ``resume`` (:mod:`.checkpoints`); one that raises has its
@@ -481,6 +484,7 @@ def network_bands(network: ReactionNetwork | None, realized: dict, molecules: di
         connect_intermediates=connect_intermediates, identity=identity, settings=settings,
         rate=rate, lift_A=lift_A, lift_step_A=lift_step_A, lift_tries=lift_tries,
         n_workers=n_workers))
+    normal = network.normal if normal is None else normal
     root = realized[network.root]
     fixed = {int(root.ids[i]) for i in fixed_ids(root.atoms)}
     building = dict(normal=normal, fixed_ids=fixed,
@@ -538,7 +542,9 @@ def artn_exploration(network: ReactionNetwork, realized: dict, key: str,
 def explore_network(network: ReactionNetwork | None, slab: Atoms | None,
                     molecules: dict, calculator: Calculator | None, *,
                     max_step_eV: float = 0.5, max_level_eV: float | None = None,
-                    bands: bool = True, rate: Callable | None = None,
+                    bands: bool = True,
+                    families: Iterable[str] = DEFAULT_ACTIVATED_FAMILIES,
+                    rate: Callable | None = None, normal: float | None = None,
                     artn_states: Iterable[str] = (), artn_searches: int = 4,
                     neb_settings: NEBSettings | None = None,
                     refine: str | None = "dimer", connect_intermediates: bool = False,
@@ -549,30 +555,27 @@ def explore_network(network: ReactionNetwork | None, slab: Atoms | None,
                     workdir: str | Path | None = None, resume: bool = False,
                     options: SurfaceExplorationSettings | None = None) -> NetworkArtifact:
     """All of it: realize, prune on the levels, bands on the kept edges, ARTn
-    from ``artn_states`` (keys).  The other keywords are those of
+    from ``artn_states`` (keys).  ``normal`` is as in :func:`realize_network`.  The other keywords are those of
     :class:`~.network_settings.SurfaceExplorationSettings`, which says what
     each does; given as ``options``, they are not given here.  The states and bands are
     kept in ``workdir`` as they are done, and with ``resume`` read from there
     (:mod:`.checkpoints`); ARTn runs again.
     Returns every intermediate result and one guard report."""
     opt = settings_from(SurfaceExplorationSettings, options, dict(
-        max_step_eV=max_step_eV, max_level_eV=max_level_eV, bands=bands, rate=rate,
+        max_step_eV=max_step_eV, max_level_eV=max_level_eV, bands=bands, families=families,
+        rate=rate,
         artn_searches=artn_searches, neb_settings=neb_settings, refine=refine,
         connect_intermediates=connect_intermediates, identity=identity, settings=settings,
         lift_A=lift_A, lift_step_A=lift_step_A, lift_tries=lift_tries, n_workers=n_workers))
     def run_bands(kept, real):
-        return network_bands(kept, real["states"], molecules, calculator,
-                             neb_settings=opt.neb_settings, refine=opt.refine,
-                             connect_intermediates=opt.connect_intermediates,
-                             identity=opt.identity, settings=opt.settings, rate=opt.rate,
-                             lift_A=opt.lift_A, lift_step_A=opt.lift_step_A,
-                             lift_tries=opt.lift_tries, tag=tag, n_workers=opt.n_workers,
-                             workdir=workdir, resume=resume)
+        return network_bands(kept, real["states"], molecules, calculator, options=opt,
+                             normal=normal, tag=tag, workdir=workdir, resume=resume)
 
     return explored(
         network,
         lambda: realize_network(network, slab, molecules, calculator,
-                                settings=opt.settings, tag=tag, n_workers=opt.n_workers,
+                                settings=opt.settings, normal=normal, tag=tag,
+                                n_workers=opt.n_workers,
                                 workdir=workdir, resume=resume),
         run_bands if opt.bands else None,
         lambda real, key: artn_exploration(

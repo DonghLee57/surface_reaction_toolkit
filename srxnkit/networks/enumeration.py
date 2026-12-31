@@ -77,6 +77,8 @@ class ReactionNetwork:
     permutations: list = field(default_factory=list, repr=False)
     #: keys worked out so far, by state: the same moves are asked for again
     known_keys: dict = field(default_factory=dict, repr=False, compare=False)
+    #: the way from the face that reacts to the gas, along z: 1.0 for the top, -1.0 for the bottom
+    normal: float = 1.0
 
     @cached_property
     def names(self) -> dict:
@@ -498,6 +500,6 @@ def prune(network: ReactionNetwork, energies: dict, *, max_step_eV: float,
                                       if k in states},
                              templates=network.templates, context=network.context,
                              permutations=network.permutations,
-                             known_keys=network.known_keys)
+                             known_keys=network.known_keys, normal=network.normal)
     pruned.__dict__["names"] = {k: network.names[k] for k in states}   # keep names
     return pruned

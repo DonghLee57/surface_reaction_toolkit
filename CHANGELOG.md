@@ -6,8 +6,18 @@ The commits of `main` were grouped into twelve on 2026-12-30. The ones before, w
 numbers that older documents and results name, are kept by pull request 66:
 `git fetch origin refs/pull/66/head`. A pull request is one commit from now on.
 
+### Fixed
+
+- `networks.explore_network` built the states and bands of the lower face
+  (`side="bottom"`) above the slab: `realize_network` and `network_bands` had to be told
+  `normal=-1.0`, and it had no way to. A network now knows its side (`ReactionNetwork.normal`), and
+  they, `network_structures` and `released_molecules` go by it unless told otherwise.
+
 ### Added
 
+- `families` of `explore_network` and `explore_gas_network`, `separation_A` and `separation_tries`
+  of the latter: settings of the bands that could not be given there. The records of exploring are
+  now those of the bands with more.
 - `descent_settings` of the searches in `atoms`, and `atoms.QUICK_DESCENT` for it: both sides of a
   saddle go down with L-BFGS and the end of each is tested by its lowest curvature alone. In 18
   cases the descents took 50 to 87 % fewer force calls; 17 ended on the same minima, and one, two

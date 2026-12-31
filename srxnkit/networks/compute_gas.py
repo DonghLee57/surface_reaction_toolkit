@@ -470,6 +470,7 @@ def explore_gas_network(network: ReactionNetwork | None,
                         molecules: Sequence[Atoms] | None,
                         calculator: Calculator | None, *, max_step_eV: float = 0.5,
                         max_level_eV: float | None = None, bands: bool = True,
+                        families: Iterable[str] | None = None,
                         rate: Callable | None = None, artn_states: Iterable[str] = (),
                         artn_searches: int = 4, artn_approach_A: float | None = None,
                         neb_settings: NEBSettings | None = None,
@@ -477,6 +478,7 @@ def explore_gas_network(network: ReactionNetwork | None,
                         connect_intermediates: bool = False,
                         identity: str = "positions",
                         settings: FollowingSettings = FollowingSettings(),
+                        separation_A: float = 1.5, separation_tries: int = 3,
                         tag: str = "gas network", n_workers: int = 1,
                         workdir: str | Path | None = None, resume: bool = False,
                         options: GasExplorationSettings | None = None) -> NetworkArtifact:
@@ -488,17 +490,14 @@ def explore_gas_network(network: ReactionNetwork | None,
     :func:`.compute_surface.explore_network`.
     Returns every intermediate result and one guard report."""
     opt = settings_from(GasExplorationSettings, options, dict(
-        max_step_eV=max_step_eV, max_level_eV=max_level_eV, bands=bands, rate=rate,
+        max_step_eV=max_step_eV, max_level_eV=max_level_eV, bands=bands, families=families,
+        rate=rate,
         artn_searches=artn_searches, artn_approach_A=artn_approach_A,
         neb_settings=neb_settings, refine=refine,
         connect_intermediates=connect_intermediates, identity=identity, settings=settings,
-        n_workers=n_workers))
+        separation_A=separation_A, separation_tries=separation_tries, n_workers=n_workers))
     def run_bands(kept, real):
-        return gas_network_bands(kept, real, calculator, neb_settings=opt.neb_settings,
-                                 refine=opt.refine,
-                                 connect_intermediates=opt.connect_intermediates,
-                                 identity=opt.identity, settings=opt.settings,
-                                 rate=opt.rate, tag=tag, n_workers=opt.n_workers,
+        return gas_network_bands(kept, real, calculator, options=opt, tag=tag,
                                  workdir=workdir, resume=resume)
 
     return explored(
