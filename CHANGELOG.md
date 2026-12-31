@@ -8,6 +8,8 @@ numbers that older documents and results name, are kept by pull request 66:
 
 ### Added
 
+- Three examples: `networks/second_half_reaction`, `barriers/fewer_force_calls` and
+  `surfaces/split_molecules_and_slab_size`.
 - The example `networks/network_barriers`: a network on a surface and one in the gas computed with
   `explore_network` and `explore_gas_network`, a run stopped and taken up again, and its bands
   refined with a second potential.
@@ -196,6 +198,10 @@ numbers that older documents and results name, are kept by pull request 66:
 
 ### Fixed
 
+- A molecule of a main-group metal with an odd number of electrons, such as Al(CH3)2, could leave the
+  surface although radicals were not allowed: the bond rules do not count the electrons of a metal.
+  Now its electrons are counted; one with a transition metal may have an odd one, as before (C44 in
+  `docs/CASE_LOG.md`).
 - `GuardReport.absorb` took on nothing from a `GuardReport`, which the results of `networks` hold, and
   said nothing: a report could stay trusted over a failed step. It takes a report and its plain data
   (C43 in `docs/CASE_LOG.md`).

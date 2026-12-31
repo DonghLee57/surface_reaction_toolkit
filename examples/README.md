@@ -17,6 +17,7 @@ New here: [surfaces/slabs_and_sites](surfaces/slabs_and_sites/README.md), then
 | [surfaces/slabs_and_sites](surfaces/slabs_and_sites/README.md) | slabs, sites, coordination numbers, polarity, dangling bonds | `generate_slabs`, `find_adsorption_sites`, `coordination_numbers`, `find_dangling_bonds` |
 | [surfaces/adsorption_and_coverage](surfaces/adsorption_and_coverage/README.md) | distinct ways to adsorb, on one site, on two, at a coverage | `adsorption_candidates`, `bidentate_candidates`, `coverage_candidates`, `relax_candidates` |
 | [surfaces/sterics_and_blocking](surfaces/sterics_and_blocking/README.md) | $B_2$ exclusion radii, site spacing $g(r)$, precursor blocking, and one checked kinetics handoff | `pairwise_exclusion_radius`, `site_spacing`, `evaluate_precursor_blocking`, `build_handoff` |
+| [surfaces/split_molecules_and_slab_size](surfaces/split_molecules_and_slab_size/README.md) | where the pieces of a split molecule go; how many layers and how wide a cell an energy needs | `dissociated_candidates`, `relax_candidates`, `scan_slab_size`, `smallest_converged` |
 
 ## `barriers`: paths and transition states
 
@@ -25,6 +26,7 @@ New here: [surfaces/slabs_and_sites](surfaces/slabs_and_sites/README.md), then
 | [barriers/bands_and_saddles](barriers/bands_and_saddles/README.md) | barriers, what proves a saddle, first images from the bond graph | `minimum_energy_path`, `find_saddle`, `match_endpoint`, `ligand_images` |
 | [barriers/paths_through_minima](barriers/paths_through_minima/README.md) | the lowest way through several minima; when two structures are one | `connected_path`, `match_structures` |
 | [barriers/surrogate_and_force_bias](barriers/surrogate_and_force_bias/README.md) | transition states with few evaluations on a GP surrogate; rearrangements found by force-biased walks | `surrogate_transition_state`, `surrogate_saddle_search`, `force_bias_walk`, `collect_rearrangements` |
+| [barriers/fewer_force_calls](barriers/fewer_force_calls/README.md) | the same barriers in fewer force calls | `minimum_energy_path`, `refine="surrogate"`, `QUICK_DESCENT` |
 
 ## `networks`: which steps there are
 
@@ -33,6 +35,7 @@ New here: [surfaces/slabs_and_sites](surfaces/slabs_and_sites/README.md), then
 | [networks/half_reaction_with_inhibitor](networks/half_reaction_with_inhibitor/README.md) | a reaction network beside an inhibitor that has to stay whole | `StructureRoles`, `enumerate_network`, `half_reaction_network`, `network_structures` |
 | [networks/ligand_decomposition](networks/ligand_decomposition/README.md) | how precursors on a surface fall apart, and barriers by two potentials | `decomposition_network`, `step_ends`, `load_umlip`, `refine_barrier_with_calculator` |
 | [networks/network_barriers](networks/network_barriers/README.md) | a whole network computed: states relaxed, a verified barrier on each step, a run taken up again, bands refined with a second potential | `explore_network`, `explore_gas_network`, `released_molecules`, `read_bands`, `refine_network_bands` |
+| [networks/second_half_reaction](networks/second_half_reaction/README.md) | what water or ozone does to the ligands a precursor left, and both gases at once | `coreactant_network`, `coadsorbed_network`, `families="bond_change"` |
 
 ## `running`: speed and workflows
 
@@ -76,11 +79,6 @@ No example calls these. The [user guide](../docs/USER_GUIDE.md) describes them.
 | Part | Functions |
 |---|---|
 | barriers of a network from a workflow file | the `network_barriers` step |
-| the second half reaction, and two adsorbates side by side | `coreactant_network`, `coadsorbed_network` |
-| steps without templates on a surface | `families="bond_change"` of `half_reaction_network` |
-| barriers in fewer force calls | `refine="surrogate"`, `descent_settings=QUICK_DESCENT` |
-| molecules that adsorb in pieces | `dissociated_candidates` |
-| how thick a slab has to be | `scan_slab_size`, `smallest_converged` |
 
 Coverages at a pressure and deposition cycles are not here: they belong to `msdep`
 ([docs/MSDEP_HANDOFF.md](../docs/MSDEP_HANDOFF.md)).

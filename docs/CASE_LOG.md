@@ -1117,3 +1117,14 @@ for all of the 4 wrong ones.
   products. Its search from the saddle of a similar potential met the default `fmax` after 3 force
   calls, where it began, and both ways down led to the start. With `fmax` 0.01 and 0.003 it goes 0.1
   to 0.2 A on, to the same 1.669 eV, and connects the two ends. The default was not changed.
+
+## C44: radicals of a main-group metal in the gas
+
+| No. | Where | What went wrong | Cause | What was done | Held by | State |
+|---|---|---|---|---|---|---|
+| F163 | networks on a surface with `closed_shell_release`, the default | Al(CH3)2, Al(CH3)(OH) and Al(CH3)2(OH2) left as gases, each with an odd number of electrons | found: `closed_shell` judges the ligands and does not count the electrons of the metal, which a transition metal needs | a molecule without a transition metal leaves only with an even number of electrons | `test_a_main_group_metal_does_not_leave_with_an_odd_electron` | fixed |
+
+- **Networks from before** of aluminum, zinc or another main-group metal, with decomposition or two
+  gases, may hold such states; none was in those with one precursor and the known kinds of step.
+- **Not changed**: `closed_shell` itself, the gas-phase networks, and that Al(CH3) with an even number of
+  electrons may leave.
