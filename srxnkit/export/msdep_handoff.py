@@ -52,15 +52,19 @@ __all__ = ["CHANNELS", "MECHANISMS", "SCHEMA_VERSION", "STEP_FIELDS", "build_han
            "mechanism_fields", "path_degeneracy", "path_fields", "species_room", "step_record", "validate_handoff", "write_handoff"]
 
 SCHEMA_VERSION = "srxnkit-msdep-handoff/1.0"
-CHANNELS = ("a_exchange", "b_clean", "decomp", "impurity_burn", "adsorption")
+CHANNELS = ("a_exchange", "b_clean", "decomp", "impurity_burn", "adsorption",
+            "desorption", "diffusion")
 #: ``other`` is for a mechanism without a name here; ``mechanism_detail`` then says which
 MECHANISMS = ("protonolysis", "beta_h_imine", "gamma_h_alkene", "alpha_h_carbide",
               "metallaziridine", "cn_co_cleavage", "homolysis", "tfmc_discovered", "other")
 IMPURITY_ELEMENTS = ("C", "N", "H", "Cl")
-#: wavenumbers below minus this are imaginary modes; above it, noise of soft motions
+#: wavenumbers below minus this are imaginary modes, above it noise of soft motions, unless the step gives
+#: ``imaginary_floor_cm_inv``, the floor its saddle was verified with: a heavy atom hops with a softer one
 IMAGINARY_CM_INV = 50.0
 MAX_SADDLE_FORCE_EV_A = 0.05
 MIN_REVERSE_EV = 0.05
+#: given for a step between sites, or one that has no saddle; a step without them has no such key
+SITE_FIELDS = ("barrierless", "origin_site", "target_site", "jump_vector_A")
 
 _TEXT = ("step_id", "channel", "mechanism_tag", "level_of_theory", "provenance")
 _LISTS = ("reactant_species", "product_species", "gas_byproducts")
@@ -151,7 +155,9 @@ def path_fields(path: Mapping, initial: Mapping, final: Mapping) -> dict:
     sides = [side["reached"] for side in (path["descent"] or {}).values()]
     start, end = initial["atoms"], final["atoms"]
     changed = sorted(molecule_bonds(start) ^ molecule_bonds(end))
+    floor = (path["verification"] or {}).get("imaginary_floor_meV")
     return dict(
+        **({} if floor is None else {"imaginary_floor_cm_inv": floor * CM1_PER_MEV}),
         reactant_species=[start.get_chemical_formula()], gas_byproducts=[],
         product_species=[end.get_chemical_formula()],
         E_elec_is_eV=path["endpoint_energies_eV"]["initial"],
@@ -170,6 +176,24 @@ def _check(name: str, ok: bool, summary: str, value=None, expected: str = "") ->
                    None if value is None else float(value), expected)
 
 
+def _path_checks(given: dict, out: dict, barrierless: bool) -> list:
+    """The checks of the way between the two states; one without a barrier has no saddle."""
+    relaxed = _check("endpoint_relaxed", given.get("endpoint_relaxed") is True,
+                     "the minima are relaxed")
+    if barrierless:
+        return [relaxed, _check("no_saddle", out["vib_ts_cm_inv"] is None,
+                                "a step without a barrier has no saddle")]
+    force, back = given.get("saddle_fmax_eV_A"), out["Ea_rev_eV"]
+    # a hop between sites is often this shallow; the bound is for products that fall back
+    least = 0.0 if out["channel"] == "diffusion" else MIN_REVERSE_EV
+    return [_check("saddle_force", force is not None and force <= MAX_SADDLE_FORCE_EV_A,
+                   "largest force at the saddle", force, f"<= {MAX_SADDLE_FORCE_EV_A}"),
+            _check("connectivity_ok", given.get("connectivity_ok") is True,
+                   "both descents reach the two minima"), relaxed,
+            _check("reverse_barrier", back is not None and back > least, "barrier back", back,
+                   f"> {least}")]
+
+
 def step_record(given: dict, base: str | Path = ".") -> dict:
     """The record of one step from its request; ``base`` -- the folder of its files."""
     for name in _TEXT:
@@ -181,33 +205,32 @@ def step_record(given: dict, base: str | Path = ".") -> dict:
         raise ValueError(f"mechanism_tag is one of {MECHANISMS}, not {given['mechanism_tag']!r}; "
                          "mechanism_fields gives it for any name")
     out = {name: given.get(name) for name in STEP_FIELDS}
+    out.update({name: given[name] for name in SITE_FIELDS if given.get(name) is not None})
+    barrierless = out.get("barrierless") is True
     out["ts_xyz_path"] = given.get("ts_xyz_path") or given.get("ts_xyz")
     for name in _LISTS:
         out[name] = list(given.get(name) or [])
     impurity = given.get("impurity_atoms") or {}
     out["impurity_atoms"] = {e: int(impurity.get(e, 0)) for e in IMPURITY_ELEMENTS}
 
+    if barrierless and None not in (out["E_elec_is_eV"], out["E_elec_fs_eV"]):
+        # the highest point of the way is its higher end
+        out["E_elec_ts_eV"] = max(out["E_elec_is_eV"], out["E_elec_fs_eV"])
     energy = [out[n] for n in _NUMBERS[:3]]
     out["Ea_fwd_eV"] = None if None in energy[:2] else energy[1] - energy[0]
     out["Ea_rev_eV"] = None if None in energy[1:] else energy[1] - energy[2]
     ts = out["vib_ts_cm_inv"]
-    out["n_imag_ts"] = None if ts is None else int(sum(v < -IMAGINARY_CM_INV for v in ts))
+    out["n_imag_ts"] = None if ts is None else int(sum(
+        v < -given.get("imaginary_floor_cm_inv", IMAGINARY_CM_INV) for v in ts))
 
-    computed = None not in energy and all(out[n] is not None for n in (*_VIBRATIONS, "dZPE_eV"))
-    checks = [_check("data", computed, "energies and wavenumbers of the three states"
+    waves = ("vib_is_cm_inv", "vib_fs_cm_inv") if barrierless else _VIBRATIONS
+    computed = None not in energy and all(out[n] is not None for n in (*waves, "dZPE_eV"))
+    checks = [_check("data", computed, "energies and wavenumbers of the states"
                      if computed else given.get("not_computed_reason") or "data are missing")]
     if out["n_imag_ts"] is not None:
         checks.append(_check("n_imag", out["n_imag_ts"] == 1, "imaginary modes of the saddle",
                              out["n_imag_ts"], "1"))
-    force = given.get("saddle_fmax_eV_A")
-    checks.append(_check("saddle_force", force is not None and force <= MAX_SADDLE_FORCE_EV_A,
-                         "largest force at the saddle", force, f"<= {MAX_SADDLE_FORCE_EV_A}"))
-    for name, summary in (("connectivity_ok", "both descents reach the two minima"),
-                          ("endpoint_relaxed", "the minima are relaxed")):
-        checks.append(_check(name, given.get(name) is True, summary))
-    back = out["Ea_rev_eV"]
-    checks.append(_check("reverse_barrier", back is not None and back > MIN_REVERSE_EV,
-                         "barrier back", back, f"> {MIN_REVERSE_EV}"))
+    checks += _path_checks(given, out, barrierless)
     converged = all(v.severity is Severity.PASS for v in checks)
     out["verdict"] = {
         "converged": converged,
@@ -217,7 +240,9 @@ def step_record(given: dict, base: str | Path = ".") -> dict:
                     "value": v.value, "expected": v.expected} for v in checks]}
     out["converged"] = converged
     changed = given.get("changed_bonds")
-    if changed and given.get("reactant_xyz"):
+    if given.get("degeneracy_sigma") is not None:     # counted by who made the step, as for a hop
+        out["degeneracy_sigma"] = int(given["degeneracy_sigma"])
+    elif changed and given.get("reactant_xyz"):
         out["degeneracy_sigma"] = path_degeneracy(read(Path(base) / given["reactant_xyz"]),
                                                   changed)
     else:
@@ -306,11 +331,19 @@ def validate_handoff(handoff: dict) -> list:
         if step["converged"] and not all(c["passed"] for c in step["verdict"]["checks"]):
             out.append(f"{key}: converged with a check that failed")
         if step["verdict"]["converged"]:
-            if step["n_imag_ts"] != 1:
+            if step["n_imag_ts"] != (None if step.get("barrierless") else 1):
                 out.append(f"{key}: converged with n_imag_ts {step['n_imag_ts']}")
             if not all(isinstance(step[n], (int, float)) and np.isfinite(step[n])
                        for n in (*_NUMBERS, "Ea_fwd_eV", "Ea_rev_eV")):
                 out.append(f"{key}: converged without its numbers")
+            elif abs(step["Ea_fwd_eV"] - step["Ea_rev_eV"]
+                     - step["E_elec_fs_eV"] + step["E_elec_is_eV"]) > 1e-6:
+                out.append(f"{key}: the two barriers do not differ by the reaction energy")
+        ways = step["degeneracy_sigma"]
+        if ways is not None and (not isinstance(ways, int) or ways < 1):
+            out.append(f"{key}: degeneracy_sigma {ways!r} is not a positive number")
+        out += [f"{key}: a diffusion step needs {name}" for name in SITE_FIELDS[1:]
+                if step["channel"] == "diffusion" and step.get(name) is None]
     return out
 
 

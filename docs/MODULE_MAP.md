@@ -91,6 +91,10 @@ What `msdep` imports is in section 8.2 of `docs/USER_GUIDE.md` and in
 | the top of a band to its saddle, without a Hessian on the way | `refine="surrogate"` of the path searches; on plain data `surrogate.surrogate_following` | it for the order of the saddle: a full Hessian counts that |
 | a saddle between two minima when each energy is costly | `atoms.surrogate_transition_state`; on plain data `surrogate.surrogate_saddle_search`, with any `surrogate.SurrogateModel` | it where an energy takes milliseconds: the regression costs more |
 | a step nobody named, from a structure alone | `atoms.force_bias_walk` and `atoms.collect_rearrangements`, which takes molecular dynamics too; then a band for each pair | its step count as a time, or how often it found one as a rate |
+| the distinct hops and exchanges between sites, with their ways | `surfaces.diffusion_moves` | it for the turns of a molecule: it keeps its orientation |
+| whether a species comes in without a barrier | `surfaces.approach_profile` | a rise as proof of a barrier: another way in may be lower |
+| barriers from those of other transitions | `surrogate.BarrierModel` on `atoms.transition_descriptors` | it far from what it learned: look at the standard deviation |
+| many transitions kept and handed on | `export.TransitionStore`, `measure_transition`, `write_event_catalog` | |
 | computed steps for a kinetics code | `export.msdep_handoff.path_fields`, `build_handoff`, `write_handoff` | |
 | the settings of a search or a network, kept together | `atoms.SaddleSearchSettings`, `MinimumPathSettings`, `ConnectedPathSettings`; `networks.network_settings` | a dictionary of keywords |
 | are two relaxed structures one minimum | `atoms.match_structures`; for candidates of any kind (one molecule, fragments, two sites, coverages) `surfaces.relax_candidates` does it | energy and site names alone |

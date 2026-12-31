@@ -263,7 +263,7 @@ TASKS: dict[str, dict] = {
             system=_text("System", default="srxnkit workflow"),
             level_of_theory=_text("Level of theory (empty: the calculator)"),
             channel=_choice("Channel", ("a_exchange", "b_clean", "decomp", "impurity_burn",
-                                        "adsorption"), "a_exchange"),
+                                        "adsorption", "desorption"), "a_exchange"),
             precursor=_text("Precursor"), reactant=_text("Co-reactant"),
             surface_model=_text("Model of the surface"),
             mechanism_tag=_choice("Mechanism of the paths", (

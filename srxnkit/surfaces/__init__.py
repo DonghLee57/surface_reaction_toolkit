@@ -18,9 +18,13 @@ relaxed states read back.
                        operations; one start per distinct arrangement
     starts             every distinct conformer, binding atom and orientation
                        on one site of every orbit
+    approach           :func:`approach_profile`: whether a species comes to the
+                       surface without a barrier
     candidates         :func:`adsorption_candidates`: those starts before
                        anything is relaxed, named by where they point, with
                        how many arrangements of the cell each stands for
+    diffusion          :func:`diffusion_moves`: the distinct hops and exchanges
+                       between sites, with their number of equivalent ways
     dissociated        :func:`dissociated_candidates`: a molecule adsorbed in
                        pieces, every distinct placement with its multiplicity
     bidentate          :func:`bidentate_candidates`: a molecule held by two of
@@ -58,12 +62,14 @@ from ..loading import on_demand
 if TYPE_CHECKING:
     from . import (
         adsorption_sites,
+        approach,
         bidentate,
         blocking,
         candidates,
         coordination,
         coverage,
         dangling_bonds,
+        diffusion,
         dissociated,
         figures,
         functional_groups,
@@ -80,6 +86,7 @@ if TYPE_CHECKING:
         sterics,
     )
     from .adsorption_sites import AdsorptionSite, find_adsorption_sites, site_orbits
+    from .approach import ApproachProfile, approach_profile
     from .bidentate import (
         BidentateCandidate,
         BidentateCandidates,
@@ -101,6 +108,7 @@ if TYPE_CHECKING:
     from .coordination import CoordinationNumbers, coordination_numbers
     from .coverage import CoverageCandidate, CoverageCandidates, coverage_candidates
     from .dangling_bonds import DanglingBond, find_dangling_bonds, passivate
+    from .diffusion import DiffusionMove, diffusion_moves
     from .dissociated import (
         DissociatedCandidate,
         DissociatedCandidates,
@@ -139,6 +147,7 @@ if TYPE_CHECKING:
 
 __getattr__, __dir__ = on_demand(__name__, {
     "adsorption_sites": ("AdsorptionSite", "find_adsorption_sites", "site_orbits"),
+    "approach": ("ApproachProfile", "approach_profile"),
     "bidentate": ("BidentateCandidate", "BidentateCandidates", "bidentate_candidates",
                   "donor_pairs", "place_bidentate"),
     "blocking": ("BlockingReport", "SiteBlockingStatus", "evaluate_precursor_blocking"),
@@ -147,6 +156,7 @@ __getattr__, __dir__ = on_demand(__name__, {
     "coordination": ("CoordinationNumbers", "coordination_numbers"),
     "coverage": ("CoverageCandidate", "CoverageCandidates", "coverage_candidates"),
     "dangling_bonds": ("DanglingBond", "find_dangling_bonds", "passivate"),
+    "diffusion": ("DiffusionMove", "diffusion_moves"),
     "dissociated": ("DissociatedCandidate", "DissociatedCandidates",
                     "dissociated_candidates"),
     "figures": ("plot_candidates", "plot_sites", "plot_structures"),
@@ -170,6 +180,7 @@ __all__ = [
     "AdsorptionCandidates",
     "AdsorptionSite",
     "ApproachConeResult",
+    "ApproachProfile",
     "BidentateCandidate",
     "BidentateCandidates",
     "BlockingReport",
@@ -179,6 +190,7 @@ __all__ = [
     "CoverageCandidate",
     "CoverageCandidates",
     "DanglingBond",
+    "DiffusionMove",
     "DissociatedCandidate",
     "DissociatedCandidates",
     "ExclusionRadiusMetrics",
@@ -192,6 +204,8 @@ __all__ = [
     "adsorption_candidates",
     "adsorption_footprint",
     "adsorption_sites",
+    "approach",
+    "approach_profile",
     "approach_solid_angle",
     "as_site",
     "as_sites",
@@ -206,6 +220,8 @@ __all__ = [
     "coverage",
     "coverage_candidates",
     "dangling_bonds",
+    "diffusion",
+    "diffusion_moves",
     "dissociated",
     "dissociated_candidates",
     "donor_pairs",

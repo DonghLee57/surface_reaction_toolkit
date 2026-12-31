@@ -8,6 +8,15 @@ numbers that older documents and results name, are kept by pull request 66:
 
 ### Added
 
+- `surfaces.diffusion_moves`: the distinct hops and exchanges of an adsorbate between sites, with the
+  number of equivalent ways there and back. `surfaces.approach_profile`: whether a species comes to
+  the surface without a barrier.
+- `export.TransitionStore`, `measure_transition`, `measure_approach`, `measure_network` and `write_event_catalog`:
+  transitions computed, kept with their structures, failures included, and handed on. The hand-off
+  file has the channels `desorption` and `diffusion` and fields for steps between sites and steps
+  without a saddle.
+- `surrogate.BarrierModel` and `atoms.transition_descriptors`: barriers learned from those of other
+  transitions, with their uncertainty; `atoms.guessed_saddle`: a search begun near the saddle.
 - Three examples: `networks/second_half_reaction`, `barriers/fewer_force_calls` and
   `surfaces/split_molecules_and_slab_size`.
 - The example `networks/network_barriers`: a network on a surface and one in the gas computed with
@@ -198,6 +207,9 @@ numbers that older documents and results name, are kept by pull request 66:
 
 ### Fixed
 
+- The hand-off counted only modes below -50 cm^-1 as imaginary, so a verified saddle of a heavy atom,
+  such as Pt hopping on Pt(111), had none and did not converge. The floor its saddle was verified
+  with counts now (C45 in `docs/CASE_LOG.md`).
 - A molecule of a main-group metal with an odd number of electrons, such as Al(CH3)2, could leave the
   surface although radicals were not allowed: the bond rules do not count the electrons of a metal.
   Now its electrons are counted; one with a transition metal may have an odd one, as before (C44 in

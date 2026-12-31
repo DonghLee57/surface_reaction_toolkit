@@ -21,6 +21,8 @@ hundredths of a second to seconds.
     saddle_walk a walk to a saddle of it, with its Hessian
     saddle_following  such walks from one start, each corrected by the force where it
                 ended; the two curvatures that decide are measured
+    barrier_model  barriers learned from descriptors of transitions, with their uncertainty
+                and the errors when whole groups are left out
     two_stage_search  both in turn, one evaluation a round; the saddle is accepted by
                 the force and the Hessian of the true surface
 
@@ -31,6 +33,7 @@ from __future__ import annotations
 
 from . import (
     band_relaxation,
+    barrier_model,
     basis_blr,
     coordinates,
     derivative_gp,
@@ -43,6 +46,7 @@ from . import (
     saddle_walk,
     two_stage_search,
 )
+from .barrier_model import BarrierModel, error_measures, grouped_errors
 from .basis_blr import SplineBasis, SplineRegression
 from .coordinates import CartesianCoordinates, CoordinateMap, InverseDistances
 from .derivative_gp import RegressionSettings, SurrogateSurface
@@ -59,6 +63,7 @@ from .two_stage_search import (
 
 __all__ = [
     "ActivationFeatures",
+    "BarrierModel",
     "CartesianCoordinates",
     "CoordinateMap",
     "FourierSettings",
@@ -78,10 +83,13 @@ __all__ = [
     "SurrogateSurface",
     "Uncertainty",
     "band_relaxation",
+    "barrier_model",
     "basis_blr",
     "coordinates",
     "derivative_gp",
+    "error_measures",
     "feature_delta_blr",
+    "grouped_errors",
     "kernels",
     "linear_regression",
     "model",

@@ -1029,6 +1029,10 @@ tens of structures are enough, which was every case tried; `docs/surrogate_ts_be
 compares them with each other and with the searches on the surface itself.  Every model has
 `update(x, energy, forces)` and `predict(x)`.
 
+`BarrierModel` is another kind: it learns the barriers of whole transitions from descriptors of
+their ends (`atoms.transition_descriptors`) and gives each with a standard deviation.
+`grouped_errors` says how it does on a substrate or an adsorbate it has not seen.
+
 ### atoms
 
 `force_bias_walk` moves every atom at once, more often along its force than against it (tfMC),
@@ -1064,6 +1068,8 @@ artifact as types (`MinimumArtifact`, `SaddleArtifact`, `PathArtifact`,
 `place_molecule`, `adsorption_candidates`, `dissociated_candidates`,
 `generate_slabs`, `bidentate_candidates`, `coverage_candidates`, `coordination_numbers`,
 `relax_candidates`, `scan_slab_size` with `smallest_converged`,
+`diffusion_moves` (the distinct hops and exchanges), `approach_profile` (is there a barrier on the
+way in),
 `find_ligands`, `evaluate_precursor_blocking`, `steric_fit`, `sterics`
 ([4.9](#49-how-much-room-a-molecule-takes-srxnkitsurfacessterics)), `site_spacing`, and pictures.
 
