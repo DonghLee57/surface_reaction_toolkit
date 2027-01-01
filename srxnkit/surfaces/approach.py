@@ -7,7 +7,8 @@ another way in may be lower, and a search for a saddle has to say.
 
 The species goes straight up.  When the slab lets go of the shape it had below the species is not
 known, so more than one way is tried: evenly to the end, or sooner.  A slab still bent after the
-species has left costs some meV that are no barrier.
+species has left costs some meV that are no barrier.  The same holds for a molecule, which has
+another shape when it is free; without that shape the far end is too high, and hides a barrier.
 """
 
 from __future__ import annotations
@@ -17,6 +18,8 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from ..numerics import minimum_image
+from ..numerics.primitives import kabsch_align
 from ..validation.verdicts import Severity, Verdict
 
 if TYPE_CHECKING:
@@ -27,8 +30,8 @@ if TYPE_CHECKING:
 
 __all__ = ["ApproachProfile", "approach_profile"]
 
-#: the parts of the way after which the slab has its own shape again
-SLAB_FREE_AT = (1.0, 0.6, 0.4, 0.25)
+#: the parts of the way after which the slab and the species have their own shapes again
+FREE_AT = (1.0, 0.6, 0.4, 0.25)
 
 
 @dataclass(frozen=True)
@@ -40,6 +43,7 @@ class ApproachProfile:
     tolerance_eV: float
     adsorbed: Atoms
     lifted: Atoms
+    highest: Atoms
 
     @property
     def adsorption_eV(self) -> float:
@@ -68,13 +72,16 @@ class ApproachProfile:
 
 
 def approach_profile(adsorbed: Atoms, adsorbate: Iterable[int], calculator: Calculator, *,
-                     bare: Atoms | None = None, lift_A: float = 6.0, n_points: int = 13,
+                     bare: Atoms | None = None, free: Atoms | None = None,
+                     lift_A: float = 6.0, n_points: int = 13,
                      tolerance_eV: float = 1e-3) -> ApproachProfile:
     """The energies of ``adsorbed`` on its way off the surface along +z.
 
     ``adsorbate`` -- its atoms.  ``bare`` -- the relaxed slab, the other atoms in their order;
-    on the way the slab goes to it by each of :data:`SLAB_FREE_AT` until one shows no rise, and the
+    on the way the slab goes to it by each of :data:`FREE_AT` until one shows no rise, and the
     way of the least rise is returned (default: the slab keeps its shape).
+    ``free`` -- the species relaxed by itself, its atoms in the order of their numbers in
+    ``adsorbed``: it goes to that shape as the slab does to ``bare``, without turning.
     ``lift_A`` has to be beyond the reach of the potential, and the cell high enough for it.
     """
     chosen = sorted(set(map(int, adsorbate)))
@@ -87,20 +94,31 @@ def approach_profile(adsorbed: Atoms, adsorbate: Iterable[int], calculator: Calc
         if list(bare.numbers) != list(adsorbed.numbers[rest]):
             raise ValueError("bare is not the slab of the adsorbed state")
         end.positions[rest] = bare.positions
+    change = np.zeros((len(chosen), 3))
+    if free is not None:
+        if list(free.numbers) != list(adsorbed.numbers[chosen]):
+            raise ValueError("free is not the adsorbate of the adsorbed state")
+        here = adsorbed.positions[chosen]
+        here = here[0] + minimum_image(here - here[0], adsorbed.cell[:], adsorbed.pbc)
+        change = kabsch_align(here, free.positions) - here
+        end.positions[chosen] += change
     # close steps where the bond breaks
     parts = np.linspace(0.0, 1.0, n_points) ** 1.5
     step = end.positions - adsorbed.positions
     best = None
-    for free_at in SLAB_FREE_AT if bare is not None else (1.0,):
-        energies = []
+    for free_at in (1.0,) if bare is None and free is None else FREE_AT:
+        energies, ways = [], []
         for part in parts:
             here = adsorbed.copy()
-            here.positions[chosen] += part * step[chosen]
-            here.positions[rest] += min(1.0, part / free_at) * step[rest]
+            own = min(1.0, part / free_at)
+            here.positions[chosen] += part * (step[chosen] - change) + own * change
+            here.positions[rest] += own * step[rest]
+            ways.append(here.copy())
             here.calc = calculator
             energies.append(float(here.get_potential_energy()))
         found = ApproachProfile(tuple(float(p * lift_A) for p in parts), tuple(energies),
-                                tolerance_eV, adsorbed.copy(), end)
+                                tolerance_eV, adsorbed.copy(), end,
+                                ways[int(np.argmax(energies))])
         if best is None or found.rise_eV < best.rise_eV:
             best = found
         if found.barrierless:

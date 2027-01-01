@@ -149,13 +149,16 @@ def path_fields(path: Mapping, initial: Mapping, final: Mapping) -> dict:
     """What a request takes from :func:`srxnkit.atoms.minimum_energy_path` or
     :func:`~srxnkit.atoms.refine_barrier_with_calculator` and the two relaxed ends
     (:func:`~srxnkit.atoms.relax_to_minimum`), all of one potential.  What was not computed,
-    as with ``verify=False``, is ``None``."""
+    as with ``verify=False``, is ``None``.  The descents connect the ends also when they ended on
+    one symmetric copy of both, as the verdict ``transition.connects_endpoints`` decides."""
     waves = [_wavenumbers(run["verification"]) for run in (initial, path, final)]
     known = waves[0] is not None and waves[1] is not None
     sides = [side["reached"] for side in (path["descent"] or {}).values()]
     start, end = initial["atoms"], final["atoms"]
     changed = sorted(molecule_bonds(start) ^ molecule_bonds(end))
     floor = (path["verification"] or {}).get("imaginary_floor_meV")
+    judged = [v["severity"] for v in (path.get("guards") or {}).get("verdicts", ())
+              if v["id"] == "transition.connects_endpoints"]
     return dict(
         **({} if floor is None else {"imaginary_floor_cm_inv": floor * CM1_PER_MEV}),
         reactant_species=[start.get_chemical_formula()], gas_byproducts=[],
@@ -166,7 +169,8 @@ def path_fields(path: Mapping, initial: Mapping, final: Mapping) -> dict:
         dZPE_eV=_zero_point_eV(waves[1]) - _zero_point_eV(waves[0]) if known else None,
         vib_is_cm_inv=waves[0], vib_ts_cm_inv=waves[1], vib_fs_cm_inv=waves[2],
         saddle_fmax_eV_A=path["saddle"]["fmax"],
-        connectivity_ok=sorted(map(str, sides)) == ["final", "initial"],
+        connectivity_ok=(judged[-1] == Severity.PASS.name if judged else
+                         sorted(map(str, sides)) == ["final", "initial"]),
         endpoint_relaxed=bool(initial["converged"] and final["converged"]),
         changed_bonds=[list(map(int, b)) for b in changed] or None)
 

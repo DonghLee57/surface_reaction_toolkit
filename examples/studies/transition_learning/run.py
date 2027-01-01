@@ -312,8 +312,9 @@ def main(argv: list | None = None) -> int:
     x, dE, y = (np.array([k[n] for k in known]) for n in ("x", "dE", "Ea"))
     errors = {g: grouped_errors(x, dE, y, [k["name"][g] for k in known])
               for g in ("surface", "adsorbate")}
-    left = write_event_catalog(store, bundle.out / "catalog.json", HEADER, species)
-    catalog, reasons = event_catalog(store, HEADER, species)
+    write_event_catalog(store, bundle.out / "catalog.json", HEADER, species)
+    catalog, left = event_catalog(store, HEADER, species)
+    reasons = dict(Counter(why["reason"] for why in left.values()))
     kept = Counter(s["channel"] for s in catalog["reactions"])
     problems = validate_handoff(catalog)
     bundle.check("catalog.valid", not problems, "the catalog passes its validation",

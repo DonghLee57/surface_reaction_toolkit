@@ -30,7 +30,8 @@ All tables, figures and checks of this run: [results/summary.md](results/summary
 1. **List.** `diffusion_moves` gives each distinct hop and exchange once, with its number of
    equivalent ways and its two structures.
 2. **Without a saddle.** `measure_approach` lifts the adsorbate off. If the energy never rises above the
-   far end, there is no barrier beyond the adsorption energy, and no saddle to look for.
+   far end, there is no barrier beyond the adsorption energy, and no saddle to look for. If it rises, the
+   saddle is searched for; no adatom here needs that.
 3. **Compute.** `measure_transition` relaxes the ends, finds the saddle, counts its imaginary modes
    and goes down both sides. Failures are kept with their reason.
 4. **Learn.** `transition_descriptors` turns the two ends into 16 numbers. `BarrierModel` learns the
@@ -45,10 +46,11 @@ All tables, figures and checks of this run: [results/summary.md](results/summary
 ## What to look out for
 
 - **How much a start from the model saves.** On 23 held-out steps with a saddle the median search
-  took 289 force calls instead of 353 with a band, the sum 7558 instead of 7989. It pays on hops of
-  O, N and C and on (100); on an exchange it lost, 1206 calls against 444. With the eight steps for
-  which no way found a trusted saddle it costs a little more than the band, 9527
-  against 9237: a bad guess is paid for before the band begins.
+  took 288 force calls instead of 357 with a band, the sum 6837 instead of 7981. It pays on hops of
+  O, N and C and on (100). With the eight steps for which no way found a trusted saddle it is 8812
+  against 9219: a bad guess is paid for before the band begins. One search weighs much in these
+  sums: in an earlier run the model's start for one exchange failed, 1206 calls instead of 484, and
+  the sum over all 31 steps was then in favor of the band.
 - **The middle of the way is no such start**: it took more calls than the band (median 359).
 - **More data, less error**, but not in every round: the second, chosen where the model knew least,
   made it slightly worse. Two standard deviations held 91 % of the held-out barriers, not 95 %.
@@ -56,8 +58,8 @@ All tables, figures and checks of this run: [results/summary.md](results/summary
   whole adsorbate 0.04 eV; the mean of the training errs by 0.26 and 0.24 eV. A line in the reaction
   energy alone is no better than the mean here: most hops join sites of nearly one energy.
 - The counts leave out the relaxation of the two ends, the same in all three.
-- Nine trusted steps are not in the catalog. Seven join sites that are alike, where a descent ends on
-  another copy of the end asked for, and two have no barrier back; the hand-off is stricter there.
+- Two trusted steps are not in the catalog, which lists them under `left_out` as `small_reverse_barrier`:
+  a dimer that opens falls shut again over less than 0.03 eV.
 - EMT is good for metals and poor for O, N and C on them. The barriers are not for use.
 - With EMT, OH and NH fall apart as they are relaxed. `breaks` of `measure_transition` notices when
   the relaxed ends are no longer the step they were named for.
