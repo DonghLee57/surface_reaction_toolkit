@@ -15,8 +15,8 @@ import numpy as np
 
 from ..atoms import (
     QUICK_DESCENT,
+    find_saddle,
     minimum_energy_path,
-    refine_barrier_with_calculator,
     relax_to_minimum,
 )
 from ..graphs.bonds import molecule_bonds, ordered_pairs
@@ -24,6 +24,7 @@ from ..numerics import minimum_image
 from ..paths import NEBSettings
 from ..saddles import EigenvectorFollowingSettings, FollowingSettings
 from ..surfaces import approach_profile
+from ..surrogate.saddle_following import SurrogateFollowingSettings
 from .msdep_handoff import CM1_PER_MEV, path_degeneracy, path_fields
 from .transition_store import failure_of, state_name
 
@@ -37,7 +38,11 @@ __all__ = ["measure_approach", "measure_network", "measure_transition"]
 
 RELAX = FollowingSettings(fmax=0.01, max_relax_steps=600)
 #: a good guess is a few steps from the saddle; one that is not should give way to the band soon
-FROM_GUESS = EigenvectorFollowingSettings(fmax=0.01, max_steps=40, max_refreshes=1)
+FROM_GUESS = dict(method="surrogate", settings=SurrogateFollowingSettings(
+    fmax=0.01, max_evaluations=80))
+#: the top of the straight way in is no such guess: there the whole Hessian shows the way
+FROM_TOP = dict(method="eigenvector", settings=EigenvectorFollowingSettings(
+    fmax=0.01, max_steps=40, max_refreshes=1))
 SAME_eV = 1e-3
 #: atoms nearer than this to where they were have not moved to another minimum
 SAME_A = 0.3
@@ -76,22 +81,23 @@ def measure_transition(initial: Atoms, final: Atoms, calculator: Calculator, nam
     if failure is not None:
         return (_named({**record, "trusted": False, "failure": failure, "force_calls": 0},
                        *ends, name), dict(initial=ends[0], final=ends[1]))
-    record, saddle = _searched(runs, calculator, record, guess, identity, band, relax)
+    record, saddle = _searched(runs, calculator, record, guess, identity, band)
     return (_named(record, *ends, name), dict(initial=ends[0], saddle=saddle, final=ends[1]))
 
 
 def _searched(runs: list, calculator: Calculator, record: dict, guess: Callable | None,
-              identity: str, band: NEBSettings, relax: FollowingSettings) -> tuple[dict, Atoms]:
+              identity: str, band: NEBSettings,
+              search: Mapping = FROM_GUESS) -> tuple[dict, Atoms]:
     """``record`` with what a search between two relaxed ends found, and its saddle."""
     ends = [run["atoms"] for run in runs]
     calls, path = 0, None
     if guess is not None:
         try:
-            path = refine_barrier_with_calculator(
-                {"atoms": guess(*ends, record["dE_eV"]), "images": ends}, calculator,
-                initial=ends[0], final=ends[1], settings=FROM_GUESS, relax_settings=relax,
-                identity=identity, descent_settings=QUICK_DESCENT)
-            calls = _search_calls(path)
+            path = find_saddle(
+                guess(*ends, record["dE_eV"]), calculator, **search,
+                initial=ends[0], final=ends[1], identity=identity,
+                descent_settings=QUICK_DESCENT, stop_below_ends=True)
+            calls = len(ends) + _search_calls(path)
         except (RuntimeError, ValueError):             # a guess that is of no use
             path = None
         if path is None or not path["trusted"]:
@@ -163,10 +169,10 @@ def _at_a_minimum(run: Mapping) -> bool:
 
 def _search_calls(path: Mapping) -> int:
     """The force calls of a search: band, saddle, modes and descents."""
-    refined = (path.get("comparison") or {}).get("force_calls") or {}
-    parts = [path.get("band"), path["verification"], *(path["descent"] or {}).values()]
-    found = refined.get("saddle", (path["saddle"] or {}).get("force_calls"))
-    return int((found or 0) + sum((part or {}).get("force_calls") or 0 for part in parts))
+    band = path.get("band") or {}
+    parts = [band, *((band.get("resolution") or {}).get("bands") or ()), path["saddle"],
+             path["verification"], *(path["descent"] or {}).values()]
+    return int(sum((part or {}).get("force_calls") or 0 for part in parts))
 
 
 def measure_approach(adsorbed: Atoms, adsorbate: Iterable[int], bare: Atoms,
@@ -205,7 +211,7 @@ def measure_approach(adsorbed: Atoms, adsorbate: Iterable[int], bare: Atoms,
                    v for run in runs[1:] for v in _modes(run)]))
     sound = all(map(_at_a_minimum, runs))
     if whole and sound and not profile.barrierless:
-        return _approach_over_a_saddle(far, bound, profile, calculator, name, band, relax)
+        return _approach_over_a_saddle(far, bound, profile, calculator, name, band)
     good = bool(whole and sound and profile.barrierless and profile.adsorption_eV < 0)
     failure = None if good else "other_step" if not whole else "step_limit"
     waves = {"bound": _waves(bound), "away": _waves(far)}
@@ -230,8 +236,8 @@ def measure_approach(adsorbed: Atoms, adsorbate: Iterable[int], bare: Atoms,
 
 
 def _approach_over_a_saddle(far: dict, bound: Mapping, profile: ApproachProfile,
-                            calculator: Calculator, name: Mapping, band: NEBSettings,
-                            relax: FollowingSettings) -> list[tuple[dict, dict]]:
+                            calculator: Calculator, name: Mapping,
+                            band: NEBSettings) -> list[tuple[dict, dict]]:
     """Both records of an approach whose straight way rises, from one search."""
     ends = [far["atoms"], bound["atoms"]]
     record = dict(barrierless=False, rise_eV=profile.rise_eV, E_elec_is_eV=far["energy_eV"],
@@ -239,7 +245,7 @@ def _approach_over_a_saddle(far: dict, bound: Mapping, profile: ApproachProfile,
                   started_from="guess", fell_back=False)
     # where a free molecule comes to rest on the flat side is chance: its bonds say what it is
     record, saddle = _searched([far, bound], calculator, record,
-                               lambda *_: profile.highest.copy(), "bond_graph", band, relax)
+                               lambda *_: profile.highest.copy(), "bond_graph", band, FROM_TOP)
     record["force_calls"] += len(profile.energies_eV)
     back = dict(record, dE_eV=-record["dE_eV"])
     for one, other in (("E_elec_is_eV", "E_elec_fs_eV"), ("Ea_fwd_eV", "Ea_rev_eV"),

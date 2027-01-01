@@ -238,7 +238,8 @@ class SaddleSearchSettings:
     curvature is left along it.  ``identity`` (``"positions"`` or
     ``"bond_graph"``) is how the minima reached are compared with the ends given
     (:func:`~.verify.same_minimum`).  ``descent_settings`` are those of
-    :class:`MinimumPathSettings`.
+    :class:`MinimumPathSettings`.  ``stop_below_ends``: what was found below one of the ends given is
+    no saddle between them, and neither its modes nor its descents are computed.
     """
 
     method: str = "dimer"
@@ -251,6 +252,7 @@ class SaddleSearchSettings:
     floor_meV: float = IMAGINARY_FLOOR_MEV
     descent_settings: FollowingSettings | None = None
     seed: int = 0
+    stop_below_ends: bool = False
 
     def __post_init__(self) -> None:
         if self.method not in SADDLE_METHODS:

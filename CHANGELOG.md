@@ -19,6 +19,9 @@ numbers that older documents and results name, are kept by pull request 66:
   every other step is held to; before, such an approach was only marked. The far state of a molecule
   has its own shape and its own modes (`free` of `approach_profile`). A catalog lists the trusted
   steps it leaves out under `left_out`, each with one of `export.event_catalog.REASONS`.
+- `measure_transition` follows a `guess` on a surrogate that knows both ends: 23 % fewer force calls
+  than a band on held-out steps, with the same saddles (C47). `find_saddle(method="surrogate")` learns
+  from the ends it is given, and `stop_below_ends` gives up what lies below one of them.
 - `surrogate.BarrierModel` and `atoms.transition_descriptors`: barriers learned from those of other
   transitions, with their uncertainty; `atoms.guessed_saddle`: a search begun near the saddle.
 - Three examples: `networks/second_half_reaction`, `barriers/fewer_force_calls` and
@@ -211,6 +214,8 @@ numbers that older documents and results name, are kept by pull request 66:
 
 ### Fixed
 
+- `force_calls` of `measure_transition` with a `guess` left out a second relaxation of both ends; that
+  relaxation is gone (F170 in `docs/CASE_LOG.md`).
 - `relax_to_minimum` moves a structure off a soft mode that only its vibrational analysis sees: a light
   atom could be left on a saddle and the structure be refused (C46 in `docs/CASE_LOG.md`).
 - Steps whose descents ended on one symmetric copy of both ends were trusted and yet left out of

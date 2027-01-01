@@ -8,9 +8,13 @@ from ase.build import fcc111
 from ase.calculators.emt import EMT
 from ase.constraints import FixAtoms
 
-from srxnkit.atoms import guessed_saddle
+from srxnkit.atoms import find_saddle, guessed_saddle, relax_to_minimum
 from srxnkit.export import TransitionStore, validate_handoff, write_event_catalog
-from srxnkit.export.measured_transition import measure_network, measure_transition
+from srxnkit.export.measured_transition import (
+    RELAX,
+    measure_network,
+    measure_transition,
+)
 from srxnkit.export.msdep_handoff import path_fields
 from srxnkit.export.transition_store import failure_of, slab_name, state_name
 from srxnkit.surfaces import diffusion_moves
@@ -128,3 +132,31 @@ def test_the_steps_of_a_network_become_records(tmp_path):
     store = TransitionStore(tmp_path)
     store.add(record, found)
     assert write_event_catalog(store, tmp_path / "c.json", HEADER) == []
+
+
+def test_every_force_call_of_a_search_is_counted():
+    """F170: a search begun at a guess relaxed both ends again and did not say so."""
+    slab = fcc111("Cu", (2, 2, 2), vacuum=7.0)
+    slab.set_constraint(FixAtoms([a.index for a in slab if a.tag == 2]))
+    move = diffusion_moves(slab, "Cu")[0]
+
+    def calls(work):
+        emt = EMT()
+        compute, seen = emt.calculate, []
+        emt.calculate = lambda *a, **k: (seen.append(1), compute(*a, **k))[1]
+        return work(emt), len(seen)
+
+    _, ends = calls(lambda emt: [relax_to_minimum(atoms, emt, settings=RELAX)
+                                 for atoms in (move.initial, move.final)])
+    for guess in (None, lambda a, b, _: guessed_saddle(a, b)):
+        (record, _), every = calls(lambda emt, guess=guess: measure_transition(
+            move.initial, move.final, emt, {}, guess=guess))
+        assert record["trusted"] and abs(every - ends - record["force_calls"]) <= 2
+
+    # what lies below an end is no saddle on the way to it, whatever its modes are
+    high = move.final.copy()
+    high.positions[-1, 2] += 1.0
+    found = find_saddle(guessed_saddle(move.initial, move.final), EMT(), method="surrogate",
+                        initial=move.initial, final=high, stop_below_ends=True)
+    assert found["saddle"]["converged"] and not found["trusted"]
+    assert found["verification"] is None and found["descent"] is None

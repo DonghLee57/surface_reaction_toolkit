@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from ..numerics import minimum_image
 from ..saddles import (
     DimerSettings,
     SaddleResult,
@@ -245,6 +246,15 @@ def barriers(saddle_energy: float, endpoint_energies: dict) -> dict:
             for name, energy in endpoint_energies.items()}
 
 
+def _computed(objective: AtomsObjective, atoms: Atoms) -> tuple:
+    """``(x, energy, forces)`` of ``atoms``, ``x`` in the periodic image nearest to the start."""
+    x0 = objective.x0()
+    off = minimum_image((objective.x_of(atoms) - x0).reshape(-1, 3), objective.atoms.cell[:],
+                        objective.atoms.pbc)
+    x = x0 + off.ravel()
+    return (x, *objective(x))
+
+
 def find_saddle(atoms: Atoms, calculator: Calculator | None = None, *,
                 method: str = "dimer", direction: np.ndarray | None = None,
                 active: Iterable[int] | None = None, rigid: str = "auto",
@@ -254,6 +264,7 @@ def find_saddle(atoms: Atoms, calculator: Calculator | None = None, *,
                 true_saddle: bool = True, delta_A: float = 0.01,
                 floor_meV: float = transition_guards.IMAGINARY_FLOOR_MEV,
                 descent_settings: FollowingSettings | None = None,
+                stop_below_ends: bool = False,
                 workdir: str | Path | None = None, tag: str = "saddle", seed: int = 0,
                 options: SaddleSearchSettings | None = None) -> SaddleArtifact:
     """A first-order saddle from ``atoms``.
@@ -268,41 +279,45 @@ def find_saddle(atoms: Atoms, calculator: Calculator | None = None, *,
     atoms.  Without one, ``push_atoms`` (indices into ``atoms``) restricts the
     random start to those atoms -- ARTn's local push, the usual way to choose
     *where* an event starts.  ``initial``/``final`` are minima to check the
-    connection against.  The other keywords are those of
+    connection against; ``"surrogate"`` learns from them as well.  The other keywords are those of
     :class:`~.path_settings.SaddleSearchSettings`, which says what each does;
     given as ``options``, they are not given here.
     """
     opt = settings_from(SaddleSearchSettings, options, dict(
         method=method, settings=settings, verify=verify, descend=descend,
         identity=identity, true_saddle=true_saddle, delta_A=delta_A,
-        floor_meV=floor_meV, seed=seed, descent_settings=descent_settings))
+        floor_meV=floor_meV, seed=seed, descent_settings=descent_settings,
+        stop_below_ends=stop_below_ends))
     method, settings = opt.method, opt.settings or SADDLE_SETTINGS[opt.method]()
     objective, kind, counted = search_setup(atoms, calculator, active, rigid)
     if direction is None and push_atoms is not None:
         direction = local_push(objective, push_atoms, opt.seed)
-    saddle = run_saddle_search(method, counted, objective.x0(),
-                               over_active_atoms(objective, direction), settings,
-                               kind, opt.seed)
-    report = GuardReport(f"{tag} saddle search")
     endpoints = {name: a for name, a in (("initial", initial), ("final", final))
                  if a is not None}
-    endpoint_energies = {name: objective(objective.x_of(structure))[0]
-                         for name, structure in endpoints.items()}
+    known = [_computed(objective, structure) for structure in endpoints.values()]
+    endpoint_energies = {name: float(one[1]) for name, one in zip(endpoints, known)}
+    saddle = run_saddle_search(method, counted, objective.x0(),
+                               over_active_atoms(objective, direction), settings,
+                               kind, opt.seed, known=known)
+    report = GuardReport(f"{tag} saddle search")
+    above = transition_guards.saddle_above_ends(
+        {k: saddle.energy_eV - e for k, e in endpoint_energies.items()}, tag) if known else None
+    worth = not opt.stop_below_ends or above is None or above.severity is Severity.PASS
     record, verification, descent, frames = saddle_record(
-        objective, saddle, kind, report, verify=opt.verify, descend=opt.descend,
-        endpoints=endpoints or None, endpoint_energies=endpoint_energies, delta_A=opt.delta_A, floor_meV=opt.floor_meV,
+        objective, saddle, kind, report, verify=opt.verify and worth,
+        descend=opt.descend and worth, endpoints=endpoints or None,
+        endpoint_energies=endpoint_energies, delta_A=opt.delta_A, floor_meV=opt.floor_meV,
         tag=tag, settings_fmax=settings.fmax, identity=opt.identity,
         true_saddle=opt.true_saddle, descent_settings=opt.descent_settings)
-    if endpoint_energies:
-        report.add(transition_guards.saddle_above_ends(
-            {k: saddle.energy_eV - e for k, e in endpoint_energies.items()}, tag))
+    if above is not None:
+        report.add(above)
     artifact = artifact_record(
         "transition_state", tag, objective, kind,
         dict(method=method, settings=asdict(settings), verify=opt.verify,
              identity=opt.identity, true_saddle=opt.true_saddle,
              descend=opt.descend, delta_A=opt.delta_A, floor_meV=opt.floor_meV,
              seed=opt.seed, descent_settings=None if opt.descent_settings is None else
-             asdict(opt.descent_settings),
+             asdict(opt.descent_settings), stop_below_ends=opt.stop_below_ends,
              push_atoms=None if push_atoms is None else
              [int(i) for i in push_atoms],
              endpoints=sorted(endpoints)), report,
