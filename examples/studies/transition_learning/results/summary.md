@@ -8,67 +8,67 @@ All checks passed: **yes**.
 |---|---|---|---|---|---|
 | 0 | 31 | 26 | 26 | 0.059 | 0.957 |
 | 1 | 31 | 17 | 43 | 0.064 | 0.913 |
-| 2 | 31 | 31 | 74 | 0.047 | 0.870 |
-| 3 | 31 | 31 | 105 | 0.032 | 0.913 |
+| 2 | 31 | 30 | 73 | 0.047 | 0.870 |
+| 3 | 31 | 31 | 104 | 0.032 | 0.913 |
 
 ## Force calls
 
 | steps | band | middle | model |
 |---|---|---|---|
-| 23 with a saddle, median | 357.000 | 359.000 | 288.000 |
-| 23 with a saddle, sum | 7981 | 8534 | 6837 |
-| all 31, sum | 9219 | 10938 | 8812 |
+| 23 with a saddle, median | 353.000 | 234.000 | 233.000 |
+| 23 with a saddle, sum | 7989 | 5710 | 5199 |
+| all 31, sum | 9237 | 7317 | 6956 |
 
 ## Groups left out
 
 | left_out | by | n | mae | rmse | r2 | spearman | within_1sd | within_2sd |
 |---|---|---|---|---|---|---|---|---|
-| surface | model | 105 | 0.061 | 0.086 | 0.919 | 0.826 | 0.752 | 0.905 |
-| surface | line | 105 | 0.260 | 0.339 | -0.256 | -0.369 | - | - |
-| surface | mean | 105 | 0.261 | 0.334 | -0.222 | -0.615 | - | - |
-| adsorbate | model | 105 | 0.037 | 0.051 | 0.971 | 0.893 | 0.762 | 0.924 |
-| adsorbate | line | 105 | 0.234 | 0.312 | -0.063 | -0.196 | - | - |
-| adsorbate | mean | 105 | 0.239 | 0.308 | -0.040 | -0.478 | - | - |
+| surface | model | 104 | 0.062 | 0.088 | 0.915 | 0.813 | 0.750 | 0.913 |
+| surface | line | 104 | 0.263 | 0.342 | -0.265 | -0.379 | - | - |
+| surface | mean | 104 | 0.263 | 0.336 | -0.226 | -0.621 | - | - |
+| adsorbate | model | 104 | 0.036 | 0.051 | 0.971 | 0.895 | 0.769 | 0.923 |
+| adsorbate | line | 104 | 0.236 | 0.314 | -0.067 | -0.235 | - | - |
+| adsorbate | mean | 104 | 0.240 | 0.310 | -0.040 | -0.479 | - | - |
 
 ## Held-out searches
 
 | step | band | middle | model | band_trusted | middle_first_try | model_first_try | same_barrier |
 |---|---|---|---|---|---|---|---|
 | Pt Cu(211) hop | 0 | 0 | 0 | no | no | no | no |
-| Ag Cu(211) hop | 445 | 374 | 423 | yes | yes | yes | yes |
-| C Cu(100) hop | 400 | 468 | 337 | yes | yes | yes | yes |
-| C Cu(211) hop | 368 | 359 | 286 | yes | yes | yes | yes |
-| Pt Cu(211) hop | 507 | 705 | 378 | yes | no | yes | yes |
-| C Cu(211) hop | 329 | 278 | 261 | yes | yes | yes | yes |
-| O Cu(211) hop | 383 | 564 | 753 | no | no | no | no |
-| Ag Pd(111) hop | 246 | 196 | 202 | yes | yes | yes | yes |
-| N Cu(211) hop | 426 | 1021 | 293 | yes | no | yes | yes |
-| C Cu(211) hop | 305 | 258 | 259 | yes | yes | yes | yes |
-| Au Pd(111) hop | 275 | 206 | 190 | yes | yes | yes | yes |
-| Ag Cu(100) hop | 349 | 441 | 328 | yes | yes | yes | yes |
-| Pd Cu(100) exchange | 452 | 478 | 484 | yes | yes | yes | yes |
-| Ni Pd(111) hop | 265 | 201 | 201 | yes | yes | yes | yes |
+| Ag Cu(211) hop | 444 | 264 | 293 | yes | yes | yes | yes |
+| C Cu(100) hop | 399 | 265 | 319 | yes | yes | yes | yes |
+| C Cu(211) hop | 369 | 224 | 236 | yes | yes | yes | yes |
+| Pt Cu(211) hop | 508 | 566 | 249 | yes | no | yes | yes |
+| C Cu(211) hop | 326 | 212 | 217 | yes | yes | yes | yes |
+| O Cu(211) hop | 384 | 627 | 629 | no | no | no | no |
+| Ag Pd(111) hop | 248 | 160 | 166 | yes | yes | yes | yes |
+| N Cu(211) hop | 430 | 523 | 245 | yes | no | yes | yes |
+| C Cu(211) hop | 300 | 218 | 208 | yes | yes | yes | yes |
+| Au Pd(111) hop | 277 | 164 | 168 | yes | yes | yes | yes |
+| Ag Cu(100) hop | 353 | 244 | 242 | yes | yes | yes | yes |
+| Pd Cu(100) exchange | 444 | 261 | 262 | yes | yes | yes | yes |
+| Ni Pd(111) hop | 258 | 167 | 168 | yes | yes | yes | yes |
 | Au Cu(211) hop | 0 | 0 | 0 | no | no | no | no |
 | Pt Cu(211) hop | 0 | 0 | 0 | no | no | no | no |
-| O Cu(100) hop | 382 | 478 | 352 | yes | yes | yes | yes |
-| Ag Cu(211) hop | 369 | 359 | 361 | yes | yes | yes | yes |
-| Pd Cu(111) hop | 262 | 200 | 203 | yes | yes | yes | yes |
-| Au Cu(211) hop | 357 | 359 | 356 | yes | yes | yes | yes |
-| O Pt(111) hop | 230 | 186 | 204 | yes | yes | yes | yes |
-| C Ni(111) hop | 230 | 200 | 205 | yes | yes | yes | yes |
-| Au Cu(211) hop | 430 | 1022 | 612 | no | no | no | no |
+| O Cu(100) hop | 383 | 278 | 276 | yes | yes | yes | yes |
+| Ag Cu(211) hop | 370 | 234 | 233 | yes | yes | yes | yes |
+| Pd Cu(111) hop | 262 | 167 | 167 | yes | yes | yes | yes |
+| Au Cu(211) hop | 358 | 235 | 217 | yes | yes | yes | yes |
+| O Pt(111) hop | 234 | 176 | 179 | yes | yes | yes | yes |
+| C Ni(111) hop | 237 | 182 | 180 | yes | yes | yes | yes |
+| Au Cu(211) hop | 435 | 478 | 477 | no | no | no | no |
 | Ni Cu(211) hop | 0 | 0 | 0 | no | no | no | no |
-| O Cu(211) hop | 413 | 416 | 288 | yes | yes | yes | yes |
-| Ni Cu(100) hop | 357 | 448 | 333 | yes | yes | yes | yes |
-| Pt Cu(211) hop | 425 | 818 | 610 | no | no | no | no |
+| O Cu(211) hop | 419 | 260 | 252 | yes | yes | yes | yes |
+| Ni Cu(100) hop | 349 | 245 | 247 | yes | yes | yes | yes |
+| Pt Cu(211) hop | 429 | 502 | 651 | no | no | no | no |
 | Ag Cu(211) hop | 0 | 0 | 0 | no | no | no | no |
-| Au Pt(111) hop | 241 | 200 | 197 | yes | yes | yes | yes |
-| O Cu(211) hop | 300 | 268 | 270 | yes | yes | yes | yes |
-| Cu Cu(211) hop | 473 | 435 | 426 | yes | yes | yes | yes |
+| Au Pt(111) hop | 240 | 171 | 174 | yes | yes | yes | yes |
+| O Cu(211) hop | 308 | 215 | 210 | yes | yes | yes | yes |
+| Cu Cu(211) hop | 473 | 279 | 291 | yes | yes | yes | yes |
 
 ## Kept and not
 
-In the catalog: {'adsorption': 83, 'desorption': 83, 'diffusion': 123, 'decomp': 3}. Failed searches: {'barrierless': 10, 'same_minimum': 7, 'disconnected_descent': 2}. Trusted but left out: 2 {'small_reverse_barrier': 2}.
+In the catalog: {'adsorption': 83, 'desorption': 83, 'diffusion': 123, 'decomp': 3}. Failed searches: {'barrierless': 12, 'same_minimum': 7, 'disconnected_descent': 1}. Trusted but left out: 1 {'small_reverse_barrier': 1}.
 
 ## Figures
 

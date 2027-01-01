@@ -18,8 +18,8 @@ searches cheaper?
 |---|---|---|---|---|---|
 | 0 | 31 | 26 | 26 | 0.059 | 0.957 |
 | 1 | 31 | 17 | 43 | 0.064 | 0.913 |
-| 2 | 31 | 31 | 74 | 0.047 | 0.870 |
-| 3 | 31 | 31 | 105 | 0.032 | 0.913 |
+| 2 | 31 | 30 | 73 | 0.047 | 0.870 |
+| 3 | 31 | 31 | 104 | 0.032 | 0.913 |
 
 All tables, figures and checks of this run: [results/summary.md](results/summary.md).
 
@@ -45,20 +45,22 @@ All tables, figures and checks of this run: [results/summary.md](results/summary
 
 ## What to look out for
 
-- **How much a start from the model saves.** On 23 held-out steps with a saddle the median search
-  took 288 force calls instead of 357 with a band, the sum 6837 instead of 7981. It pays on hops of
-  O, N and C and on (100). With the eight steps for which no way found a trusted saddle it is 8812
-  against 9219: a bad guess is paid for before the band begins. One search weighs much in these
-  sums: in an earlier run the model's start for one exchange failed, 1206 calls instead of 484, and
-  the sum over all 31 steps was then in favor of the band.
-- **The middle of the way is no such start**: it took more calls than the band (median 359).
+- **How much a start from the model saves.** On 23 held-out steps with a saddle the median search took
+  233 force calls instead of 353 with a band, the sum 5199 instead of 7989. With the eight steps for which
+  no way found a trusted saddle it is 6956 against 9237: there a failed guess is paid for beside the band.
+- **Most of that is the search, not the model.** A start in the middle of the straight way, which needs
+  no model, has the same median, 234. The model is surer: its first try found all 23 saddles, the
+  middle 21, and the two that it missed cost a band each.
+- **Earlier results counted too little.** `force_calls` of a search from a guess left out a second
+  relaxation of both ends. With it such a search was dearer than a band, not cheaper (C47 in
+  `docs/CASE_LOG.md`).
 - **More data, less error**, but not in every round: the second, chosen where the model knew least,
   made it slightly worse. Two standard deviations held 91 % of the held-out barriers, not 95 %.
 - **Held-out steps are like the others.** With a whole surface left out the error is 0.06 eV, with a
   whole adsorbate 0.04 eV; the mean of the training errs by 0.26 and 0.24 eV. A line in the reaction
   energy alone is no better than the mean here: most hops join sites of nearly one energy.
 - The counts leave out the relaxation of the two ends, the same in all three.
-- Two trusted steps are not in the catalog, which lists them under `left_out` as `small_reverse_barrier`:
+- One trusted step is not in the catalog, which lists it under `left_out` as `small_reverse_barrier`:
   a dimer that opens falls shut again over less than 0.03 eV.
 - EMT is good for metals and poor for O, N and C on them. The barriers are not for use.
 - With EMT, OH and NH fall apart as they are relaxed. `breaks` of `measure_transition` notices when

@@ -1156,3 +1156,30 @@ for all of the 4 wrong ones.
   search failed and the band of 9 images found the saddle, 3416 force calls in all.
 - **Approaches that only look steep.** For C2H2 on Cu(100) and Ag(100) and C2H4 on Cu(100) the straight way rises
   by 0.11 to 1.11 eV, and the search, with 5 images, ended 0.03 to 0.09 eV below the far state. None is trusted.
+
+## C47: fewer force calls from a guessed saddle
+
+| No. | Where | What went wrong | Cause | What was done | Held by | State |
+|---|---|---|---|---|---|---|
+| F170 | `export.measure_transition` with a `guess`, all steps of the example `studies/transition_learning` | `force_calls` left out 110 to 230 calls of each search, so that a start from the model seemed cheaper than a band (8805 against 9237 calls on 26 held-out searches); it was dearer, 12937 | found: the function that refined the guess relaxed both ends again, which were relaxed already | `find_saddle` takes the ends as they are, and the bands between two images are counted too | `test_every_force_call_of_a_search_is_counted` | fixed |
+
+- **Where the calls went.** A search from a guess computed the whole Hessian at its start, again on the way, and
+  after each of two restarts. 13 of its 15 failures on the training steps were steps for which the band finds no
+  trusted saddle either, most of them on Cu(211).
+- **What is done now.** The guess is followed on a surrogate that knows the two ends
+  (`surrogate_following`), for 80 calls at most: 1.5 times the longest search that succeeded on the training steps.
+  It is not started again, and what it finds below an end is given up before its modes and descents
+  (`stop_below_ends` of `find_saddle`). Then the band, as before.
+- **Held-out steps, looked at once.** 26 searches: 7088 calls against 9237 with a band, 0.77 of them (95 % interval
+  0.65 to 0.91), median 235 against 363.5. 23 trusted saddles both ways, the barriers within 0.3 meV.
+- **A start in the middle of the straight way** does nearly as well in the example, 7317 calls on all 31 steps against 6956
+  from the model: most of the gain is the search. The model fails less often at the first try.
+- **One record less.** The Ni(111) dimer that opens was trusted with a barrier back of -0.2 meV and left out of the catalog;
+  now neither the guess nor the band finds a trusted saddle for it.
+- **Where it still loses.** On the three held-out steps without a trusted saddle the failed guess is paid for beside the band.
+- **Tried and left out**, on the training steps (31148 calls in all). Giving the points of a failed guess to the refinement of the
+  band saves 195 calls. A better guess cannot save much: begun on the saddle itself, the searches take
+  2802 calls instead of 3101. A band laid through the saddle takes 12690 for the same steps.
+- **What is left** is mostly the count of the imaginary modes and the two descents, the same after a band.
+- **Approaches** keep the search with a whole Hessian: on a toy entrance the surrogate did not converge. The
+  3416 calls of C46 leave out a second relaxation of the ends, as in F170.
