@@ -1069,7 +1069,7 @@ artifact as types (`MinimumArtifact`, `SaddleArtifact`, `PathArtifact`,
 `generate_slabs`, `bidentate_candidates`, `coverage_candidates`, `coordination_numbers`,
 `relax_candidates`, `scan_slab_size` with `smallest_converged`,
 `diffusion_moves` (the distinct hops and exchanges), `approach_profile` (is there a barrier on the
-way in),
+straight way in; `export.measure_approach` searches for the saddle where there is),
 `find_ligands`, `evaluate_precursor_blocking`, `steric_fit`, `sterics`
 ([4.9](#49-how-much-room-a-molecule-takes-srxnkitsurfacessterics)), `site_spacing`, and pictures.
 

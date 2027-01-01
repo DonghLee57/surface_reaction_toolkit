@@ -27,7 +27,7 @@ if TYPE_CHECKING:
 
 __all__ = ["FAILURES", "TransitionStore", "failure_of", "slab_name", "state_name"]
 
-#: why a record is not trusted
+#: why a record is not trusted; ``needs_saddle`` is only in stores from before approaches were searched
 FAILURES = ("wrong_saddle_order", "disconnected_descent", "barrierless", "steric_overlap",
             "step_limit", "role_violation", "needs_saddle", "same_minimum",
             "other_step")

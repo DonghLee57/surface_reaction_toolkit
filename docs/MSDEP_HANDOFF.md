@@ -87,7 +87,15 @@ that field before it asks for one imaginary mode.  Older files are read as befor
 `export.write_event_catalog` writes such a file from an `export.TransitionStore`, the folder where
 `measure_transition`, `measure_approach` and `measure_network` (the steps of an explored network,
 each checked again from its saddle) keep what they computed, failures with their reason
-included.  Only trusted records go in; the names of the ones left out are returned.
+included.  Only trusted records go in.  A trusted one that misses a check of this file is listed under
+`left_out` with its `step_id`, its two barriers, the `checks` it missed and a `reason`:
+`small_reverse_barrier` (sound, but the barrier back is below `MIN_REVERSE_EV`), `missing_data` or
+`failed_check`, which alone is an error.  A loader may pass `left_out` over; files without it are read as before.
+
+An adsorption or desorption has `barrierless: false` and a saddle where there is a barrier on the way in.
+Its state far away is the slab and the free molecule: the wavenumbers are those of both, without the
+free motions of the molecule.  Its desorption is left out as `small_reverse_barrier` when the barrier on the
+way in is below `MIN_REVERSE_EV`; the adsorption holds the same saddle.
 
 ## What to import
 

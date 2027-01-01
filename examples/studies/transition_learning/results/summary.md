@@ -15,9 +15,9 @@ All checks passed: **yes**.
 
 | steps | band | middle | model |
 |---|---|---|---|
-| 23 with a saddle, median | 353.000 | 359.000 | 289.000 |
-| 23 with a saddle, sum | 7989 | 8539 | 7558 |
-| all 31, sum | 9237 | 10953 | 9527 |
+| 23 with a saddle, median | 357.000 | 359.000 | 288.000 |
+| 23 with a saddle, sum | 7981 | 8534 | 6837 |
+| all 31, sum | 9219 | 10938 | 8812 |
 
 ## Groups left out
 
@@ -35,40 +35,40 @@ All checks passed: **yes**.
 | step | band | middle | model | band_trusted | middle_first_try | model_first_try | same_barrier |
 |---|---|---|---|---|---|---|---|
 | Pt Cu(211) hop | 0 | 0 | 0 | no | no | no | no |
-| Ag Cu(211) hop | 444 | 374 | 425 | yes | yes | yes | yes |
-| C Cu(100) hop | 399 | 468 | 337 | yes | yes | yes | yes |
-| C Cu(211) hop | 369 | 359 | 287 | yes | yes | yes | yes |
-| Pt Cu(211) hop | 508 | 706 | 375 | yes | no | yes | yes |
-| C Cu(211) hop | 326 | 278 | 262 | yes | yes | yes | yes |
-| O Cu(211) hop | 384 | 565 | 748 | no | no | no | no |
-| Ag Pd(111) hop | 248 | 196 | 202 | yes | yes | yes | yes |
-| N Cu(211) hop | 430 | 1025 | 296 | yes | no | yes | yes |
-| C Cu(211) hop | 300 | 258 | 259 | yes | yes | yes | yes |
-| Au Pd(111) hop | 277 | 206 | 190 | yes | yes | yes | yes |
-| Ag Cu(100) hop | 353 | 441 | 328 | yes | yes | yes | yes |
-| Pd Cu(100) exchange | 444 | 478 | 1206 | yes | yes | no | yes |
-| Ni Pd(111) hop | 258 | 201 | 201 | yes | yes | yes | yes |
+| Ag Cu(211) hop | 445 | 374 | 423 | yes | yes | yes | yes |
+| C Cu(100) hop | 400 | 468 | 337 | yes | yes | yes | yes |
+| C Cu(211) hop | 368 | 359 | 286 | yes | yes | yes | yes |
+| Pt Cu(211) hop | 507 | 705 | 378 | yes | no | yes | yes |
+| C Cu(211) hop | 329 | 278 | 261 | yes | yes | yes | yes |
+| O Cu(211) hop | 383 | 564 | 753 | no | no | no | no |
+| Ag Pd(111) hop | 246 | 196 | 202 | yes | yes | yes | yes |
+| N Cu(211) hop | 426 | 1021 | 293 | yes | no | yes | yes |
+| C Cu(211) hop | 305 | 258 | 259 | yes | yes | yes | yes |
+| Au Pd(111) hop | 275 | 206 | 190 | yes | yes | yes | yes |
+| Ag Cu(100) hop | 349 | 441 | 328 | yes | yes | yes | yes |
+| Pd Cu(100) exchange | 452 | 478 | 484 | yes | yes | yes | yes |
+| Ni Pd(111) hop | 265 | 201 | 201 | yes | yes | yes | yes |
 | Au Cu(211) hop | 0 | 0 | 0 | no | no | no | no |
 | Pt Cu(211) hop | 0 | 0 | 0 | no | no | no | no |
-| O Cu(100) hop | 383 | 478 | 353 | yes | yes | yes | yes |
-| Ag Cu(211) hop | 370 | 359 | 361 | yes | yes | yes | yes |
+| O Cu(100) hop | 382 | 478 | 352 | yes | yes | yes | yes |
+| Ag Cu(211) hop | 369 | 359 | 361 | yes | yes | yes | yes |
 | Pd Cu(111) hop | 262 | 200 | 203 | yes | yes | yes | yes |
-| Au Cu(211) hop | 358 | 359 | 353 | yes | yes | yes | yes |
-| O Pt(111) hop | 234 | 186 | 204 | yes | yes | yes | yes |
-| C Ni(111) hop | 237 | 200 | 205 | yes | yes | yes | yes |
-| Au Cu(211) hop | 435 | 1027 | 612 | no | no | no | no |
+| Au Cu(211) hop | 357 | 359 | 356 | yes | yes | yes | yes |
+| O Pt(111) hop | 230 | 186 | 204 | yes | yes | yes | yes |
+| C Ni(111) hop | 230 | 200 | 205 | yes | yes | yes | yes |
+| Au Cu(211) hop | 430 | 1022 | 612 | no | no | no | no |
 | Ni Cu(211) hop | 0 | 0 | 0 | no | no | no | no |
-| O Cu(211) hop | 419 | 416 | 289 | yes | yes | yes | yes |
-| Ni Cu(100) hop | 349 | 448 | 336 | yes | yes | yes | yes |
-| Pt Cu(211) hop | 429 | 822 | 609 | no | no | no | no |
+| O Cu(211) hop | 413 | 416 | 288 | yes | yes | yes | yes |
+| Ni Cu(100) hop | 357 | 448 | 333 | yes | yes | yes | yes |
+| Pt Cu(211) hop | 425 | 818 | 610 | no | no | no | no |
 | Ag Cu(211) hop | 0 | 0 | 0 | no | no | no | no |
-| Au Pt(111) hop | 240 | 200 | 197 | yes | yes | yes | yes |
-| O Cu(211) hop | 308 | 268 | 271 | yes | yes | yes | yes |
-| Cu Cu(211) hop | 473 | 435 | 418 | yes | yes | yes | yes |
+| Au Pt(111) hop | 241 | 200 | 197 | yes | yes | yes | yes |
+| O Cu(211) hop | 300 | 268 | 270 | yes | yes | yes | yes |
+| Cu Cu(211) hop | 473 | 435 | 426 | yes | yes | yes | yes |
 
 ## Kept and not
 
-In the catalog: {'adsorption': 83, 'desorption': 83, 'diffusion': 116, 'decomp': 3}. Failed searches: {'barrierless': 11, 'same_minimum': 7, 'disconnected_descent': 1}. Trusted but left out: 9 {'681fbfd139b8f5e9_0': ['handoff.connectivity_ok'], '701985ee05b7c805_0': ['handoff.connectivity_ok'], '5b6c9f88279ea8a7_0': ['handoff.reverse_barrier'], '078cdbc1d419842e_0': ['handoff.connectivity_ok'], '5e46055e8cc45a57_0': ['handoff.reverse_barrier'], '3b594dc8c1a1ae41_0': ['handoff.connectivity_ok'], '7a29cbdc34dd43f9_0': ['handoff.connectivity_ok'], 'ccdb9f966f17f0b4_0': ['handoff.connectivity_ok'], '699f9ce9a025fc1b_0': ['handoff.connectivity_ok']}.
+In the catalog: {'adsorption': 83, 'desorption': 83, 'diffusion': 123, 'decomp': 3}. Failed searches: {'barrierless': 10, 'same_minimum': 7, 'disconnected_descent': 2}. Trusted but left out: 2 {'small_reverse_barrier': 2}.
 
 ## Figures
 

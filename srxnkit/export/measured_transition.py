@@ -31,6 +31,8 @@ if TYPE_CHECKING:
     from ase import Atoms
     from ase.calculators.calculator import Calculator
 
+    from ..surfaces import ApproachProfile
+
 __all__ = ["measure_approach", "measure_network", "measure_transition"]
 
 RELAX = FollowingSettings(fmax=0.01, max_relax_steps=600)
@@ -74,6 +76,14 @@ def measure_transition(initial: Atoms, final: Atoms, calculator: Calculator, nam
     if failure is not None:
         return (_named({**record, "trusted": False, "failure": failure, "force_calls": 0},
                        *ends, name), dict(initial=ends[0], final=ends[1]))
+    record, saddle = _searched(runs, calculator, record, guess, identity, band, relax)
+    return (_named(record, *ends, name), dict(initial=ends[0], saddle=saddle, final=ends[1]))
+
+
+def _searched(runs: list, calculator: Calculator, record: dict, guess: Callable | None,
+              identity: str, band: NEBSettings, relax: FollowingSettings) -> tuple[dict, Atoms]:
+    """``record`` with what a search between two relaxed ends found, and its saddle."""
+    ends = [run["atoms"] for run in runs]
     calls, path = 0, None
     if guess is not None:
         try:
@@ -101,8 +111,7 @@ def measure_transition(initial: Atoms, final: Atoms, calculator: Calculator, nam
                   Ea_rev_eV=found["E_elec_ts_eV"] - found["E_elec_fs_eV"],
                   n_imag_ts=None if waves is None else int(path["verification"]["order"]),
                   guards=path["guards"])
-    return (_named(record, *ends, name),
-            dict(initial=ends[0], saddle=path["atoms"], final=ends[1]))
+    return record, path["atoms"]
 
 
 def measure_network(bands: Mapping[tuple, Mapping], calculator: Calculator, name: Mapping,
@@ -162,23 +171,44 @@ def _search_calls(path: Mapping) -> int:
 
 def measure_approach(adsorbed: Atoms, adsorbate: Iterable[int], bare: Atoms,
                      calculator: Calculator, name: Mapping, *, lift_A: float = 6.0,
+                     band: NEBSettings = NEBSettings(n_images=9),
                      relax: FollowingSettings = RELAX) -> list[tuple[dict, dict]]:
     """``(record, structures)`` of the adsorption and of the desorption.
 
-    Trusted when the straight way in proves that there is no barrier beyond the energy
-    difference (:func:`~srxnkit.surfaces.approach.approach_profile`); otherwise the records
-    say ``barrierless: False`` and ``needs_saddle``: a saddle has to be searched.  ``bare`` is the slab
-    without the adsorbate, its atoms in the same order.  The adsorbate comes as it stands: a
-    molecule keeps its bound shape on the way.
+    Without a saddle when the straight way in proves that there is no barrier beyond the energy
+    difference (:func:`~srxnkit.surfaces.approach.approach_profile`).  Where that way rises, its
+    highest structure is where a search for the saddle begins, between the state far away and the
+    bound one, held to all that :func:`measure_transition` asks of any other step; the records then say
+    ``barrierless: False``, and ``rise_eV`` how high the straight way went.  A search that ends below the
+    far state fails as ``barrierless``: the species is held loosely first, and what it meets from
+    there is no barrier to one that comes from far away.  ``bare`` is the slab
+    without the adsorbate, its atoms in the same order.
+
+    Far away the slab and the adsorbate are each relaxed by themselves, and the modes of that
+    state are those of the two, without the free motions of a molecule.  An adsorbate that is not
+    one molecule, or whose bonds change as it is relaxed on the surface or off it, fails as
+    ``other_step``: dissociation ends in other states, and lifting does not lead there.
     """
-    chosen = sorted(adsorbate)
+    chosen = sorted(set(map(int, adsorbate)))
     bound = relax_to_minimum(adsorbed, calculator, settings=relax, tag="adsorbed")
     slab = relax_to_minimum(bare, calculator, settings=relax, tag="bare")
+    runs, free = [bound, slab], _alone(bound["atoms"], chosen)
+    whole = _one_molecule(free) and _same_bonds(free, _alone(adsorbed, chosen))
+    if whole and len(chosen) > 1:
+        runs.append(relax_to_minimum(free, calculator, settings=relax, tag="free"))
+        whole, free = _same_bonds(free, runs[-1]["atoms"]), runs[-1]["atoms"]
     profile = approach_profile(bound["atoms"], chosen, calculator, bare=slab["atoms"],
-                               lift_A=lift_A)
-    good = bool(bound["trusted"] and slab["trusted"] and profile.barrierless
-                and profile.adsorption_eV < 0)
-    waves = {"bound": _waves(bound), "away": _waves(slab)}
+                               free=free if whole else None, lift_A=lift_A)
+    far = dict(atoms=profile.lifted, energy_eV=profile.energies_eV[-1],
+               converged=all(run["converged"] for run in runs[1:]),
+               verification=dict(expected_zero_modes=0, mode_energies_meV=[
+                   v for run in runs[1:] for v in _modes(run)]))
+    sound = all(map(_at_a_minimum, runs))
+    if whole and sound and not profile.barrierless:
+        return _approach_over_a_saddle(far, bound, profile, calculator, name, band, relax)
+    good = bool(whole and sound and profile.barrierless and profile.adsorption_eV < 0)
+    failure = None if good else "other_step" if not whole else "step_limit"
+    waves = {"bound": _waves(bound), "away": _waves(far)}
     zero = {side: sum(v for v in w if v > 0) / CM1_PER_MEV / 2000 for side, w in waves.items()}
     energy = {"bound": profile.energies_eV[0], "away": profile.energies_eV[-1]}
     states = {"bound": profile.adsorbed, "away": profile.lifted}
@@ -191,9 +221,7 @@ def measure_approach(adsorbed: Atoms, adsorbate: Iterable[int], bare: Atoms,
             Ea_rev_eV=top - energy[last], barrierless=profile.barrierless,
             # the highest state is the one away, so no more than its own zero point counts
             dZPE_eV=zero["away"] - zero[first], vib_is_cm_inv=waves[first], vib_ts_cm_inv=None,
-            vib_fs_cm_inv=waves[last], endpoint_relaxed=bool(bound["trusted"] and slab["trusted"]),
-            trusted=good, failure=None if good else (
-                "step_limit" if profile.barrierless else "needs_saddle"),
+            vib_fs_cm_inv=waves[last], endpoint_relaxed=sound, trusted=good, failure=failure,
             force_calls=len(profile.energies_eV),
             guards={"verdicts": [profile.verdict.id], "rise_eV": profile.rise_eV})
         out.append((_named(record, states[first], states[last], {**name, "channel": channel}),
@@ -201,6 +229,62 @@ def measure_approach(adsorbed: Atoms, adsorbate: Iterable[int], bare: Atoms,
     return out
 
 
-def _waves(run: Mapping) -> list:
+def _approach_over_a_saddle(far: dict, bound: Mapping, profile: ApproachProfile,
+                            calculator: Calculator, name: Mapping, band: NEBSettings,
+                            relax: FollowingSettings) -> list[tuple[dict, dict]]:
+    """Both records of an approach whose straight way rises, from one search."""
+    ends = [far["atoms"], bound["atoms"]]
+    record = dict(barrierless=False, rise_eV=profile.rise_eV, E_elec_is_eV=far["energy_eV"],
+                  E_elec_fs_eV=bound["energy_eV"], dE_eV=bound["energy_eV"] - far["energy_eV"],
+                  started_from="guess", fell_back=False)
+    # where a free molecule comes to rest on the flat side is chance: its bonds say what it is
+    record, saddle = _searched([far, bound], calculator, record,
+                               lambda *_: profile.highest.copy(), "bond_graph", band, relax)
+    record["force_calls"] += len(profile.energies_eV)
+    back = dict(record, dE_eV=-record["dE_eV"])
+    for one, other in (("E_elec_is_eV", "E_elec_fs_eV"), ("Ea_fwd_eV", "Ea_rev_eV"),
+                       ("vib_is_cm_inv", "vib_fs_cm_inv"),
+                       ("reactant_species", "product_species")):
+        back[one], back[other] = record[other], record[one]
+    zero = [sum(v for v in record[f"vib_{s}_cm_inv"] if v > 0) / CM1_PER_MEV / 2000
+            for s in ("is", "fs")]
+    if record["dZPE_eV"] is not None:
+        back["dZPE_eV"] = record["dZPE_eV"] + zero[0] - zero[1]
+    return [(_named(one, *pair, {**name, "channel": channel}),
+             dict(initial=pair[0], saddle=saddle, final=pair[1]))
+            for channel, one, pair in (("adsorption", record, ends),
+                                       ("desorption", back, ends[::-1]))]
+
+
+def _alone(atoms: Atoms, chosen: list) -> Atoms:
+    """The ``chosen`` atoms by themselves, in one piece and without a cell."""
+    out = atoms[chosen]
+    off = minimum_image(out.positions - out.positions[0], atoms.cell[:], atoms.pbc)
+    out.positions = out.positions[0] + off
+    out.set_constraint()
+    out.set_cell(None)
+    out.pbc = False
+    return out
+
+
+def _same_bonds(a: Atoms, b: Atoms) -> bool:
+    return molecule_bonds(a) == molecule_bonds(b)
+
+
+def _one_molecule(atoms: Atoms) -> bool:
+    from networkx import Graph, is_connected
+
+    graph = Graph(list(molecule_bonds(atoms)))
+    graph.add_nodes_from(range(len(atoms)))
+    return is_connected(graph)
+
+
+def _modes(run: Mapping) -> list:
+    """The modes of a relaxed structure in meV, without those of its free motion as a whole."""
     seen = run["verification"] or {}
-    return [float(e) * CM1_PER_MEV for e in seen.get("mode_energies_meV") or ()]
+    modes = sorted(map(float, seen.get("mode_energies_meV") or ()), key=abs)
+    return sorted(modes[seen.get("expected_zero_modes", 0):])
+
+
+def _waves(run: Mapping) -> list:
+    return [e * CM1_PER_MEV for e in _modes(run)]

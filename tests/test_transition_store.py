@@ -11,6 +11,7 @@ from ase.constraints import FixAtoms
 from srxnkit.atoms import guessed_saddle
 from srxnkit.export import TransitionStore, validate_handoff, write_event_catalog
 from srxnkit.export.measured_transition import measure_network, measure_transition
+from srxnkit.export.msdep_handoff import path_fields
 from srxnkit.export.transition_store import failure_of, slab_name, state_name
 from srxnkit.surfaces import diffusion_moves
 
@@ -53,9 +54,12 @@ def test_the_catalog_holds_what_passes_and_names_the_rest(tmp_path):
                   "E_elec_ts_eV": None, "vib_ts_cm_inv": None, "E_elec_fs_eV": -2.0}
     store.add(adsorption, ENDS)
     lost = store.add({**HOP, "sites": "x>y", "connectivity_ok": False}, ENDS)
+    shallow = store.add({**HOP, "channel": "decomp", "sites": "shallow"}, ENDS)
     left = write_event_catalog(store, tmp_path / "catalog.json", HEADER)
     catalog = json.loads((tmp_path / "catalog.json").read_text(encoding="utf-8"))
-    assert left == [lost] and validate_handoff(catalog) == []
+    assert left == [lost, shallow] and validate_handoff(catalog) == []
+    assert [(one["step_id"], one["reason"]) for one in catalog["left_out"]] == [
+        (lost, "failed_check"), (shallow, "small_reverse_barrier")]
     hop, came = catalog["reactions"]
     assert (hop["degeneracy_sigma"], hop["target_site"]) == (3, "hcp")
     assert (came["Ea_fwd_eV"], came["Ea_rev_eV"], came["n_imag_ts"]) == (0.0, 2.0, None)
@@ -63,6 +67,19 @@ def test_the_catalog_holds_what_passes_and_names_the_rest(tmp_path):
     del hop["target_site"]
     said = " ".join(validate_handoff(catalog))
     assert "not a positive number" in said and "reaction energy" in said and "target_site" in said
+
+
+def test_one_symmetric_copy_of_both_ends_connects_them():
+    """The verdict of the descents decides, not the names of what they reached (F168)."""
+    end = dict(atoms=ENDS["initial"], verification=None, converged=True)
+    path = dict(verification=None, endpoint_energies_eV=dict(initial=0.0, final=0.0),
+                saddle=dict(energy_eV=0.1, fmax=0.0),
+                descent=dict(plus=dict(reached=None), minus=dict(reached="initial")))
+    connected = dict(id="transition.connects_endpoints", severity="PASS")
+    for severity in ("PASS", "FAIL"):
+        path["guards"] = dict(verdicts=[{**connected, "severity": severity}])
+        assert path_fields(path, end, end)["connectivity_ok"] is (severity == "PASS")
+    assert path_fields({**path, "guards": None}, end, end)["connectivity_ok"] is False
 
 
 def test_names_do_not_depend_on_the_order_of_the_atoms():

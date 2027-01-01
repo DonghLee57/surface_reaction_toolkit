@@ -1140,3 +1140,19 @@ for all of the 4 wrong ones.
 - **F165 and F166** were in code of this case, before it was merged; F164 was in the library before.
 - **EMT for bonds of molecules**: C-O and C-N stay whole on a metal, but the reaction energy of breaking them is below 0.03 eV,
   which is not physical. The bonds that break in the study are those of metal dimers.
+
+## C46: sound steps that did not reach the catalog
+
+| No. | Where | What went wrong | Cause | What was done | Held by | State |
+|---|---|---|---|---|---|---|
+| F167 | `atoms.relax_to_minimum`, H2O, NH3 and H2S on metals and oxides with 7net-nano-6.0 | 20 of 103 steps refused before any search, as an end was no minimum | found: the relaxation takes a curvature above -0.01 eV/A^2 for zero, which for H is an imaginary mode of 6 meV, and the analysis refuses 1 meV | where the analysis counts an imaginary mode, the structure is pushed 0.1 A along it both ways and goes down again. From the ends that were stored, 16 of the 20 pairs are minima now, up to 46 meV lower; four keep a mode of about 2 meV and are refused as before, and larger pushes did not help them | `test_a_light_atom_does_not_stay_on_a_soft_top` | fixed, four left |
+| F168 | `export.path_fields`, hops on Cu(211) and an exchange on Pt(100) with EMT | seven trusted steps were left out of the catalog | found: a descent on a symmetric copy of its end passes the verdict, when one operation lays both ends on the two sides, but the hand-off compared names | the verdict `transition.connects_endpoints` decides in the hand-off too | `test_one_symmetric_copy_of_both_ends_connects_them` | fixed |
+| F169 | `surfaces.approach_profile` and `export.measure_approach` of a molecule | no wrong result is known, as only atoms had been lifted: the far state kept the bound shape, too high in energy, which hides a barrier, and lacked the modes of the molecule | found by reading | `free` gives the shape it has alone, and the modes of the far state are those of the slab and of the free molecule | `test_a_molecule_takes_its_own_shape_far_away` | fixed |
+
+- **Left out with a reason.** Two dimers with next to no barrier back stay out of the catalog, which names
+  them and `small_reverse_barrier`. `MIN_REVERSE_EV` is as it was.
+- **A first approach with a barrier.** C2H2 on Ag(111), 7net-nano-6.0: 0.027 eV on the way in and 0.165 eV back,
+  one imaginary mode (126i cm^-1), both descents. The straight way rises by 0.64 eV, so its top is a poor start: that
+  search failed and the band of 9 images found the saddle, 3416 force calls in all.
+- **Approaches that only look steep.** For C2H2 on Cu(100) and Ag(100) and C2H4 on Cu(100) the straight way rises
+  by 0.11 to 1.11 eV, and the search, with 5 images, ended 0.03 to 0.09 eV below the far state. None is trusted.
