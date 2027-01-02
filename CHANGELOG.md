@@ -1,6 +1,15 @@
 # Changelog
 
-## Unreleased (0.2.0)
+## Unreleased
+
+## 0.2.0
+
+What is imported from the subpackages of 0.1.0 is still there, and no function lost an
+argument. Moved are some names imported from a module inside them (`networks.families`,
+`networks.contacts`, `networks.gas_artn`, `networks.checkpoints.RealizedState`,
+`saddles.tracked_hessian.bofill_update`), and `paths.ligand_ways.bond_set` is gone. Results can
+differ: some were trusted that no longer are, and networks from a slab have fewer states. See
+Changed and Fixed. A `workdir` begun with another version is computed again.
 
 The commits of `main` were grouped into twelve on 2026-12-30. The ones before, with the
 numbers that older documents and results name, are kept by pull request 66:

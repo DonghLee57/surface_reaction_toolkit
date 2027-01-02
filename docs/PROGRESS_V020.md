@@ -2,8 +2,8 @@
 
 Measured on 2026-12-25 and 26: Windows 11, 12 cores, Python 3.11.9, NumPy 2.4.6, SciPy 1.17.1,
 ASE 3.29.0.  "0.1.0" is commit `db7bb12` on the same machine.  No machine-learned
-potential was run; relaxations are with EMT or a toy potential.  Not released:
-`__version__` is still 0.1.0.
+potential was run; relaxations are with EMT or a toy potential.  What was
+added to 0.2.0 after these dates is in `CHANGELOG.md`, and is not measured here.
 
 ## Checks
 
