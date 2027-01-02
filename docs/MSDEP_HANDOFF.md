@@ -84,7 +84,7 @@ from bonds; a diffusion step without them is refused.  One with `barrierless: tr
 `E_elec_ts_eV` is then the higher of its two ends and `n_imag_ts` is empty.  A loader has to read
 that field before it asks for one imaginary mode.  Older files are read as before.
 
-`export.write_event_catalog` writes such a file from an `export.TransitionStore`, the folder where
+`export.write_event_catalog` writes such a file from a `networks.TransitionStore`, the folder where
 `measure_transition`, `measure_approach` and `measure_network` (the steps of an explored network,
 each checked again from its saddle) keep what they computed, failures with their reason
 included.  Only trusted records go in.  A trusted one that misses a check of this file is listed under

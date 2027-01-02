@@ -21,9 +21,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from _common.bundle import Bundle, arguments, markdown_table
 from _common.plotting import BAD, GOOD, MUTED, SERIES, bar_values, panels
 
-from srxnkit.atoms import minimum_energy_path, relax_to_minimum
+from srxnkit.atoms import minimum_energy_path, path_fields, relax_to_minimum
 from srxnkit.export import build_handoff, validate_handoff
-from srxnkit.export.msdep_handoff import path_fields, species_room
+from srxnkit.export.msdep_handoff import species_room
 from srxnkit.graphs import StructureRoles, attach_roles, read_roles
 from srxnkit.paths import NEBSettings
 from srxnkit.saddles import FollowingSettings

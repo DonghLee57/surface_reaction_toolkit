@@ -11,10 +11,14 @@ numbers that older documents and results name, are kept by pull request 66:
 - `surfaces.diffusion_moves`: the distinct hops and exchanges of an adsorbate between sites, with the
   number of equivalent ways there and back. `surfaces.approach_profile`: whether a species comes to
   the surface without a barrier.
-- `export.TransitionStore`, `measure_transition`, `measure_approach`, `measure_network` and `write_event_catalog`:
+- `networks.TransitionStore`, `measure_transition`, `measure_approach`, `measure_network` and `export.write_event_catalog`:
   transitions computed, kept with their structures, failures included, and handed on. The hand-off
   file has the channels `desorption` and `diffusion` and fields for steps between sites and steps
   without a saddle.
+- `networks.learn_transitions`: transitions measured in rounds, each chosen by what was learned from
+  those before; `choose_steps` takes the least certain ones and those with the lowest bound of the barrier.
+- The descents of `measure_transition` and `measure_approach` go down to the force that `relax` asks of
+  the ends (C48): beside a molecule that lies loosely the two did not meet.
 - `measure_approach` searches for the saddle where the straight way in rises, and holds it to what
   every other step is held to; before, such an approach was only marked. The far state of a molecule
   has its own shape and its own modes (`free` of `approach_profile`). A catalog lists the trusted
@@ -172,10 +176,13 @@ numbers that older documents and results name, are kept by pull request 66:
 - `surfaces.readback`: `count_orientations`, `nearest_surface_distances`, `positions_from_site`,
   `repeated_state` and `surface_contacts` had private names, though only other programs call them.
 - The user guide says what is settled and what is experimental, and names the defects left open.
+- What computes transitions is in `networks`, and `export` only writes files: `measure_transition`,
+  `measure_approach`, `measure_network`, `TransitionStore` and `learn_transitions` are there,
+  `path_fields` and `failure_of` in `atoms`, `path_degeneracy` in `graphs.degeneracy`. In 0.1.0 none of them was.
 - The examples are in folders that follow the library, `surfaces`, `barriers`, `networks`,
   `running`, `literature` and `studies`, and are named after what they compute, without numbers.
   `examples/README.md` lists them, and what none of them shows yet.
-- `export.path_degeneracy` counts the equivalent ways of a step without listing them: the same
+- `graphs.degeneracy.path_degeneracy` counts the equivalent ways of a step without listing them: the same
   numbers in 171 cases, in 0.5 s where it took 4.4 s; up to 100 times faster on a slab.
 - `numerics.ordered_pairs` takes the place of `paths.ligand_ways.bond_set`, which is gone, and of
   the copies of it.

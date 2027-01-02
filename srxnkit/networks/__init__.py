@@ -20,7 +20,10 @@
                  The settings of these functions, as keywords or as one record
                  given as ``options``: :mod:`.network_settings`.  What they
                  return, key by key: :mod:`.artifact_types`
-    3. draw      :mod:`.drawings`: structural formulas of states and of routes
+    3. keep      single transitions, each held to the same checks, in a folder that only
+                 grows (:mod:`.measured_transition`, :mod:`.transition_store`), and rounds of
+                 them chosen by what was learned before (:mod:`.transition_learning`)
+    4. draw      :mod:`.drawings`: structural formulas of states and of routes
                  (RDKit, imported when a drawing is made; the ``draw`` extra)
 
 The first step gives a :class:`ReactionNetwork`, which the others take.  The
@@ -93,8 +96,11 @@ if TYPE_CHECKING:
         from_structures,
         gas_artn,
         keys,
+        measured_transition,
         network_settings,
         refined_bands,
+        transition_learning,
+        transition_store,
     )
     from .artifact_types import (
         BandRecord,
@@ -138,6 +144,11 @@ if TYPE_CHECKING:
     )
     from .gas_artn import gas_artn_exploration
     from .keys import canonical_key
+    from .measured_transition import (
+        measure_approach,
+        measure_network,
+        measure_transition,
+    )
     from .network_settings import (
         CoadsorptionSettings,
         CoreactantSettings,
@@ -149,6 +160,8 @@ if TYPE_CHECKING:
         SurfaceExplorationSettings,
     )
     from .refined_bands import refine_network_bands
+    from .transition_learning import TransitionModel, choose_steps, learn_transitions
+    from .transition_store import TransitionStore
 
 __getattr__, __dir__ = on_demand(__name__, {
     "artifact_types": ("BandRecord", "BandsArtifact", "NetworkArtifact",
@@ -170,11 +183,14 @@ __getattr__, __dir__ = on_demand(__name__, {
                         "half_reaction_network"),
     "gas_artn": ("gas_artn_exploration",),
     "keys": ("canonical_key",),
+    "measured_transition": ("measure_approach", "measure_network", "measure_transition"),
     "network_settings": ("CoadsorptionSettings", "CoreactantSettings",
                          "EnumerationSettings", "GasBandSettings",
                          "GasExplorationSettings", "HalfReactionSettings",
                          "SurfaceBandSettings", "SurfaceExplorationSettings"),
     "refined_bands": ("refine_network_bands",),
+    "transition_learning": ("TransitionModel", "choose_steps", "learn_transitions"),
+    "transition_store": ("TransitionStore",),
 })
 
 __all__ = [
@@ -194,12 +210,15 @@ __all__ = [
     "StepCoverage",
     "SurfaceBandSettings",
     "SurfaceExplorationSettings",
+    "TransitionModel",
+    "TransitionStore",
     "artifact_types",
     "artn_exploration",
     "atom_balance",
     "band_complexes",
     "canonical_key",
     "checkpoints",
+    "choose_steps",
     "coadsorbed_network",
     "compare_with_bond_changes",
     "compute_gas",
@@ -223,6 +242,11 @@ __all__ = [
     "gas_phase_network",
     "half_reaction_network",
     "keys",
+    "learn_transitions",
+    "measure_approach",
+    "measure_network",
+    "measure_transition",
+    "measured_transition",
     "network_bands",
     "network_settings",
     "prune",
@@ -233,4 +257,6 @@ __all__ = [
     "refined_bands",
     "released_molecules",
     "step_ends",
+    "transition_learning",
+    "transition_store",
 ]

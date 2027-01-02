@@ -14,12 +14,12 @@ searches cheaper?
 
 **Rounds**
 
-| round | computed | trusted | known | held_out_mae_eV | within_2sd |
-|---|---|---|---|---|---|
-| 0 | 31 | 26 | 26 | 0.059 | 0.957 |
-| 1 | 31 | 17 | 43 | 0.064 | 0.913 |
-| 2 | 31 | 30 | 73 | 0.047 | 0.870 |
-| 3 | 31 | 31 | 104 | 0.032 | 0.913 |
+| round | computed | trusted | known | force_calls | held_out_mae_eV | within_2sd |
+|---|---|---|---|---|---|---|
+| 0 | 31 | 26 | 26 | 9208 | 0.059 | 0.957 |
+| 1 | 31 | 17 | 43 | 17878 | 0.064 | 0.913 |
+| 2 | 31 | 30 | 73 | 25538 | 0.047 | 0.870 |
+| 3 | 31 | 31 | 104 | 32340 | 0.032 | 0.913 |
 
 All tables, figures and checks of this run: [results/summary.md](results/summary.md).
 
@@ -36,8 +36,10 @@ All tables, figures and checks of this run: [results/summary.md](results/summary
    and goes down both sides. Failures are kept with their reason.
 4. **Learn.** `transition_descriptors` turns the two ends into 16 numbers. `BarrierModel` learns the
    barrier, and two more of them learn how far along and how high the saddle is.
-5. **Choose.** Half of the next round is what the model knows least, half what it expects to have
-   the lowest barriers. A fifth of the steps is held out from the start.
+5. **Choose.** `learn_transitions` runs the rounds. Half of the next one is what the model knows
+   least, half what it expects to have the lowest barriers: here by the predicted barrier itself,
+   by default by its lower confidence bound (`deviations` of `choose_steps`). A fifth of the steps is
+   held out from the start.
 6. **Compare.** The held-out steps are searched from a band, from the middle of the straight way,
    which needs no model, and from where the model puts the saddle. A search begun at a guess that
    fails goes on with the band, and both are counted.
@@ -71,10 +73,11 @@ All tables, figures and checks of this run: [results/summary.md](results/summary
 | Step | Function | Settings |
 |---|---|---|
 | 1 | `srxnkit.surfaces.diffusion_moves` | `kinds`, `max_jump_A`, `exchange` |
-| 2 | `srxnkit.export.measure_approach`, `srxnkit.surfaces.approach_profile` | `lift_A` |
-| 3 | `srxnkit.export.measure_transition` | `breaks`, `guess`, `band` |
+| 2 | `srxnkit.networks.measure_approach`, `srxnkit.surfaces.approach_profile` | `lift_A` |
+| 3 | `srxnkit.networks.measure_transition` | `breaks`, `guess`, `band` |
 | 4 | `srxnkit.atoms.transition_descriptors`, `srxnkit.atoms.guessed_saddle`, `srxnkit.surrogate.BarrierModel`, `srxnkit.surrogate.grouped_errors` | |
-| 7 | `srxnkit.export.TransitionStore`, `srxnkit.export.write_event_catalog` | |
+| 5 | `srxnkit.networks.learn_transitions`, `srxnkit.networks.choose_steps` | `first`, `rounds`, `choose`, `deviations` |
+| 7 | `srxnkit.networks.TransitionStore`, `srxnkit.export.write_event_catalog` | |
 
 ## Run
 

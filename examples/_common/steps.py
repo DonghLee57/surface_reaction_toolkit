@@ -12,10 +12,11 @@ from ase.io import read, write
 from srxnkit.atoms import (
     load_umlip,
     minimum_energy_path,
+    path_fields,
     refine_barrier_with_calculator,
     relax_to_minimum,
 )
-from srxnkit.export.msdep_handoff import path_fields, step_record
+from srxnkit.export.msdep_handoff import step_record
 from srxnkit.graphs.bonds import molecule_bonds
 from srxnkit.paths import NEBSettings
 from srxnkit.saddles import EigenvectorFollowingSettings, FollowingSettings

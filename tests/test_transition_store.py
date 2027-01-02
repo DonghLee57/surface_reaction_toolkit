@@ -1,22 +1,31 @@
 """Transitions kept in a folder, and the catalog made of the trusted ones."""
 
 import json
+from dataclasses import replace
 
+import numpy as np
 import pytest
 from ase import Atoms
 from ase.build import fcc111
+from ase.calculators.calculator import Calculator, all_changes
 from ase.calculators.emt import EMT
 from ase.constraints import FixAtoms
 
-from srxnkit.atoms import find_saddle, guessed_saddle, relax_to_minimum
-from srxnkit.export import TransitionStore, validate_handoff, write_event_catalog
-from srxnkit.export.measured_transition import (
+from srxnkit.atoms import (
+    failure_of,
+    find_saddle,
+    guessed_saddle,
+    path_fields,
+    relax_to_minimum,
+)
+from srxnkit.export import validate_handoff, write_event_catalog
+from srxnkit.networks import TransitionStore
+from srxnkit.networks.measured_transition import (
     RELAX,
     measure_network,
     measure_transition,
 )
-from srxnkit.export.msdep_handoff import path_fields
-from srxnkit.export.transition_store import failure_of, slab_name, state_name
+from srxnkit.networks.transition_store import slab_name, state_name
 from srxnkit.surfaces import diffusion_moves
 
 HOP = dict(calculator="emt", slab="s", initial="a", final="a", channel="diffusion",
@@ -160,3 +169,27 @@ def test_every_force_call_of_a_search_is_counted():
                         initial=move.initial, final=high, stop_below_ends=True)
     assert found["saddle"]["converged"] and not found["trusted"]
     assert found["verification"] is None and found["descent"] is None
+
+
+class SoftNeighbor(Calculator):
+    """An atom hops between two wells; another one, held by next to nothing, leans after it."""
+
+    implemented_properties = ("energy", "forces")
+
+    def calculate(self, atoms=None, properties=("energy",), system_changes=all_changes):
+        super().calculate(atoms, properties, system_changes)
+        _, (x, *off), (s, *rest) = self.atoms.positions - [[0, 0, 0], [5, 5, 5], [5, 9, 5]]
+        off, rest, lean = np.array(off), np.array(rest), s - 0.3 * x
+        self.results = dict(
+            energy=float(0.3 * (x * x - 1) ** 2 + 0.01 * lean ** 2 + off @ off + rest @ rest),
+            forces=-np.array([[0, 0, 0], [1.2 * x * (x * x - 1) - 0.006 * lean, *(2 * off)],
+                              [0.02 * lean, *(2 * rest)]]))
+
+
+def test_descents_go_down_as_far_as_the_ends():
+    first, last = (Atoms("ArCuHe", [[0, 0, 0], [5 + x, 5, 5], [5 + 0.3 * x, 9, 5]], pbc=True,
+                         cell=[10, 14, 10], constraint=FixAtoms([0])) for x in (-1, 1))
+    fine = replace(RELAX, fmax=1e-3)
+    record, _ = measure_transition(first, last, SoftNeighbor(), {}, relax=fine,
+                                   guess=lambda a, b, _: guessed_saddle(a, b))
+    assert record["trusted"] and record["Ea_fwd_eV"] == pytest.approx(0.3, abs=2e-3)

@@ -298,7 +298,7 @@ def minimum_energy_path(files: StepFiles, given: Mapping) -> dict:
     """:func:`srxnkit.atoms.minimum_energy_path` between two ends, relaxed first when asked,
     and its saddle converged again with ``refine_calculator`` when one is given."""
     from .. import atoms as search
-    from ..export.msdep_handoff import path_fields
+    from ..atoms import path_fields
     from ..paths import NEBSettings
     from ..saddles import FollowingSettings
     handle = loaded_calculator(files, given["calculator"], given["device"])

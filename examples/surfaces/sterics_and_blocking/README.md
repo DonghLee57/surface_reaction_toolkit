@@ -20,7 +20,7 @@ from `srxnkit`:
    inhibitors (`srxnkit.graphs.StructureRoles`).
 3. **One checked handoff record** (`srxnkit.export.build_handoff`,
    `srxnkit.export.validate_handoff`,
-   `srxnkit.export.msdep_handoff.path_fields`,
+   `srxnkit.atoms.path_fields`,
    `srxnkit.export.msdep_handoff.species_room`): bundles energies, vibrational
    wavenumbers, path degeneracies, and steric primitives while marking any
    second-order or incomplete step `converged=False` with its exact failed

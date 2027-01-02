@@ -18,7 +18,7 @@ of code (38.3 k with docstrings and comments), and 415 lines of C++.  Look here 
 | `surrogate` | 1431 | a surface learned from energies and forces by a Gaussian process or a linear model, its uncertainty, and a saddle found on it with few evaluations |
 | `atoms` | 3117 | all of the above on ASE structures, with artifacts; machine-learned potentials by name; are two structures one; a force-biased walk and the changes of bonds any walk went through |
 | `surfaces` | 4186 | slabs, sites, coordination, dangling bonds, placement, candidates, coverage; whether a molecule fits, how much room it takes, what an inhibitor blocks |
-| `networks` | 2526 | a network generated, relaxed, pruned, banded, drawn |
+| `networks` | 2526 | a network generated, relaxed, pruned, banded, drawn; single transitions measured, kept and learned from |
 | `export` | 240 | what was computed as one checked file for another program |
 | `studio`: `server`, `edits`, `workflow`, `files`, `tasks`, `network`, `runner`, `jobs` | 2410 | beside the layers, imported by none: a page in the browser (`page.html`) that shows and edits structures and runs workflows; its edits on plain structures; what a workflow may hold; what a step reads and writes with; what each step calls, those of networks by themselves; a workflow run without a browser (`python -m srxnkit.studio.runner`); runs in the background, one at a time |
 
@@ -92,10 +92,11 @@ What `msdep` imports is in section 8.2 of `docs/USER_GUIDE.md` and in
 | a saddle between two minima when each energy is costly | `atoms.surrogate_transition_state`; on plain data `surrogate.surrogate_saddle_search`, with any `surrogate.SurrogateModel` | it where an energy takes milliseconds: the regression costs more |
 | a step nobody named, from a structure alone | `atoms.force_bias_walk` and `atoms.collect_rearrangements`, which takes molecular dynamics too; then a band for each pair | its step count as a time, or how often it found one as a rate |
 | the distinct hops and exchanges between sites, with their ways | `surfaces.diffusion_moves` | it for the turns of a molecule: it keeps its orientation |
-| whether a species comes in without a barrier | `surfaces.approach_profile`; with the saddle where the way rises, `export.measure_approach` | a rise as proof of a barrier: another way in may be lower. Either for a molecule that dissociates |
+| whether a species comes in without a barrier | `surfaces.approach_profile`; with the saddle where the way rises, `networks.measure_approach` | a rise as proof of a barrier: another way in may be lower. Either for a molecule that dissociates |
 | barriers from those of other transitions | `surrogate.BarrierModel` on `atoms.transition_descriptors` | it far from what it learned: look at the standard deviation |
-| many transitions kept and handed on | `export.TransitionStore`, `measure_transition`, `write_event_catalog` | |
-| computed steps for a kinetics code | `export.msdep_handoff.path_fields`, `build_handoff`, `write_handoff` | |
+| many transitions kept and handed on | `networks.TransitionStore`, `measure_transition`; `export.write_event_catalog` | |
+| rounds of searches that a learned model chooses | `networks.learn_transitions`, `choose_steps`, `TransitionModel` | |
+| computed steps for a kinetics code | `atoms.path_fields`; `export.build_handoff`, `write_handoff` | |
 | the settings of a search or a network, kept together | `atoms.SaddleSearchSettings`, `MinimumPathSettings`, `ConnectedPathSettings`; `networks.network_settings` | a dictionary of keywords |
 | are two relaxed structures one minimum | `atoms.match_structures`; for candidates of any kind (one molecule, fragments, two sites, coverages) `surfaces.relax_candidates` does it | energy and site names alone |
 | a band whose bonds jump between two images | `atoms.minimum_energy_path` and `barrier_between` run the finer ones themselves; on plain data `paths.saddle_from_band.resolve_band` | more images over the whole path |
