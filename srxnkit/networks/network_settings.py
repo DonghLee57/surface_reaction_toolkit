@@ -230,7 +230,8 @@ class NetworkBandSettings:
 
     ``neb_settings`` are the band's, ``refine`` tightens its top
     (one of :data:`~srxnkit.atoms.path_settings.REFINEMENTS` or ``None``), and ``settings`` are those of
-    the relaxations.  ``connect_intermediates`` joins an edge whose band is not one
+    the relaxations; ``descent_settings`` those of the two descents from each saddle, as in
+    :class:`~srxnkit.atoms.ConnectedPathSettings`.  ``connect_intermediates`` joins an edge whose band is not one
     elementary step through its intermediates
     (:func:`~srxnkit.atoms.barrier_between`); its barrier is then the chain's
     highest saddle and its record has the ``steps``.  ``identity`` is how the minima on
@@ -252,6 +253,7 @@ class NetworkBandSettings:
     connect_intermediates: bool = False
     identity: str = "positions"
     settings: FollowingSettings = FollowingSettings()
+    descent_settings: FollowingSettings | None = None
     rate: Callable | None = None
     n_workers: int = 1
 

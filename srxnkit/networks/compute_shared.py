@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from ..atoms import relax_to_minimum, spin_coverage
+from ..atoms.path_record import counted_calls, ends_alike, failed_checks, judged
 from ..numerics import calculator_parallel_safe, calculator_workers, parallel_map
 from ..validation.verdicts import GuardReport, Severity, Verdict
 from .artifact_types import BandsArtifact, NetworkArtifact
@@ -72,7 +73,8 @@ class BandEnds:
 
     ``separated_eV`` -- the energy of the reactants apart, when ``initial`` is
     a complex of them; ``record`` -- what else the band's record says of the
-    step; ``no_rate`` -- the verdict to give instead of a rate, for a step
+    step; ``force_calls`` -- of the relaxation of both; ``failed_checks`` -- of an end that was
+    relaxed before; ``no_rate`` -- the verdict to give instead of a rate, for a step
     whose rate needs the entropy of molecules it joins or separates."""
 
     initial: object
@@ -82,6 +84,8 @@ class BandEnds:
     separated_eV: float | None = None
     record: dict = field(default_factory=dict)
     no_rate: Verdict | None = None
+    force_calls: int = 0
+    failed_checks: list = field(default_factory=list)
 
 
 def relaxed_copy(atoms: Atoms, calculator: Calculator, settings: FollowingSettings,
@@ -120,6 +124,7 @@ def edge_bands(network: ReactionNetwork, states: dict, ends: Callable,
                families: Iterable[str] | None = None,
                neb_settings: NEBSettings | None = None, refine: str | None = "dimer",
                connect_intermediates: bool = False, identity: str = "positions",
+               descent_settings: FollowingSettings | None = None,
                rate: Callable | None = None, inputs: object = None,
                saved: Checkpoints = Checkpoints(),
                tag: str = "network", n_workers: int = 1) -> BandsArtifact:
@@ -130,8 +135,8 @@ def edge_bands(network: ReactionNetwork, states: dict, ends: Callable,
     ``ends(edge, source, move, name, report)`` builds and relaxes the two
     ends -- ``source`` the :class:`RealizedState`, ``move`` one of
     ``network.moves`` -- as :class:`BandEnds`, or returns a dict saying why
-    there are none.  ``connect_intermediates``, ``identity`` and ``rate`` are as in
-    :func:`.compute_surface.network_bands`.  ``saved`` keeps each band when it is done
+    there are none, with the ``force_calls`` of looking.  ``connect_intermediates``, ``identity``, ``descent_settings`` and
+    ``rate`` are as in :func:`.compute_surface.network_bands`.  ``saved`` keeps each band when it is done
     (:mod:`.checkpoints`), ``inputs`` being what the ends depend on beside the source's
     structure.  An edge that raises has no band but its ``error``, and the others go on.
     ``n_workers`` processes share out the edges (:mod:`srxnkit.numerics.parallel`), each with a copy of the
@@ -149,7 +154,8 @@ def edge_bands(network: ReactionNetwork, states: dict, ends: Callable,
     wanted = {pair: e for pair, e in wanted.items()
               if all(k in states and states[k].survived for k in pair)}
     band = dict(settings=neb_settings or NEBSettings(), refine=refine,
-                connect=connect_intermediates, identity=identity)
+                connect=connect_intermediates, identity=identity,
+                descent_settings=descent_settings)
     found = parallel_map(_edge_band, list(wanted.values()), network, states, ends, calculator,
                          band, rate, inputs, saved, tag,
                          n_workers=calculator_workers(calculator, n_workers))
@@ -166,6 +172,17 @@ def edge_bands(network: ReactionNetwork, states: dict, ends: Callable,
     return dict(bands=dict(zip(wanted, records)), guards=report)
 
 
+#: of a step that an exception stopped
+ERROR = dict(trusted=False, failure="calculator_error", failed_checks=[])
+
+
+def _no_band(name, e, failure, calls, more, report) -> dict:
+    """What is said of a step whose ends leave nothing to run a band between."""
+    return dict(verdicts=report.verdicts, record=dict(
+        edge=name, family=e.family, computed=False, trusted=False, failure=failure,
+        failed_checks=failed_checks(report.verdicts), **counted_calls(calls), **more))
+
+
 def _edge_band(network, states, ends, calculator, band, rate, inputs, saved, tag, e) -> dict:
     """The ``record`` of one edge in :func:`edge_bands` and its ``verdicts``."""
     name = f"{network.names[e.source]}->{network.names[e.target]}"
@@ -179,7 +196,7 @@ def _edge_band(network, states, ends, calculator, band, rate, inputs, saved, tag
                                    if k in result["record"]})
     if "error" in got:
         return dict(got, verdicts=[], record=dict(edge=name, family=e.family, computed=False,
-                                                  error=got["error"]))
+                                                  error=got["error"], **ERROR))
     return got
 
 
@@ -188,8 +205,11 @@ def _computed_band(states, ends, calculator, band, rate, tag, name, e, move) -> 
     report = GuardReport(f"{tag} bands")
     two = ends(e, states[e.source], move, name, report)
     if not isinstance(two, BandEnds):
-        return dict(record=dict(edge=name, family=e.family, computed=False, **two),
-                    verdicts=report.verdicts)
+        more = dict(two)
+        return _no_band(name, e, "other_step", more.pop("force_calls", 0), more, report)
+    if ends_alike(two.initial, two.final):
+        return _no_band(name, e, "same_minimum", two.force_calls, {}, report)
+    before = [*two.failed_checks, *failed_checks(report.verdicts)]
     step = barrier_between(two.initial, two.final, calculator, tag=f"{tag} {name}", **band)
     report.absorb(step["path"], name)
     if step["connected"]:
@@ -200,11 +220,15 @@ def _computed_band(states, ends, calculator, band, rate, tag, name, e, move) -> 
                     "The band alone did not join the ends; the barrier is that of the chain "
                     "of steps that does.")
         report.absorb(step["chain"], f"{name} connected")
-    barrier = step["barrier_eV"]
+    barrier, parts = step["barrier_eV"], {**step["force_calls_by_part"],
+                                          "relaxation": two.force_calls}
+    said = {k: step[k] for k in ("trusted", "failure", "failed_checks")} if not before else \
+        judged(step["chain"] if step["connected"] else step["path"], before)
     record = dict(edge=name, family=e.family, label=move[1], computed=True,
                   barrier_eV=barrier,
                   reaction_energy_eV=two.final_energy_eV - two.initial_energy_eV,
                   elementary=step["elementary"], converged=step["converged"],
+                  **said, **counted_calls(**parts),
                   paths=e.paths, initial=two.initial.copy(), saddle=step["ts_atoms"].copy(),
                   final=two.final.copy(),
                   images=[a.copy() for a in (step["chain"]["atoms"] if step["connected"]

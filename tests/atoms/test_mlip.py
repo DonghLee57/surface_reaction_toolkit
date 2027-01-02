@@ -271,14 +271,16 @@ def test_a_band_whose_ends_became_other_states_is_no_barrier_of_its_step(hop, mo
     apart.positions[-1, 2] += 2.0
     sound = dict(initial_barrier_eV=0.4,
                  endpoint_energies_eV=dict(initial=0.0, final=0.0), saddle=dict(converged=True),
-                 descent={}, comparison=dict(saddle_moved_A=0.0),
+                 descent={}, trusted=True, comparison=dict(
+                     saddle_moved_A=0.0, force_calls=dict(initial=1, final=2)),
                  guards=GuardReport().add(Verdict("x", Severity.PASS, "")).to_dict())
     for last, trusted in ((bonded, True), (apart, False)):
         monkeypatch.setattr("srxnkit.atoms.refine_barrier_with_calculator", lambda *_a, images=(
             initial, step["atoms"], last), **_k: dict(sound, images=images))
         got = refined_bands._computed(EMT(), None, {}, "t", band)
         assert GuardReport("t", got["verdicts"]).trusted is trusted
-        assert got["record"]["ends_kept"] is trusted
+        assert got["record"]["ends_kept"] is got["record"]["trusted"] is trusted
+        assert got["record"]["failure"] == (None if trusted else "other_step")
 
 
 def test_a_chain_answers_for_a_band_that_missed_the_ends(hop, monkeypatch):
@@ -291,11 +293,13 @@ def test_a_chain_answers_for_a_band_that_missed_the_ends(hop, monkeypatch):
         found = dict(path=dict(guards=GuardReport("", [missed]).to_dict(), images=[initial, final]),
                      chain=dict(guards=chain, atoms=[initial, final]) if connected else None,
                      connected=connected, barrier_eV=0.4, ts_atoms=step["atoms"], elementary=False,
-                     converged=True, steps=[], intermediates_below_endpoints=[])
+                     converged=True, steps=[], intermediates_below_endpoints=[],
+                     trusted=connected, failure=None if connected else "disconnected_descent",
+                     failed_checks=[], force_calls_by_part=dict(search=1, verification=2))
         monkeypatch.setattr("srxnkit.atoms.barrier_between", lambda *_a, found=found, **_k: found)
         got = compute_shared._computed_band(
             {"a": None}, lambda *_: ends, None, {}, None, "t", "a->b", edge, (None, "hop"))
-        assert GuardReport("t", got["verdicts"]).trusted is connected
+        assert GuardReport("t", got["verdicts"]).trusted is got["record"]["trusted"] is connected
         assert "transition.connects_endpoints" in {v.id for v in got["verdicts"]}
 
 

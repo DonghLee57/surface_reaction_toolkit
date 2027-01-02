@@ -18,6 +18,11 @@ class _Edge(TypedDict):
     edge: str
     family: str
     computed: bool
+    #: whether no check of this step failed, and if one did which, as in every record of a
+    #: barrier (:mod:`srxnkit.atoms.path_record`)
+    trusted: bool
+    failure: str | None
+    failed_checks: list[str]
 
 
 class BandRecord(_Edge, total=False):
@@ -27,6 +32,10 @@ class BandRecord(_Edge, total=False):
 
     #: what was raised, where nothing could be computed
     error: str
+    #: of the search and its verification; by part also of the relaxation of both ends.
+    #: Not known where an ``error`` stopped the step
+    force_calls: int
+    force_calls_by_part: dict[str, int]
     label: str
     barrier_eV: float
     reaction_energy_eV: float

@@ -40,6 +40,7 @@ from collections import Counter
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
+from ..atoms.path_record import failed_checks
 from ..geometry.exchange import LIFT_A
 from ..geometry.state_structures import (
     build_structure,
@@ -298,6 +299,7 @@ def _computed_state(network, taken, calculator, settings, normal, fixed, tag, ke
     at_rest, e, run = relaxed_copy(atoms, calculator, settings, f"{tag} {name}")
     at_rest.calc = None                 # not to be sent along with every structure
     report.absorb(run, name)
+    failed = failed_checks(report.verdicts)
     relaxed = state_of(at_rest, ids, after.ledger, network.framework, **metal_bonds)
     got = network.key(relaxed)
     if after.roles is not None:
@@ -305,7 +307,7 @@ def _computed_state(network, taken, calculator, settings, normal, fixed, tag, ke
         if not kept.ok:
             changed = f"{name} ({kept.detail})"
     state = RealizedState(key, at_rest, ids, e, got == key, None if got == key else got,
-                          mismatch)
+                          mismatch, failed)
     return dict(state=state, verdicts=report.verdicts, misplaced=misplaced, changed=changed)
 
 
@@ -411,7 +413,7 @@ class _SurfaceEnds:
         _, _, before, after = move
         src = network.states[edge.source]
         taken = taken_molecule(src, after)
-        mol = molecule_of(taken, molecules)
+        mol, calls, failed = molecule_of(taken, molecules), 0, source.failed_checks
         if mol is not None:
             initial, _, _ = build_structure(
                 source.atoms, src, _with_molecule(src, mol, src.next_id),
@@ -419,6 +421,7 @@ class _SurfaceEnds:
             initial, e_init, run = relaxed_copy(initial, calculator, opt.settings,
                                                 f"{tag} {name} start")
             report.absorb(run, f"{name} start")
+            calls, failed = run["force_calls"], []
         else:
             initial, e_init = source.atoms.copy(), source.energy_eV
             initial.calc = calculator
@@ -430,6 +433,7 @@ class _SurfaceEnds:
                 lift_A=lifted, **building)
             final, e_final, run = relaxed_copy(final, calculator, opt.settings,
                                                 f"{tag} {name} end")
+            calls += run["force_calls"]
             reached = network.key(state_of(
                 final, ids, before.ledger, network.framework,
                 allow_metal_surface_bonds=reads_metal_surface_bonds(network)))
@@ -445,11 +449,11 @@ class _SurfaceEnds:
                 interpretation="The by-product re-adsorbed or the product "
                                "rearranged once the lifted end was relaxed; "
                                "no band for this edge."))
-            return {}
+            return dict(force_calls=calls)
         exchanged = gas_change(src, after)
         lift = dict(lifted_A=lifted) if exchanged else {}
         apart = [k for k, i in enumerate(ids) if i not in network.framework]
-        return BandEnds(initial, final, e_init, e_final,
+        return BandEnds(initial, final, e_init, e_final, force_calls=calls, failed_checks=failed,
                         record=dict(gas_exchanged=exchanged, adsorbate_atoms=apart, **lift),
                         no_rate=None if not exchanged else Verdict(
                             "network.gas_step_rate", Severity.INFO,
@@ -465,6 +469,7 @@ def network_bands(network: ReactionNetwork | None, realized: dict, molecules: di
                   neb_settings: NEBSettings | None = None, refine: str | None = "dimer",
                   connect_intermediates: bool = False, identity: str = "positions",
                   settings: FollowingSettings = FollowingSettings(),
+                  descent_settings: FollowingSettings | None = None,
                   rate: Callable | None = None, normal: float | None = None,
                   lift_A: float = LIFT_A, lift_step_A: float | None = None,
                   lift_tries: int = 3, tag: str = "network", n_workers: int = 1,
@@ -482,6 +487,7 @@ def network_bands(network: ReactionNetwork | None, realized: dict, molecules: di
     opt = settings_from(SurfaceBandSettings, options, dict(
         families=families, neb_settings=neb_settings, refine=refine,
         connect_intermediates=connect_intermediates, identity=identity, settings=settings,
+        descent_settings=descent_settings,
         rate=rate, lift_A=lift_A, lift_step_A=lift_step_A, lift_tries=lift_tries,
         n_workers=n_workers))
     normal = network.normal if normal is None else normal
@@ -494,7 +500,8 @@ def network_bands(network: ReactionNetwork | None, realized: dict, molecules: di
     return edge_bands(network, realized, ends, calculator, edges=edges,
                       families=opt.families, neb_settings=opt.neb_settings,
                       refine=opt.refine, connect_intermediates=opt.connect_intermediates,
-                      identity=opt.identity, rate=opt.rate,
+                      identity=opt.identity,
+                      descent_settings=opt.descent_settings, rate=opt.rate,
                       inputs=[opt.settings, opt.lifts(), normal, sorted(fixed),
                               [molecules[k] for k in sorted(molecules)]],
                       saved=Checkpoints(workdir, resume), tag=tag, n_workers=opt.n_workers)
@@ -550,6 +557,7 @@ def explore_network(network: ReactionNetwork | None, slab: Atoms | None,
                     refine: str | None = "dimer", connect_intermediates: bool = False,
                     identity: str = "positions",
                     settings: FollowingSettings = FollowingSettings(),
+                    descent_settings: FollowingSettings | None = None,
                     lift_A: float = LIFT_A, lift_step_A: float | None = None,
                     lift_tries: int = 3, tag: str = "network", n_workers: int = 1,
                     workdir: str | Path | None = None, resume: bool = False,
@@ -566,6 +574,7 @@ def explore_network(network: ReactionNetwork | None, slab: Atoms | None,
         rate=rate,
         artn_searches=artn_searches, neb_settings=neb_settings, refine=refine,
         connect_intermediates=connect_intermediates, identity=identity, settings=settings,
+        descent_settings=descent_settings,
         lift_A=lift_A, lift_step_A=lift_step_A, lift_tries=lift_tries, n_workers=n_workers))
     def run_bands(kept, real):
         return network_bands(kept, real["states"], molecules, calculator, options=opt,

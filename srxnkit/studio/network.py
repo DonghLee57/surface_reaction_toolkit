@@ -203,7 +203,7 @@ def _write_bands(files: StepFiles, bands: Mapping) -> None:
 
 def _joined(band: Mapping) -> bool:
     """Whether the barrier is that of a saddle, or a chain of them, between the two ends."""
-    return bool(band["computed"] and (band["elementary"] or band.get("connected")))
+    return bool(band["computed"] and (band["trusted"] or band["elementary"] or band.get("connected")))
 
 
 def _left_out(network: Any, realized: Mapping, kept: Any, given: Mapping,
@@ -223,49 +223,40 @@ def _left_out(network: Any, realized: Mapping, kept: Any, given: Mapping,
     return "" if given["bands"] else "bands is off"
 
 
-def _outcome(band: Mapping, problems: list) -> str:
+def _outcome(band: Mapping) -> str:
     """What the number of a band is, in words."""
     if not band["computed"]:
+        if band["failure"] == "same_minimum":
+            return "no band: both ends came to one minimum"
         into = ", ".join(f"the {side} became {where}"
                          for side, where in band.get("relaxed_into", {}).items())
         return f"failed: {band['error']}" if "error" in band else \
             f"no band: {into or 'an end did not keep its bonds'}"
     if not _joined(band):
         return "not one step: the top of its band, no saddle between these ends"
-    said = "one step" if band["elementary"] else "several steps, the highest saddle"
+    said = "several steps, the highest saddle" if band.get("connected") else "one step"
     if band.get("ends_kept") is False:
         said += ", of ends with other bonds"
-    return said + (f"; {', '.join(problems)}" if problems else "")
+    return said + (f"; {', '.join(band['failed_checks'])}" if band["failed_checks"] else "")
 
 
 def _step_row(network: Any, realized: Mapping, edge: Any, band: Mapping | None, reason: str,
-              report: GuardReport, spec: str) -> dict:
-    """A row of the table.  ``sound`` is whether the barrier can be taken as that of the
-    step: it joins the two ends, and no check of this band or of its two states failed or
-    warns."""
+              spec: str) -> dict:
+    """A row of the table.  ``trusted`` and ``failure`` are those of the band: whether its barrier
+    can be taken as that of the step, and if not why."""
     levels = realized["levels_eV"]
     row = dict(source=network.names[edge.source], target=network.names[edge.target],
                family=edge.family, barrier_eV=None, reverse_barrier_eV=None,
-               level_change_eV=levels[edge.target] - levels[edge.source], sound=False,
+               level_change_eV=levels[edge.target] - levels[edge.source], trusted=False, failure=None,
                outcome=reason, ways=edge.paths, calculator=spec)
     if not math.isfinite(row["level_change_eV"]):
         row["level_change_eV"] = None
     if band is None:
         return row
-    name = band["edge"]
-    said, about = list(report.verdicts), (f"[{name}]", f"[{name} ", f"{name}:")
-    if "fast_barrier_eV" not in band:            # it begins at a state relaxed before
-        said += realized["guards"].verdicts
-        about += (f"[{row['source']}]", f"[{row['target']}]")
-    problems = sorted({v.id for v in said if not v.ok and v.detail.startswith(about)
-                       # minima inside the band are what a chain of steps goes through
-                       and not (band.get("connected")
-                                and v.id == "transition.band_intermediate_minima")})
-    row["outcome"] = _outcome(band, problems)
+    row.update(outcome=_outcome(band), trusted=band["trusted"], failure=band["failure"])
     if band["computed"]:
         row.update(barrier_eV=band["barrier_eV"],
-                   reverse_barrier_eV=band["barrier_eV"] - band["reaction_energy_eV"],
-                   sound=_joined(band) and band["converged"] and not problems)
+                   reverse_barrier_eV=band["barrier_eV"] - band["reaction_energy_eV"])
     return row
 
 
@@ -278,7 +269,8 @@ def _computed_step(band: Mapping, calculator: Any, spec: str) -> dict:
         energies[f"E_elec_{name}_eV"] = float(atoms.get_potential_energy())
         if name == "ts":
             force = float((atoms.get_forces() ** 2).sum(axis=1).max() ** 0.5)
-    return dict(energies, saddle_fmax_eV_A=force, connectivity_ok=bool(band["elementary"]),
+    return dict(energies, saddle_fmax_eV_A=force, connectivity_ok=bool(
+        band["elementary"] or (band["trusted"] and not band.get("connected"))),
                 endpoint_relaxed=None, level_of_theory=spec,
                 not_computed_reason="the wavenumbers of the three states were not computed")
 
@@ -297,7 +289,8 @@ def _refined(files: StepFiles, given: Mapping, bands: dict, handle: Any, setting
     report.verdicts = [v for v in report.verdicts if not v.detail.startswith(names)] \
         + got["guards"].verdicts
     for pair, band in got["bands"].items():
-        bands[pair] = band if band["computed"] else dict(bands[pair], error=band["error"])
+        bands[pair] = band if band["computed"] else dict(bands[pair], **{
+            k: band[k] for k in ("error", "trusted", "failure", "failed_checks")})
     _write_bands(files, bands)
     return dict.fromkeys(again, accurate)
 
@@ -348,7 +341,7 @@ def network_barriers(files: StepFiles, given: Mapping) -> dict:
         pair = (edge.source, edge.target)
         band = bands.get(pair)
         spec = given["refine_calculator" if pair in by else "calculator"]
-        rows.append(_step_row(network, realized, edge, band, reason, report, spec))
+        rows.append(_step_row(network, realized, edge, band, reason, spec))
         exported.append(dict(source=rows[-1]["source"], target=rows[-1]["target"],
                              family=edge.family))
         if band is not None and _joined(band):
@@ -356,24 +349,24 @@ def network_barriers(files: StepFiles, given: Mapping) -> dict:
                 band, by.get(pair, handle).calculator, spec)
         else:
             exported[-1]["reason"] = rows[-1]["outcome"]
-    unsound = [f"{r['source']}->{r['target']}" for r, (_, why) in zip(rows, steps.values())
-               if not why and not r["sound"]]
+    left = [f"{r['source']}->{r['target']}" for r, (_, why) in zip(rows, steps.values())
+               if not why and not r["trusted"]]
     if given["bands"]:
         files.report.add(Verdict(
-            "network.barriers", Severity.WARN if unsound or not wanted else Severity.PASS,
-            f"{len(wanted) - len(unsound)} of {len(wanted)} steps computed have a sound barrier"
+            "network.barriers", Severity.WARN if left or not wanted else Severity.PASS,
+            f"{len(wanted) - len(left)} of {len(wanted)} steps computed have a trusted barrier"
             if wanted else "no step was left to run a band on",
-            float(len(unsound)), "0 without, of 1 or more",
-            f"without: {unsound[:10]}" if unsound else "",
+            float(len(left)), "0 without, of 1 or more",
+            f"without: {left[:10]}" if left else "",
             interpretation="The column outcome says why.  The number of such a step is no "
-                           "barrier to use." if unsound else "",
+                           "barrier to use." if left else "",
             blind_to="steps left out before a band: they are in the table with the reason"))
     files.rows(rows)
     states = [dict(s, level_eV=levels[k]) for s, k in
               zip(files.kept[at][1]["states"], network.states)]
     files.kept[files.step] = ("network_barriers", dict(states=states, steps=exported, network=at))
     return dict(network=at, calculators=files.potentials[-2 if by else -1:], states=states,
-                steps=rows, bands=len(wanted), sound=len(wanted) - len(unsound))
+                steps=rows, bands=len(wanted), trusted=len(wanted) - len(left))
 
 
 def network_steps(kept: Mapping, common: Mapping, prefix: str) -> list:

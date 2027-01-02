@@ -94,6 +94,7 @@ What `msdep` imports is in section 8.2 of `docs/USER_GUIDE.md` and in
 | the distinct hops and exchanges between sites, with their ways | `surfaces.diffusion_moves` | it for the turns of a molecule: it keeps its orientation |
 | whether a species comes in without a barrier | `surfaces.approach_profile`; with the saddle where the way rises, `networks.measure_approach` | a rise as proof of a barrier: another way in may be lower. Either for a molecule that dissociates |
 | barriers from those of other transitions | `surrogate.BarrierModel` on `atoms.transition_descriptors` | it far from what it learned: look at the standard deviation |
+| whether the barrier of a step is trusted, why not, and what it cost | `trusted`, `failure`, `failed_checks`, `force_calls` of its record; `atoms.path_record` | |
 | many transitions kept and handed on | `networks.TransitionStore`, `measure_transition`; `export.write_event_catalog` | |
 | rounds of searches that a learned model chooses | `networks.learn_transitions`, `choose_steps`, `TransitionModel` | |
 | computed steps for a kinetics code | `atoms.path_fields`; `export.build_handoff`, `write_handoff` | |

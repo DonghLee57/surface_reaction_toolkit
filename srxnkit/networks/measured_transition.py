@@ -12,15 +12,19 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
-import numpy as np
-
 from ..atoms import (
     QUICK_DESCENT,
     find_saddle,
     minimum_energy_path,
     relax_to_minimum,
 )
-from ..atoms.path_record import failure_of, path_fields
+from ..atoms.path_record import (
+    calls_by_part,
+    counted_calls,
+    ends_alike,
+    judged,
+    path_fields,
+)
 from ..atoms.verify import CM1_PER_MEV
 from ..graphs.bonds import molecule_bonds, ordered_pairs
 from ..graphs.degeneracy import path_degeneracy
@@ -46,9 +50,6 @@ FROM_GUESS = dict(method="surrogate", settings=SurrogateFollowingSettings(
 #: the top of the straight way in is no such guess: there the whole Hessian shows the way
 FROM_TOP = dict(method="eigenvector", settings=EigenvectorFollowingSettings(
     fmax=0.01, max_steps=40, max_refreshes=1))
-SAME_eV = 1e-3
-#: atoms nearer than this to where they were have not moved to another minimum
-SAME_A = 0.3
 
 
 def _named(record: dict, initial: Atoms, final: Atoms, name: Mapping) -> dict:
@@ -74,7 +75,8 @@ def measure_transition(initial: Atoms, final: Atoms, calculator: Calculator, nam
     ``relax`` -- how the ends are relaxed; the descents go down to the same force.  A molecule that lies
     loosely beside the step is 0.3 A off its minimum at 0.01 eV/A: there ``fmax`` has to be lower.
     ``force_calls`` counts the search, both tries of it, and not the relaxation of the ends, which is the same
-    in every way.
+    in every way; ``force_calls_by_part`` has both.  The record of a band in a network has the same
+    ``trusted``, ``failure``, ``failed_checks`` and force calls (:mod:`~srxnkit.atoms.path_record`).
     """
     runs = [relax_to_minimum(atoms, calculator, settings=relax, tag=side)
             for atoms, side in ((initial, "initial"), (final, "final"))]
@@ -84,8 +86,9 @@ def measure_transition(initial: Atoms, final: Atoms, calculator: Calculator, nam
                   started_from="band" if guess is None else "guess", fell_back=False)
     failure = _not_worth_a_search(runs, breaks)
     if failure is not None:
-        return (_named({**record, "trusted": False, "failure": failure, "force_calls": 0},
-                       *ends, name), dict(initial=ends[0], final=ends[1]))
+        return (_named({**record, "trusted": False, "failure": failure, "failed_checks": [],
+                        **counted_calls(_relaxation_calls(runs))}, *ends, name),
+                dict(initial=ends[0], final=ends[1]))
     record, saddle = _searched(runs, calculator, record, guess, identity, band, relax.fmax)
     return (_named(record, *ends, name), dict(initial=ends[0], saddle=saddle, final=ends[1]))
 
@@ -97,14 +100,15 @@ def _searched(runs: list, calculator: Calculator, record: dict, guess: Callable 
     ends = [run["atoms"] for run in runs]
     # a descent that stops sooner than the ends did is beside them along a soft mode
     descent = replace(QUICK_DESCENT, fmax=min(QUICK_DESCENT.fmax, fmax))
-    calls, path = 0, None
+    spent, path = dict(search=0, verification=0), None
     if guess is not None:
         try:
             path = find_saddle(
                 guess(*ends, record["dE_eV"]), calculator, **search,
                 initial=ends[0], final=ends[1], identity=identity,
                 descent_settings=descent, stop_below_ends=True)
-            calls = len(ends) + _search_calls(path)
+            spent = calls_by_part(path)
+            spent["search"] += len(ends)                 # their energies
         except (RuntimeError, ValueError):             # a guess that is of no use
             path = None
         if path is None or not path["trusted"]:
@@ -112,14 +116,10 @@ def _searched(runs: list, calculator: Calculator, record: dict, guess: Callable 
     if path is None:
         path = minimum_energy_path(*ends, calculator, settings=band, refine="surrogate",
                                    identity=identity, descent_settings=descent)
-        calls += _search_calls(path)
+        spent = {part: n + spent[part] for part, n in calls_by_part(path).items()}
     found = path_fields(path, *runs)
-    failure = failure_of(path)
-    highest = max(found["E_elec_is_eV"], found["E_elec_fs_eV"])
-    if failure is not None and found["E_elec_ts_eV"] - highest < SAME_eV:
-        failure = "barrierless"
     waves = found["vib_ts_cm_inv"]
-    record.update(found, trusted=failure is None, failure=failure, force_calls=calls,
+    record.update(found, **judged(path), **counted_calls(_relaxation_calls(runs), **spent),
                   Ea_fwd_eV=found["E_elec_ts_eV"] - found["E_elec_is_eV"],
                   Ea_rev_eV=found["E_elec_ts_eV"] - found["E_elec_fs_eV"],
                   n_imag_ts=None if waves is None else int(path["verification"]["order"]),
@@ -159,8 +159,7 @@ def _not_worth_a_search(runs: list, breaks: Iterable) -> str | None:
     if not all(map(_at_a_minimum, runs)):
         return "step_limit"
     first, last = (run["atoms"] for run in runs)
-    apart = minimum_image(last.positions - first.positions, first.cell[:], first.pbc)
-    if np.linalg.norm(apart, axis=1).max() < SAME_A:
+    if ends_alike(first, last):
         return "same_minimum"
     before, after = (molecule_bonds(atoms) for atoms in (first, last))
     pairs = ordered_pairs(breaks)
@@ -174,12 +173,10 @@ def _at_a_minimum(run: Mapping) -> bool:
     return bool(run["converged"] and seen and seen["order"] == 0)
 
 
-def _search_calls(path: Mapping) -> int:
-    """The force calls of a search: band, saddle, modes and descents."""
-    band = path.get("band") or {}
-    parts = [band, *((band.get("resolution") or {}).get("bands") or ()), path["saddle"],
-             path["verification"], *(path["descent"] or {}).values()]
-    return int(sum((part or {}).get("force_calls") or 0 for part in parts))
+def _relaxation_calls(runs: Iterable[Mapping]) -> int:
+    """The force calls of relaxed structures, their modes included."""
+    return sum(int(run.get("force_calls") or 0)
+               + int((run["verification"] or {}).get("force_calls") or 0) for run in runs)
 
 
 def measure_approach(adsorbed: Atoms, adsorbate: Iterable[int], bare: Atoms,
@@ -214,6 +211,7 @@ def measure_approach(adsorbed: Atoms, adsorbate: Iterable[int], bare: Atoms,
                                free=free if whole else None, lift_A=lift_A)
     far = dict(atoms=profile.lifted, energy_eV=profile.energies_eV[-1],
                converged=all(run["converged"] for run in runs[1:]),
+               force_calls=_relaxation_calls(runs[1:]),
                verification=dict(expected_zero_modes=0, mode_energies_meV=[
                    v for run in runs[1:] for v in _modes(run)]))
     sound = all(map(_at_a_minimum, runs))
@@ -236,7 +234,7 @@ def measure_approach(adsorbed: Atoms, adsorbate: Iterable[int], bare: Atoms,
             # the highest state is the one away, so no more than its own zero point counts
             dZPE_eV=zero["away"] - zero[first], vib_is_cm_inv=waves[first], vib_ts_cm_inv=None,
             vib_fs_cm_inv=waves[last], endpoint_relaxed=sound, trusted=good, failure=failure,
-            force_calls=len(profile.energies_eV),
+            failed_checks=[], **counted_calls(_relaxation_calls(runs), len(profile.energies_eV)),
             guards={"verdicts": [profile.verdict.id], "rise_eV": profile.rise_eV})
         out.append((_named(record, states[first], states[last], {**name, "channel": channel}),
                     dict(initial=states[first], final=states[last])))
@@ -254,7 +252,8 @@ def _approach_over_a_saddle(far: dict, bound: Mapping, profile: ApproachProfile,
     # where a free molecule comes to rest on the flat side is chance: its bonds say what it is
     record, saddle = _searched([far, bound], calculator, record,
                                lambda *_: profile.highest.copy(), "bond_graph", band, fmax, FROM_TOP)
-    record["force_calls"] += len(profile.energies_eV)
+    parts = record["force_calls_by_part"]
+    record.update(counted_calls(**{**parts, "search": parts["search"] + len(profile.energies_eV)}))
     back = dict(record, dE_eV=-record["dE_eV"])
     for one, other in (("E_elec_is_eV", "E_elec_fs_eV"), ("Ea_fwd_eV", "Ea_rev_eV"),
                        ("vib_is_cm_inv", "vib_fs_cm_inv"),

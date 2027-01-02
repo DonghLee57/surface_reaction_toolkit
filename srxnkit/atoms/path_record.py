@@ -1,33 +1,112 @@
 """What a path search says in plain numbers: :func:`path_fields` its energies, modes and
-checks, :func:`failure_of` why it is not trusted."""
+checks, :func:`judged` whether it is trusted and why not, :func:`calls_by_part` what it cost.
+
+Every record of a barrier, of a step by itself or of an edge of a network, takes its
+``trusted``, ``failure`` and ``failed_checks`` from here, and its force calls.
+"""
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
+from typing import TYPE_CHECKING
+
+import numpy as np
 
 from ..graphs.bonds import molecule_bonds
+from ..numerics import minimum_image
 from ..validation.verdicts import Severity
 from .verify import CM1_PER_MEV
 
-__all__ = ["FAILURES", "failure_of", "path_fields"]
+if TYPE_CHECKING:
+    from ase import Atoms
 
-#: why a record is not trusted; ``needs_saddle`` is only in stores from before approaches were searched
+__all__ = ["FAILURES", "calls_by_part", "counted_calls", "ends_alike", "failed_checks",
+           "failure_of", "judged", "path_fields"]
+
+#: why a record is not trusted.  ``needs_saddle``: none was searched for, the barrier is the
+#: top of a band.  ``calculator_error``: an exception stopped it.  ``failed_check``: one that has
+#: no name of its own here; ``failed_checks`` of the record says which
 FAILURES = ("wrong_saddle_order", "disconnected_descent", "barrierless", "steric_overlap",
             "step_limit", "role_violation", "needs_saddle", "same_minimum",
-            "other_step")
+            "other_step", "calculator_error", "failed_check")
+#: what a failed check means for the step, the first of those that failed
+MEANING = (("transition.stationary_order", "wrong_saddle_order"),
+           ("connected_path.saddles_first_order", "wrong_saddle_order"),
+           ("transition.connects_endpoints", "disconnected_descent"),
+           ("network.refined_ends", "other_step"),
+           ("network.role_integrity", "role_violation"),
+           ("transition.search_converged", "step_limit"),
+           ("transition.band_start", "steric_overlap"))
+#: a top no higher than this over the higher end is level with it
+SAME_eV = 1e-3
+#: atoms nearer than this to where they were have not moved to another minimum
+SAME_A = 0.3
+
+
+def ends_alike(initial: Atoms, final: Atoms) -> bool:
+    """Whether two relaxed structures are one minimum, between which there is no step: no atom
+    is :data:`SAME_A` from where it was, and the molecules have the same bonds."""
+    apart = minimum_image(final.positions - initial.positions, initial.cell[:], initial.pbc)
+    return bool(np.linalg.norm(apart, axis=1).max() < SAME_A
+                and molecule_bonds(initial) == molecule_bonds(final))
+
+
+def failed_checks(verdicts: Iterable) -> list[str]:
+    """The names of the ``verdicts`` that failed, as objects or as an artifact has them."""
+    said = ((v["id"], v["severity"]) if isinstance(v, Mapping) else (v.id, v.severity.name)
+            for v in verdicts)
+    return sorted({name for name, severity in said
+                   if severity in (Severity.FAIL.name, Severity.LAW.name)})
+
+
+def _failed(path: Mapping) -> list[str]:
+    return failed_checks((path.get("guards") or {}).get("verdicts", ()))
+
+
+def _meaning(failed: Iterable[str]) -> str:
+    known = set(failed)
+    return next((name for check, name in MEANING if check in known), "failed_check")
 
 
 def failure_of(path: Mapping) -> str | None:
     """Which of :data:`FAILURES` a path search ended with, ``None`` for a trusted one."""
     if path["trusted"]:
         return None
+    ends = (path.get("endpoint_energies_eV") or {}).values()
+    top = (path.get("saddle") or {}).get("energy_eV")
+    if len(ends) == 2 and top is not None and top - max(ends) < SAME_eV:
+        return "barrierless"
     seen = path.get("verification") or {}
     if seen.get("order", 1) != seen.get("expected_order", 1):
         return "wrong_saddle_order"
-    sides = [side["reached"] for side in (path.get("descent") or {}).values()]
-    if sides and sorted(map(str, sides)) != ["final", "initial"]:
-        return "disconnected_descent"
-    return "step_limit"
+    return _meaning(_failed(path))
+
+
+def judged(path: Mapping, ends: Iterable[str] = ()) -> dict:
+    """``trusted``, ``failure`` and ``failed_checks`` of a step whose barrier ``path`` gives, a
+    path search or a chain of steps; ``ends`` -- the checks its two minima failed before."""
+    ends = list(ends)
+    failure = _meaning(ends) if ends else failure_of(path)
+    return dict(trusted=failure is None, failure=failure,
+                failed_checks=sorted({*ends, *_failed(path)}))
+
+
+def calls_by_part(path: Mapping) -> dict[str, int]:
+    """The force calls of a path search: ``search``, its bands and the saddle, and
+    ``verification``, the modes and both descents."""
+    band = path.get("band") or {}
+    parts = dict(search=[band, *((band.get("resolution") or {}).get("bands") or ()),
+                         path["saddle"]],
+                 verification=[path.get("verification"), *(path.get("descent") or {}).values()])
+    return {name: int(sum((part or {}).get("force_calls") or 0 for part in some))
+            for name, some in parts.items()}
+
+
+def counted_calls(relaxation: int = 0, search: int = 0, verification: int = 0) -> dict:
+    """``force_calls`` of a record, those of the search and its verification, and
+    ``force_calls_by_part`` with the relaxation of the two ends beside them."""
+    return dict(force_calls=int(search + verification), force_calls_by_part=dict(
+        relaxation=int(relaxation), search=int(search), verification=int(verification)))
 
 
 def _wavenumbers(verification: Mapping | None) -> list | None:

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from ..atoms.path_record import calls_by_part, counted_calls, judged
 from ..graphs.bonds import molecule_bonds
 from ..graphs.elements import is_metal
 from ..numerics import calculator_workers, parallel_map
@@ -22,6 +23,7 @@ from ..validation.provenance import calculator_record
 from ..validation.verdicts import GuardReport, Severity, Verdict
 from .artifact_types import BandsArtifact
 from .checkpoints import Checkpoints, failure_verdict, resume_verdict
+from .compute_shared import ERROR
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
@@ -43,14 +45,15 @@ def refine_network_bands(bands: Mapping[tuple[str, str], BandRecord],
                          identity: str = "bond_graph",
                          settings: EigenvectorFollowingSettings | None = None,
                          relax_settings: FollowingSettings = FollowingSettings(),
+                         descent_settings: FollowingSettings | None = None,
                          tag: str = "network refined", n_workers: int = 1,
                          workdir: str | Path | None = None,
                          resume: bool = False) -> BandsArtifact:
     """Each elementary band of ``bands``, ``{(source, target): record}``, with ``calculator``.
 
     ``edges`` -- only these pairs.  ``fast_calculator`` gives the Hessian the saddle search
-    begins with; without it the accurate one computes it.  ``identity``, ``settings`` and
-    ``relax_settings`` are those of :func:`~srxnkit.atoms.refine_barrier_with_calculator`.
+    begins with; without it the accurate one computes it.  ``identity``, ``settings``,
+    ``relax_settings`` and ``descent_settings`` are those of :func:`~srxnkit.atoms.refine_barrier_with_calculator`.
     ``n_workers``, ``workdir`` and ``resume`` are as in
     :func:`~.compute_surface.network_bands`; the folder may be the same one.
 
@@ -68,7 +71,8 @@ def refine_network_bands(bands: Mapping[tuple[str, str], BandRecord],
     saved = Checkpoints(workdir, resume)
     found = parallel_map(_refined, list(wanted.items()), calculator, fast,
                          dict(identity=identity, settings=settings,
-                              relax_settings=relax_settings), saved, tag, n_workers=n)
+                              relax_settings=relax_settings,
+                              descent_settings=descent_settings), saved, tag, n_workers=n)
     report = GuardReport(tag)
     for one in found:
         report.verdicts += one["verdicts"]
@@ -99,7 +103,7 @@ def _refined(calculator, fast, options, saved, tag, item) -> dict:
         structures=lambda r: {k: r["record"][k] for k in ("images", "saddle")})
     if "error" in got:
         return dict(got, verdicts=[], record=dict(
-            edge=band["edge"], family=band["family"], computed=False, error=got["error"]))
+            edge=band["edge"], family=band["family"], computed=False, error=got["error"], **ERROR))
     return got
 
 
@@ -136,6 +140,11 @@ def _computed(calculator, fast, options, tag, band) -> dict:
     reached = {side.get("reached") for side in (got["descent"] or {}).values()}
     record = {k: band[k] for k in ("edge", "family", "label", "paths", "gas_exchanged",
                                    "molecules_in", "molecules_out", "adsorbate_atoms") if k in band}
+    spent, parts = got["comparison"]["force_calls"], calls_by_part(got)
+    record.update(judged(got), **counted_calls(spent["initial"] + spent["final"], **parts))
+    if changed:
+        record.update(trusted=False, failure="other_step", failed_checks=sorted(
+            {*record["failed_checks"], "network.refined_ends"}))
     record.update(computed=True, barrier_eV=float(got["initial_barrier_eV"]),
                   reaction_energy_eV=float(energies["final"] - energies["initial"]),
                   elementary=reached == {"initial", "final"},

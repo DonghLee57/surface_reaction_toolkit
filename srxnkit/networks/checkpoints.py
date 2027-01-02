@@ -24,7 +24,7 @@ import json
 import traceback
 import warnings
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass, fields, is_dataclass
+from dataclasses import dataclass, field, fields, is_dataclass
 from pathlib import Path
 from typing import Any
 
@@ -54,6 +54,7 @@ class RealizedState:
     survived: bool           # the relaxed graph is the state's graph
     relaxed_to: str | None   # the key it relaxed into, when not
     mismatch: int            # bonds the embedded guess got wrong
+    failed_checks: list = field(default_factory=list)    # of its relaxation
 
 
 def _is_atoms(value) -> bool:
