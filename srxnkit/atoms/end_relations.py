@@ -18,6 +18,9 @@ these apart, without a force call:
 ``"same_bonds"``
     the same bonds in the molecules, which are bound to the substrate in another way: a
     minimum lies between this one and the end.
+``"detached"``
+    the same bonds in the molecules, more of which are off the substrate than in the end: a
+    shallow well of a molecule that has left, and not an intermediate that is bound.
 ``"different"``
     other bonds in the molecules.
 ``"undecided"``
@@ -38,7 +41,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from ..graphs.bonds import bond_graph_mapping, molecule_bonds
+from ..graphs.bonds import bond_graph_mapping, connected_pieces, molecule_bonds
 from ..numerics import minimum_image
 from ..symmetry import SymmetryOperation, crystal_operations, layer_operations
 from .endpoints import molecule_atoms
@@ -51,7 +54,8 @@ if TYPE_CHECKING:
 __all__ = ["RELATIONS", "end_relations", "held_operations", "same_step"]
 
 #: from the closest to the farthest
-RELATIONS = ("same", "symmetric", "same_sites", "same_bonds", "different", "undecided")
+RELATIONS = ("same", "symmetric", "same_sites", "same_bonds", "detached", "different",
+             "undecided")
 #: a pair nearer than the first times its length by :func:`~srxnkit.graphs.bonds.bond_lengths`
 #: is bonded, one farther than the second is not.  In the minima of seven steps on Cu, Pt,
 #: Ru, Si, silica and alumina clusters the longest bond was at 1.2 (Si-Si) and the nearest
@@ -153,6 +157,12 @@ def same_step(initial: Atoms, final: Atoms, sides: Sequence[Atoms],
     return answers[0] if answers[0] == answers[1] else ("undecided", None)
 
 
+def _loose(bonds: _Bonds) -> int:
+    """How many molecules are not bound to the substrate."""
+    held = {i for b in bonds.outside for i in b}
+    return sum(held.isdisjoint(m) for m in connected_pieces(bonds.movable, bonds.inside))
+
+
 def _off_the_substrate(end, side, movable) -> bool:
     """Whether nothing of either touches the substrate and the molecules are the same: a
     gas has no site for an operation to move."""
@@ -182,7 +192,10 @@ def _by_bonds(end, side, movable) -> str:
     for scale in (BONDED, APART):
         a, b = _Bonds(end, movable, scale), _Bonds(side, movable, scale)
         found.add("same_sites" if _alike(a.graph(True), b.graph(True)) else
-                  "same_bonds" if _alike(a.graph(False), b.graph(False)) else "different")
+                  "different" if not _alike(a.graph(False), b.graph(False)) else
+                  "detached" if _loose(b) > _loose(a) else "same_bonds")
+    if found == {"same_bonds", "detached"}:       # by one length only: not clearly off
+        return "same_bonds"
     return found.pop() if len(found) == 1 else "undecided"
 
 

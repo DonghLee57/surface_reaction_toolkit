@@ -62,6 +62,9 @@ class BandRecord(_Edge, total=False):
     final: Atoms
     #: the band's images; where ``connected``, the chain's minima and saddles in turn
     images: list[Atoms]
+    #: where the saddle the search found leads, trusted or not
+    #: (:func:`srxnkit.atoms.path_record.sides_of`); absent without descents
+    saddle_sides: dict[str, Any]
     #: on a surface: the atoms of these structures that are not of the slab's framework
     adsorbate_atoms: list[int]
     #: on a surface: how far off a by-product was lifted at the band's end

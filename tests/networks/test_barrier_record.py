@@ -16,6 +16,7 @@ from every_case import every
 from srxnkit.atoms import QUICK_DESCENT, barrier_between, connect, relax_to_minimum
 from srxnkit.atoms.path_record import failure_of
 from srxnkit.networks import measure_transition
+from srxnkit.networks.checkpoints import Checkpoints
 from srxnkit.networks.compute_shared import BandEnds, edge_bands
 from srxnkit.networks.measured_transition import RELAX
 from srxnkit.networks.refined_bands import refine_network_bands
@@ -74,10 +75,36 @@ def test_a_step_is_judged_alike_alone_and_in_a_network(hops, steps, failure):
         assert again["trusted"] and again["failure"] is None and again["force_calls"] > 0
 
 
+def test_a_refused_step_keeps_where_its_saddle_leads(tmp_path):
+    """Two hops in one: the record names the end that was missed and how far off the minimum
+    is, after a run is taken up again too, and a refined band has the same."""
+    first, last, band = _adatom(0), _adatom(2), NEBSettings(n_images=5)
+    run = dict(saved=Checkpoints(tmp_path, resume=True))
+    for record in (_in_a_network(first, last, band, **run),
+                   _in_a_network(first, last, band, **run)):
+        assert record["failure"] == "disconnected_descent"
+        sides = record["saddle_sides"]
+        assert sides["imaginary_modes"] == 1
+        assert len(sides["mode"]) == len(sides["saddle"]) - 8          # the held layer
+        missed = [s for s in sides["descent"].values() if s["reached"] is None]
+        assert missed and all(s["converged"] for s in sides["descent"].values())
+        for side in missed:
+            assert side["relation"] != "same"
+            assert side["atoms"].get_chemical_symbols() == first.get_chemical_symbols()
+            if side["related_to"]:
+                assert side["energy_over_end_eV"] == pytest.approx(0.0, abs=0.05)
+    hop = _in_a_network(first, _adatom(1), band)
+    again = refine_network_bands({("a", "b"): hop}, EMT())["bands"]["a", "b"]
+    for record in (hop, again):
+        assert {s["reached"] for s in record["saddle_sides"]["descent"].values()} == {
+            "initial", "final"}
+
+
 def test_a_band_without_a_saddle_says_why():
     first, last, band = _adatom(0), _adatom(1), NEBSettings(n_images=5)
     top = _in_a_network(first, last, band, refine=None)
     assert (top["trusted"], top["failure"]) == (False, "needs_saddle")
+    assert top["saddle_sides"]["step_of_ends"] == "yes"                # of the band's top
 
     def broken(*_):
         raise RuntimeError("no SCF")

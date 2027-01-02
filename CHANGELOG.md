@@ -10,9 +10,14 @@
   `force_calls_by_part` with the relaxation of the ends. `elementary` and `converged` are as before.
 - `descent_settings` of `network_bands`, `explore_network`, their counterparts of the gas and
   `refine_network_bands`.
+- `saddle_sides` in the record of a band of a network and of a refined one: where its saddle leads, with
+  the mode and the structure, the relation and the energy of both descents, from which a refused step can be
+  judged later without a force call (`atoms.path_record.sides_of`).
 
 ### Changed
 
+- A descent to a molecule off the substrate that the end holds has the `relation` `"detached"`; it was among
+  `"same_bonds"`, which now means an intermediate that is bound. What is trusted does not change.
 - `failure` is `step_limit` only when a search did not converge. Two names are new: `failed_check`,
   any other check, named in `failed_checks`, and `calculator_error`, a step that an exception stopped.
 - An edge of a network whose ends relax into one minimum gets no band, and `failure` is

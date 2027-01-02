@@ -1,5 +1,6 @@
 """What a path search says in plain numbers: :func:`path_fields` its energies, modes and
-checks, :func:`judged` whether it is trusted and why not, :func:`calls_by_part` what it cost.
+checks, :func:`judged` whether it is trusted and why not, :func:`calls_by_part` what it cost,
+:func:`sides_of` where its saddle leads.
 
 Every record of a barrier, of a step by itself or of an edge of a network, takes its
 ``trusted``, ``failure`` and ``failed_checks`` from here, and its force calls.
@@ -21,7 +22,7 @@ if TYPE_CHECKING:
     from ase import Atoms
 
 __all__ = ["FAILURES", "calls_by_part", "counted_calls", "ends_alike", "failed_checks",
-           "failure_of", "judged", "path_fields"]
+           "failure_of", "judged", "path_fields", "sides_of"]
 
 #: why a record is not trusted.  ``needs_saddle``: none was searched for, the barrier is the
 #: top of a band.  ``calculator_error``: an exception stopped it.  ``failed_check``: one that has
@@ -89,6 +90,31 @@ def judged(path: Mapping, ends: Iterable[str] = ()) -> dict:
     failure = _meaning(ends) if ends else failure_of(path)
     return dict(trusted=failure is None, failure=failure,
                 failed_checks=sorted({*ends, *_failed(path)}))
+
+
+def sides_of(path: Mapping) -> dict:
+    """``saddle_sides`` of a record: where the saddle a path search found leads, from which a
+    refused step can be judged again without a force call; nothing without descents.
+
+    ``step_of_ends`` and ``imaginary_modes`` are the search's, ``None`` where it did not look;
+    ``saddle`` and ``mode``, by active atom, are its saddle, or the band's top without
+    ``refine``; where a chain of steps or the top of the band gave the barrier, its structure
+    is another one.  ``descent`` has for each side what it ``reached``, its ``relation`` to the end it is ``related_to``, ``energy_over_end_eV``,
+    ``converged``, ``fmax`` and the ``atoms``."""
+    if not path.get("descent"):
+        return {}
+    found, seen = path["saddle"], path.get("verification") or {}
+
+    def side(run):
+        atoms = path["atoms"].copy()
+        atoms.positions = run["positions_A"]
+        kept = ("reached", "relation", "related_to", "energy_over_end_eV", "converged", "fmax")
+        return dict({k: run.get(k) for k in kept}, atoms=atoms)
+
+    return dict(saddle_sides=dict(
+        step_of_ends=found.get("step_of_ends"), imaginary_modes=seen.get("order"),
+        saddle=path["atoms"].copy(), mode=found.get("mode"),
+        descent={name: side(run) for name, run in path["descent"].items()}))
 
 
 def calls_by_part(path: Mapping) -> dict[str, int]:
