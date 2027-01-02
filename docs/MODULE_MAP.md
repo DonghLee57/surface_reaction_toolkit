@@ -183,7 +183,7 @@ What they share, positions from a graph, is `geometry.embed_graph`.
 | `paths.saddle_from_band`: `descend_to_ends`, `saddle_from_band` | 40 | tests only.  `atoms` calls `resolve_band` and `restarted_search`; its descents are those of `atoms.verify.descend_and_match`, which ends on true minima.  Kept: the same search on plain data, without ASE |
 | `geometry.reaction_pairs` | 105 | used by one example; for programs that have a step as bonds and no network |
 | `validation.modes.match_modes`, `harmonic_state_energies`; `numerics.units.thermal_wavelength`, `pv_energy_eV` | 90 | tests only here; thermochemistry, for programs that use the library |
-| `surfaces.readback` | 45 | five functions with private names and no caller here: programs that use the library call them.  Rename them together with those |
+| `surfaces.readback` | 45 | five functions with no caller here: programs that use the library call them |
 | `geometry.exchange`: `product_structure`, `band_end_structure` | 35 | as above; `build_structure` does the same for any step |
 | `surfaces.slab_size` | 150 | examples only; useful by itself |
 | `surfaces.figures` | 318 | drawing, needs `matplotlib`.  Could become examples |
@@ -231,4 +231,4 @@ tens of times more moves.
 
 ## Order of work
 
-1. The private names of `surfaces.readback`, with the programs that use them.
+None open.

@@ -97,8 +97,10 @@ __all__ = [
 def _saddle_at_top(counted, kind: str, top, peak: int, options: MinimumPathSettings,
                    refine_settings, report: GuardReport, tag: str) -> SaddleResult:
     """The saddle at image ``peak`` of the band ``top``: refined from there, or
-    the climbing image as it is."""
-    if options.refine is not None:
+    the climbing image as it is.  Where an end is the highest there is none to look for,
+    and the end is returned as a search that did not converge."""
+    inside = 0 < peak < len(top.images) - 1
+    if options.refine is not None and inside:
         return refine_band_maximum(options.refine, counted, kind, top, peak,
                                    refine_settings, report, tag=tag,
                                    start=options.refine_start)
@@ -106,9 +108,10 @@ def _saddle_at_top(counted, kind: str, top, peak: int, options: MinimumPathSetti
         method="climbing_image", x=top.images[peak],
         energy_eV=float(top.energies_eV[peak]), forces=top.forces[peak],
         curvature_eV_A2=float("nan"), mode=top.tangents[peak],
-        converged=top.converged and top.climbing_index is not None,
+        converged=inside and top.converged and top.climbing_index is not None,
         steps=top.steps, force_calls=0,
-        reason="" if top.converged else "band not converged")
+        reason="the band is highest at an end" if not inside else
+        "" if top.converged else "band not converged")
 
 
 def _path_arguments(options: MinimumPathSettings, string_record, refine_settings) -> dict:

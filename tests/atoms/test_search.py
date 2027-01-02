@@ -31,6 +31,7 @@ from srxnkit.atoms import (
     modes_from_calculator,
     relax_to_minimum,
 )
+from srxnkit.paths import NEBSettings
 
 HOP_BARRIER_EV = 0.374
 
@@ -120,6 +121,17 @@ def test_only_a_minimum_is_failed_for_an_imaginary_mode(hop, endpoints, caplog):
         modes_from_calculator(hop["atoms"].copy(), EMT(), active=hop["active"])
     assert [r.levelname for r in caplog.records] == ["ERROR"]
     assert "vib.imaginary_modes" in caplog.text
+
+
+def test_a_band_that_only_goes_down_has_no_saddle(endpoints):
+    """From an atom lifted off its hollow: the highest image is the start, and nothing is refined."""
+    lifted = endpoints[0]["atoms"].copy()
+    lifted.positions[-1, 2] += 1.0
+    for start, end in ((lifted, endpoints[0]["atoms"]), (endpoints[0]["atoms"], lifted)):
+        out = minimum_energy_path(start, end, EMT(), settings=NEBSettings(n_images=3))
+        assert not out["trusted"] and not out["saddle"]["converged"]
+        assert out["verification"] is None and out["descent"] is None
+        assert min(out["initial_barrier_eV"], out["final_barrier_eV"]) == 0.0
 
 
 @pytest.mark.parametrize("interpolation", ["fsm", "gsm"])

@@ -949,6 +949,21 @@ With real potentials the two lines are `load_umlip("sevennet:7net-nano")` and
 
 The others are what these are built of, on plain arrays and graphs.
 
+### Settled and experimental
+
+What is settled changes its names and its results only with an entry in `CHANGELOG.md` that says how to
+follow.  What is experimental may change or go in any version: it was tried on few systems, or on toy
+potentials and EMT only.
+
+| Settled | Experimental |
+|---|---|
+| `numerics`, `validation`, `symmetry`, `graphs`, `reactions`, `geometry` | `surrogate`, and what is built on it: `atoms.surrogate_transition_state`, `refine="surrogate"`, `method="surrogate"` |
+| `saddles`, `paths` | `surrogate.BarrierModel`, `atoms.transition_descriptors`, `atoms.guessed_saddle` |
+| `atoms`: minima, saddles, bands, modes, `match_structures`, `load_umlip`, `refine_barrier_with_calculator` | `atoms.force_bias_walk`, `atoms.collect_rearrangements` |
+| `surfaces` | `networks.explore_network`, `explore_gas_network` and `refine_network_bands`: no network has been computed to its end with a machine-learned potential yet |
+| `networks`: generating, drawing and building the states | `networks.decomposition_network` |
+| `export.msdep_handoff` | `export.TransitionStore`, `measure_transition`, `measure_approach`, `write_event_catalog`; `studio` |
+
 Each imports only those above it in this list.  `docs/MODULE_MAP.md` says which
 function answers which question.
 
@@ -1191,6 +1206,14 @@ relaxation that blew up.  The message names the atoms; look at the step before.
 - A saddle that passes every check is a saddle of this step.  That none is
   lower is not shown; `connected_path(..., lower_routes=True)` looks for one.
 - `surfaces.steric_fit` and `evaluate_precursor_blocking` take molecules as rigid.
+- Steps without templates are not complete (6 of 12 on a system the rules had not seen).  A step between two
+  ligands on different metal atoms is not made when they are farther apart than `reach_A`, and a longer
+  reach can pass `max_states` (F133).
+- A band can end on the saddle of another step.  For N2 on Ru(0001) two starts of five did with
+  `optimizer="lbfgs"` and `refine="surrogate"` together, and one of five with the latter alone (F149).
+  The descents find it out and `trusted` is false.  Neither is the default.
+- `atoms.surrogate_transition_state` without a prior can keep asking for a structure whose atoms overlap, and
+  end with `converged=False` (F121); a prior, or inverse distances, avoid it.
 - `docs/CASE_LOG.md` lists every failure found so far and what became of it.
 
 ### 8.2 What `msdep` imports

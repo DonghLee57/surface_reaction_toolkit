@@ -166,6 +166,12 @@ numbers that older documents and results name, are kept by pull request 66:
 
 ### Changed
 
+- `curvature_method="auto"` takes `"krylov"` in place of `"lanczos"` above `hessian_max_coordinates`, and so
+  do the relaxations of `surfaces`, `atoms.force_bias_walk` and the studio: about a third more
+  calls for the check of a minimum, and no soft negative curvature missed in the cases tried (F157).
+- `surfaces.readback`: `count_orientations`, `nearest_surface_distances`, `positions_from_site`,
+  `repeated_state` and `surface_contacts` had private names, though only other programs call them.
+- The user guide says what is settled and what is experimental, and names the defects left open.
 - The examples are in folders that follow the library, `surfaces`, `barriers`, `networks`,
   `running`, `literature` and `studies`, and are named after what they compute, without numbers.
   `examples/README.md` lists them, and what none of them shows yet.
@@ -214,6 +220,9 @@ numbers that older documents and results name, are kept by pull request 66:
 
 ### Fixed
 
+- `atoms.minimum_energy_path` with `refine` stopped with `ValueError` when an end was the highest image of
+  the band, as for a step that only goes down. It returns a path without a saddle that is not
+  trusted, and says why (F156).
 - `force_calls` of `measure_transition` with a `guess` left out a second relaxation of both ends; that
   relaxation is gone (F170 in `docs/CASE_LOG.md`).
 - `relax_to_minimum` moves a structure off a soft mode that only its vibrational analysis sees: a light

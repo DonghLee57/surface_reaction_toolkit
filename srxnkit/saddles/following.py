@@ -109,11 +109,11 @@ class FollowingSettings:
     at a few 1e-3 eV/A^2 of either sign, and that sign means nothing.
 
     ``curvature_method``: ``"hessian"`` diagonalizes the full finite-difference
-    Hessian (every unstable mode, ``6 n`` force calls); ``"lanczos"`` finds the
-    lowest mode only (tens of calls, any size); ``"auto"`` takes the Hessian up
-    to ``hessian_max_coordinates``.  ``"krylov"`` is Lanczos that stops at a residual of
+    Hessian (every unstable mode, ``6 n`` force calls); ``"auto"`` takes it up
+    to ``hessian_max_coordinates`` and ``"krylov"`` above.  ``"krylov"`` finds the lowest mode
+    only, by Lanczos that stops at a residual of
     ``krylov_residual_eV_A2``, or when it has taken every direction, which is at most half
-    the calls of the Hessian.  Prefer it to ``"lanczos"`` for a molecule: that one stops
+    the calls of the Hessian.  ``"lanczos"`` takes somewhat fewer and can miss a soft one: it stops
     when its value sits still, which it does beside a soft torsion now and then, or after
     ``lanczos_iterations`` whether it has converged or not (``curvature_converged``).
 
@@ -158,7 +158,7 @@ def lowest_modes(obj: Any, x: np.ndarray, forces: np.ndarray,
         return np.array([0.0]), np.zeros((1, x.size)), "none", 0, True
     method = settings.curvature_method
     if method == "auto":
-        method = "hessian" if x.size <= settings.hessian_max_coordinates else "lanczos"
+        method = "hessian" if x.size <= settings.hessian_max_coordinates else "krylov"
     if method == "hessian":
         hessian, calls = finite_difference_hessian(obj, x, settings.separation_A)
         q = obj.projector.complement(x)

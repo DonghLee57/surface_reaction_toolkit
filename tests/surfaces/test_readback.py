@@ -23,16 +23,16 @@ def _carbon_monoxide(height):
 def test_the_carbon_of_upright_co_touches_and_a_lifted_one_does_not():
     slab_index = list(range(8))
     bound, lifted = _carbon_monoxide(1.85), _carbon_monoxide(4.0)
-    assert readback._contacts(bound, [8, 9], slab_index) == [0]
-    assert readback._contacts(lifted, [8, 9], slab_index) == []
-    assert readback._atom_distances(bound, [8, 9], slab_index) == pytest.approx([1.85, 3.0])
+    assert readback.surface_contacts(bound, [8, 9], slab_index) == [0]
+    assert readback.surface_contacts(lifted, [8, 9], slab_index) == []
+    assert readback.nearest_surface_distances(bound, [8, 9], slab_index) == pytest.approx([1.85, 3.0])
 
 
 def test_a_position_relative_to_a_site_goes_the_short_way_around():
     atoms = _carbon_monoxide(1.85)
     a1 = np.asarray(atoms.cell)[0]
     site = Site(atoms.positions[8] - [0, 0, 1.85] + 2 * a1, "top")
-    assert readback._relative_to_site(atoms, [8], site) == pytest.approx(
+    assert readback.positions_from_site(atoms, [8], site) == pytest.approx(
         np.array([[0, 0, 1.85]]), abs=1e-9)
 
 
@@ -45,5 +45,5 @@ def _record(name="A", energy=-1.0, vib=(10.0, 20.0), sites=("fcc",)):
     dict(sites=("hcp",))])
 def test_twins_agree_in_energy_modes_and_sites(change):
     twin = _record(energy=-1.0002, vib=(10.2, 19.9))
-    assert readback._same_state(twin, [_record()])["name"] == "A"
-    assert readback._same_state(twin, [_record(**change)]) is None
+    assert readback.repeated_state(twin, [_record()])["name"] == "A"
+    assert readback.repeated_state(twin, [_record(**change)]) is None

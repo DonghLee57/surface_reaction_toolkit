@@ -304,12 +304,12 @@ def test_krylov_does_not_stop_beside_a_soft_mode():
     x = np.zeros(30)
     _, forces = objective(x)
     missed = {}
-    for method in ("lanczos", "krylov"):
-        got = [lowest_modes(objective, x, forces, FollowingSettings(curvature_method=method),
-                            seed) for seed in range(60)]
+    for method in ("lanczos", "krylov", "auto"):
+        settings = FollowingSettings(curvature_method=method, hessian_max_coordinates=29)
+        got = [lowest_modes(objective, x, forces, settings, seed) for seed in range(60)]
         missed[method] = sum(g[0][0] > -0.01 for g in got)
         assert all(g[4] for g in got) and max(g[3] for g in got) <= 30
-    assert missed["krylov"] == 0 < missed["lanczos"]
+    assert missed["krylov"] == missed["auto"] == 0 < missed["lanczos"]
 
 
 def rotor_on_top(x):
