@@ -1192,3 +1192,18 @@ for all of the 4 wrong ones.
 | No. | Where | What went wrong | Cause | What was done | Held by | State |
 |---|---|---|---|---|---|---|
 | F171 | `export.measure_transition`, O on Cu(211) beside aniline, 7net-nano | two of four hops failed as `disconnected_descent`, though O came down within 0.02 A of both ends | found: at 0.01 eV/A the ends stopped 3 to 13 meV above their minima along the soft modes of aniline, which then lay 0.24 to 0.31 A beside where the descents left it; the limit is 0.2 A. With `relax` at 0.002 eV/A the descents still stopped at 0.01 | the descents go down to the force of `relax`; at 0.002 eV/A the four pairs met within 0.02 to 0.08 A. The limit stays | `test_descents_go_down_as_far_as_the_ends` | fixed |
+
+## C49: one step, two records of its barrier
+
+| No. | Where | What went wrong | Cause | What was done | Held by | State |
+|---|---|---|---|---|---|---|
+| F172 | `barrier_between`, a step whose ends are reached by symmetry | the search was trusted, and the barrier given was that of the band's highest image, not of the saddle | found: F153 taught the verdict that such ends count, and this function still asked for `elementary` | a trusted step has the barrier and the structure of its saddle; `elementary` stays strict | `test_the_barrier_of_a_trusted_step_is_its_saddle` | fixed |
+| F173 | `network_bands`, a step between two ends that relax into one minimum | `ValueError` of the band for a record, where `measure_transition` says `same_minimum` | found: only the latter compared the ends first | both ask `atoms.path_record.ends_alike` | `test_a_step_is_judged_alike_alone_and_in_a_network` | fixed |
+| F174 | `failure_of` | `step_limit` for every failure without a name, such as a saddle below an end | found: it was what was left over | the name follows the check that failed; the rest is `failed_check` | `test_a_failure_has_the_name_of_the_check_that_failed` | fixed |
+
+- **The energies were the same already.** An atom on Cu(100) with EMT, one hop, two hops in one, a band cut
+  short and no hop at all: with the same settings `measure_transition` and the bands of a network took the same
+  calls to the same saddle. Only what was written of them differed, and the studio and an example each had a rule
+  of their own for what can be trusted.
+- **Left as it is**: a band cut short is not trusted though its saddle was refined and verified and has
+  the right barrier.

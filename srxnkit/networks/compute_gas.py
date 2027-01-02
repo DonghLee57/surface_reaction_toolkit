@@ -345,7 +345,7 @@ def band_complexes(source_atoms: Atoms, source: NetworkState, target: NetworkSta
     ``ids``), their energies (``reactant_energy_eV``, ``product_energy_eV``),
     whether each kept its graph (``reactant_kept``, ``product_kept``), the
     ids that ``touched`` and ``changed`` (a bond made or broken), the
-    ``ids`` of the atoms and the relaxation ``runs`` by side.
+    ``ids`` of the atoms, the relaxation ``runs`` by side, and the ``force_calls`` of every try.
     """
     changed, touched = _taking_part(source, target)
     built, ids, _ = build_structure(source_atoms, source, target, _NONE,
@@ -361,9 +361,11 @@ def band_complexes(source_atoms: Atoms, source: NetworkState, target: NetworkSta
     reac = prod.copy()
     reac.set_positions(x)
     product_key = canonical_key(prod_state, _NONE)
+    calls = 0
     for attempt in range(max(1, separation_tries)):
         moved = _apart(prod, sub_ids, prod_state, separation_A * attempt)
         final, e_final, run_end = relaxed_copy(moved, calculator, settings, f"{tag} end")
+        calls += run_end["force_calls"]
         if _graph_key(final, sub_ids) == product_key:
             break
     initial, e_init, run_start = relaxed_copy(reac, calculator, settings, f"{tag} start")
@@ -372,6 +374,7 @@ def band_complexes(source_atoms: Atoms, source: NetworkState, target: NetworkSta
                 reactant_kept=_graph_key(initial, sub_ids) == canonical_key(reac_state, _NONE),
                 product_kept=_graph_key(final, sub_ids) == product_key,
                 touched=touched, changed=changed, ids=sub_ids,
+                force_calls=calls + run_start["force_calls"],
                 runs=dict(reactant=run_start, product=run_end))
 
 
@@ -411,13 +414,13 @@ class _GasEnds:
                                "relaxed into another state of the network (the "
                                "adduct of a bimolecular step), the step runs "
                                "through that state: its band is that state's edge."))
-            return dict(relaxed_into=went)
+            return dict(relaxed_into=went, force_calls=two["force_calls"])
         reactants = [piece for piece in src.components() if piece & touched]
         n_in = len(reactants)
         n_out = sum(1 for piece in after.components() if piece & touched)
         return BandEnds(
             two["reactant"], two["product"], two["reactant_energy_eV"],
-            two["product_energy_eV"],
+            two["product_energy_eV"], force_calls=two["force_calls"],
             separated_eV=sum(mols[canonical_key(piece_state(src, piece), _NONE)]["energy_eV"]
                              for piece in reactants),
             record=dict(molecules_in=n_in, molecules_out=n_out),
@@ -437,6 +440,7 @@ def gas_network_bands(network: ReactionNetwork | None, realized: dict,
                       refine: str | None = "dimer", connect_intermediates: bool = False,
                       identity: str = "positions",
                       settings: FollowingSettings = FollowingSettings(),
+                      descent_settings: FollowingSettings | None = None,
                       rate: Callable | None = None, separation_A: float = 1.5,
                       separation_tries: int = 3, tag: str = "gas network",
                       n_workers: int = 1, workdir: str | Path | None = None,
@@ -454,6 +458,7 @@ def gas_network_bands(network: ReactionNetwork | None, realized: dict,
     opt = settings_from(GasBandSettings, options, dict(
         families=families, neb_settings=neb_settings, refine=refine,
         connect_intermediates=connect_intermediates, identity=identity, settings=settings,
+        descent_settings=descent_settings,
         rate=rate,
         separation_A=separation_A, separation_tries=separation_tries,
         n_workers=n_workers))
@@ -461,7 +466,8 @@ def gas_network_bands(network: ReactionNetwork | None, realized: dict,
     return edge_bands(network, realized["states"], ends, calculator, edges=edges,
                       families=opt.families, neb_settings=opt.neb_settings,
                       refine=opt.refine, connect_intermediates=opt.connect_intermediates,
-                      identity=opt.identity, rate=opt.rate,
+                      identity=opt.identity,
+                      descent_settings=opt.descent_settings, rate=opt.rate,
                       inputs=[opt.settings, opt.separation_A, opt.separation_tries],
                       saved=Checkpoints(workdir, resume), tag=tag, n_workers=opt.n_workers)
 
@@ -478,6 +484,7 @@ def explore_gas_network(network: ReactionNetwork | None,
                         connect_intermediates: bool = False,
                         identity: str = "positions",
                         settings: FollowingSettings = FollowingSettings(),
+                        descent_settings: FollowingSettings | None = None,
                         separation_A: float = 1.5, separation_tries: int = 3,
                         tag: str = "gas network", n_workers: int = 1,
                         workdir: str | Path | None = None, resume: bool = False,
@@ -495,6 +502,7 @@ def explore_gas_network(network: ReactionNetwork | None,
         artn_searches=artn_searches, artn_approach_A=artn_approach_A,
         neb_settings=neb_settings, refine=refine,
         connect_intermediates=connect_intermediates, identity=identity, settings=settings,
+        descent_settings=descent_settings,
         separation_A=separation_A, separation_tries=separation_tries, n_workers=n_workers))
     def run_bands(kept, real):
         return gas_network_bands(kept, real, calculator, options=opt, tag=tag,

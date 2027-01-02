@@ -54,7 +54,7 @@ from ..saddles import ARTnSettings
 from ..saddles.results import SaddleResult
 from ..validation.transition_checks import IMAGINARY_FLOOR_MEV
 from ..validation.verdicts import GuardReport, Severity, Verdict
-from .artifact_types import ConnectedPathArtifact, StepRecord
+from .artifact_types import ConnectedPathArtifact, PathArtifact, StepRecord
 from .artifacts import (
     SADDLE_SETTINGS,
     artifact_record,
@@ -76,6 +76,7 @@ from .connection_database import (
     written_band,
 )
 from .endpoints import aligned_endpoints, prepared_final
+from .path_record import calls_by_part, counted_calls, judged
 from .path_settings import MAX_BANDS, ConnectedPathSettings, settings_from
 from .saddle_search import first_order_saddle
 from .search import minimum_energy_path
@@ -507,7 +508,11 @@ def barrier_between(initial: Atoms, final: Atoms, calculator: Calculator, *,
     :func:`minimum_energy_path`; ``identity`` is how minima are compared, in the band's descent check and
     in the chain (:func:`connected_path`).
 
-    Returns ``path`` (the band's artifact), ``chain`` (the connected path's
+    With an end reached by symmetry the barrier is the saddle's too, though the step is not
+    called elementary.
+
+    Returns ``trusted``, ``failure``, ``failed_checks`` and the force calls
+    (:mod:`~.path_record`) of what the barrier is that of, ``path`` (the band's artifact), ``chain`` (the connected path's
     artifact, or ``None``), ``barrier_eV``, ``ts_atoms``, ``elementary``,
     ``connected`` (a chain joined the endpoints), ``converged`` (the band
     converged), ``steps`` (the chain's per-step records, ``[]`` otherwise) and
@@ -524,20 +529,15 @@ def barrier_between(initial: Atoms, final: Atoms, calculator: Calculator, *,
     elementary = refine is not None and reached == {"initial", "final"}
     out = dict(path=path, chain=None, elementary=elementary, connected=False,
                converged=bool(band["converged"]), steps=[],
-               intermediates_below_endpoints=[])
-    if elementary:
+               intermediates_below_endpoints=[], **judged(path), **counted_calls(**calls_by_part(path)))
+    if refine is None:                            # nothing says that the top is a saddle
+        out.update(trusted=False, failure=out["failure"] or "needs_saddle")
+    if elementary or out["trusted"]:
         out.update(ts_atoms=path["atoms"].copy(),
                    barrier_eV=float(path["initial_barrier_eV"]))
-        return out
-    out.update(ts_atoms=path["images"][band["peak_index"]].copy(),
-               barrier_eV=float(band["forward_barrier_eV"]))
-    finer = band.get("resolution")
-    if finer and finer["used"] and finer["forward_barrier_eV"] > out["barrier_eV"]:
-        images = path["resolved_images"]
-        highest = max(images[1:-1], key=lambda a: a.info["energy_eV"])
-        if highest.info["energy_eV"] >= finer["top_eV"]:
-            out.update(ts_atoms=highest.copy(), barrier_eV=finer["forward_barrier_eV"])
-    if not connect:
+    else:
+        out.update(_highest_image(path))
+    if elementary or not connect:
         return out
     chain = connected_path(initial, final, calculator, active=active, rigid=rigid,
                            settings=settings,
@@ -545,7 +545,9 @@ def barrier_between(initial: Atoms, final: Atoms, calculator: Calculator, *,
                            max_bands=max_bands, identity=identity, delta_A=delta_A,
                            floor_meV=floor_meV, descent_settings=descent_settings,
                            tag=f"{tag} connected")
-    out["chain"] = chain
+    parts = calls_by_part(path)
+    out.update(chain=chain, **counted_calls(
+        search=parts["search"] + chain["force_calls"], verification=parts["verification"]))
     record = chain.get("chain")
     if record is None:
         return out
@@ -553,5 +555,21 @@ def barrier_between(initial: Atoms, final: Atoms, calculator: Calculator, *,
     out.update(connected=True, barrier_eV=float(record["overall_barrier_eV"]),
                ts_atoms=frames[2 * record["rate_limiting_step"] + 1].copy(),
                steps=record["steps"],
-               intermediates_below_endpoints=record["intermediates_below_endpoints"])
+               intermediates_below_endpoints=record["intermediates_below_endpoints"],
+               **judged(chain))
+    return out
+
+
+def _highest_image(path: PathArtifact) -> dict:
+    """``ts_atoms`` and ``barrier_eV`` of a band without a saddle between its ends, the bands
+    between two of its images included."""
+    band = path["band"]
+    out = dict(ts_atoms=path["images"][band["peak_index"]].copy(),
+               barrier_eV=float(band["forward_barrier_eV"]))
+    finer = band.get("resolution")
+    if finer and finer["used"] and finer["forward_barrier_eV"] > out["barrier_eV"]:
+        images = path["resolved_images"]
+        highest = max(images[1:-1], key=lambda a: a.info["energy_eV"])
+        if highest.info["energy_eV"] >= finer["top_eV"]:
+            out.update(ts_atoms=highest.copy(), barrier_eV=finer["forward_barrier_eV"])
     return out

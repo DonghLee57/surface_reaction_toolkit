@@ -457,6 +457,11 @@ result["bands"]                     # the steps that were computed
 result["guards"].trusted
 ```
 
+Each band says `trusted`, and where it is not, `failure`: one of `atoms.path_record.FAILURES`, such
+as `disconnected_descent`, with the names of the checks that failed in `failed_checks`.
+`force_calls` are those of the search and its verification.  A step computed alone with
+`networks.measure_transition` has the same fields.
+
 A state or a band whose calculation raises does not stop the others: it is left out,
 its record has the `error`, and the verdict `network.computed` fails.  Only an error of the
 clean surface or of a gas molecule is raised, because every level needs them.  A long run is
@@ -731,8 +736,9 @@ process it started.  *Open Result* shows its verdicts, table and structures.
 | `export_handoff` | `export.msdep_handoff` | none: `data/handoff.json` |
 
 `network_barriers` comes after a `reaction_network` of the same workflow.  Its table has a row
-for each step: `sound` says whether the barrier can be used, `outcome` what the number is or
-why there is none.  `level_change_eV` is between the relaxed states, the by-products far away.
+for each step: `trusted` says whether the barrier can be used, `failure` why not (the names are
+those of `atoms.path_record.FAILURES`), `outcome` what the number is or why there is none.
+`level_change_eV` is between the relaxed states, the by-products far away.
 A surface step that only brings a molecule near gets no band.  The bands and saddles found are
 in `structures/`, written as they are done.  It takes long: with *Bands* off it stops at the
 energies of the states, which show what is worth a band.

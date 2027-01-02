@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+### Added
+
+- Every record of a barrier says the same of itself, a step computed alone (`measure_transition`,
+  `barrier_between`), a band of a network and a refined one: `trusted`, `failure`, one of
+  `atoms.path_record.FAILURES`, `failed_checks`, `force_calls` of the search and its verification, and
+  `force_calls_by_part` with the relaxation of the ends. `elementary` and `converged` are as before.
+- `descent_settings` of `network_bands`, `explore_network`, their counterparts of the gas and
+  `refine_network_bands`.
+
+### Changed
+
+- `failure` is `step_limit` only when a search did not converge. Two names are new: `failed_check`,
+  any other check, named in `failed_checks`, and `calculator_error`, a step that an exception stopped.
+- An edge of a network whose ends relax into one minimum gets no band, and `failure` is
+  `same_minimum`; it had a `ValueError` for its record.
+- The table of the studio step `network_barriers` has `trusted` and `failure` in place of `sound`. A
+  barrier with a warning, which was not sound, can be trusted; the warning is among the verdicts.
+
+### Fixed
+
+- `barrier_between`, and the networks with it, gave the height of the band's highest image for a step
+  trusted by symmetry of its ends, and that image for its saddle. Both are the saddle's now (F172).
+
 ## 0.2.0
 
 What is imported from the subpackages of 0.1.0 is still there, and no function lost an

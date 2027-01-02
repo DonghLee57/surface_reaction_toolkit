@@ -134,7 +134,7 @@ def steps(system: str, found: dict) -> list:
             barrier_eV=band["barrier_eV"] if done else None,
             reaction_energy_eV=band["reaction_energy_eV"] if done else None,
             result=said,
-            trusted=band["elementary"] and band["converged"] if done else None))
+            trusted=band["trusted"] if done else None))
     return rows
 
 

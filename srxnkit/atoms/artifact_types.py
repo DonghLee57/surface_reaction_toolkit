@@ -126,10 +126,17 @@ class ConnectedPathArtifact(SearchArtifact):
 
 class StepRecord(TypedDict):
     """Returned by :func:`~srxnkit.atoms.barrier_between`: the barrier of one
-    step and where it comes from, the band ``path`` or the ``chain``."""
+    step and where it comes from, the band ``path`` or the ``chain``; ``trusted``,
+    ``failure`` and ``failed_checks`` are of the one it comes from
+    (:mod:`srxnkit.atoms.path_record`), and the force calls of both."""
 
     path: PathArtifact
     chain: ConnectedPathArtifact | None
+    trusted: bool
+    failure: str | None
+    failed_checks: list[str]
+    force_calls: int
+    force_calls_by_part: dict[str, int]
     elementary: bool
     connected: bool
     converged: bool

@@ -96,11 +96,11 @@ def test_each_step_has_its_barrier_or_the_reason(exchange):
     out, found, said, handoff = exchange(identity="bond_graph", connect_intermediates=True)
     dissociated, exchanged, bound = found["steps"]
     assert "uphill" in dissociated["outcome"] and "no minimum" in bound["outcome"]
-    assert dissociated["barrier_eV"] is None and not dissociated["sound"]
-    assert exchanged["sound"] and exchanged["outcome"] == "several steps, the highest saddle"
+    assert dissociated["barrier_eV"] is None and not dissociated["trusted"]
+    assert exchanged["trusted"] and exchanged["outcome"] == "several steps, the highest saddle"
     assert exchanged["barrier_eV"] == pytest.approx(1.6, abs=0.1)
     assert exchanged["reverse_barrier_eV"] == pytest.approx(1.4, abs=0.1)
-    assert (found["bands"], found["sound"], said["severity"]) == (1, 1, "PASS")
+    assert (found["bands"], found["trusted"], said["severity"]) == (1, 1, "PASS")
     saddle, = read(out / "structures/step1_saddles.extxyz", ":")
     assert saddle.info["barrier_eV"] == pytest.approx(exchanged["barrier_eV"])
     assert len(read(out / "structures/step1_states.extxyz", ":")) == 3
@@ -127,7 +127,7 @@ def test_the_top_of_a_band_is_no_barrier(exchange):
     """The saddle leads to a complex that turned: not the ends asked for."""
     out, found, said, handoff = exchange()
     row = found["steps"][1]
-    assert row["barrier_eV"] and not row["sound"] and row["outcome"].startswith("not one step")
+    assert row["barrier_eV"] and not row["trusted"] and row["failure"] and row["outcome"].startswith("not one step")
     assert said["severity"] == "WARN" and "*->S2" in said["detail"]
     assert not (out / "structures/step1_saddles.extxyz").exists()
     assert handoff["reactions"][1]["Ea_fwd_eV"] is None
