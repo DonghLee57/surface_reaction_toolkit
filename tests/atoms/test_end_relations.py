@@ -73,6 +73,32 @@ def test_sites_of_another_kind_are_told_from_like_ones(places, relation):
     assert found["sides"]["minus"] == dict(relation=relation, to="final")
 
 
+def _methyl_and_h(turn_deg, c=("bridge", (1, 1), 1.55), h=(("fcc", (0, 0), 0.9),)):
+    """CH3 over Cu, turned about its axis, and H beside it; an H of it may touch a Cu."""
+    slab = _on_slab(*h)
+    add_adsorbate(slab, "C", c[2], c[0], offset=c[1])
+    for k in range(3):
+        angle = np.radians(turn_deg + 120 * k)
+        slab.append("H")
+        slab.positions[-1] = slab.positions[28] + [np.cos(angle), np.sin(angle), 0.15]
+    return slab
+
+
+@every("end, side, relation", [
+    (_methyl_and_h(0), _methyl_and_h(40), "turned"),
+    (_methyl_and_h(0), _methyl_and_h(40, h=(("fcc", (1, 0), 0.9),)), None),     # H has moved on
+    (_on_slab(("ontop", (1, 1), 1.6), ("ontop", (1, 1), 2.35)),                 # H2 has no end
+     _on_slab(("bridge", (1, 1), 1.5), ("bridge", (1, 1), 2.25)), "same_bonds"),
+])
+def test_a_methyl_that_turned_is_told_from_a_fragment_that_moved(end, side, relation):
+    start = end.copy()
+    start.positions[27:] += [0.0, 0.0, 2.5]                              # off the slab, all of it
+    found = end_relations(dict(initial=start, final=end), dict(plus=start, minus=side),
+                          dict(plus="initial", minus=None), range(18, len(end)), tolerance_A=0.2)
+    got = found["sides"]["minus"]["relation"]
+    assert got == relation if relation else got != "turned"
+
+
 def test_a_molecule_that_left_is_no_bound_intermediate():
     """H2 above the slab against H2 that stands on two Cu, and the other way round."""
     bound = _on_slab(("bridge", (1, 1), 1.5), ("bridge", (1, 1), 2.25))
