@@ -123,7 +123,7 @@ def scan_slab_size(build: Callable, place: Callable, calculator: Calculator,
     slab with the adsorbate on it.  ``directory``, when given, keeps each
     relaxed adsorbed slab as ``<label>.extxyz``.  Returns :class:`SizePoint` s."""
     from ..saddles import FollowingSettings
-    settings = settings or FollowingSettings(fmax=0.02, curvature_method="lanczos")
+    settings = settings or FollowingSettings(fmax=0.02, curvature_method="krylov")
     points = []
     for n in layers:
         for size in sizes:

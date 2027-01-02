@@ -22,7 +22,7 @@ from ase.build import fcc111
 def test_distinct_orientations_on_a_three_fold_top_site(molecule, expected):
     from srxnkit.surfaces.orientations import site_rotations
     from srxnkit.surfaces.placement import slab_sites
-    from srxnkit.surfaces.readback import _orientation_multiplicity
+    from srxnkit.surfaces.readback import count_orientations
     from srxnkit.symmetry import surface_operations
     slab = fcc111("Cu", size=(2, 2, 3), vacuum=7.0)
     ops = surface_operations(slab)
@@ -30,5 +30,5 @@ def test_distinct_orientations_on_a_three_fold_top_site(molecule, expected):
     stabilizer = site_rotations(top, ops, slab.cell)
     assert len(stabilizer) == 6
     symbols = ["H"] * len(molecule)
-    assert _orientation_multiplicity(np.asarray(molecule), symbols,
+    assert count_orientations(np.asarray(molecule), symbols,
                                      stabilizer) == expected

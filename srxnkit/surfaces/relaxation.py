@@ -270,7 +270,7 @@ def relax_candidates(result: CandidateSet, calculator: Calculator | None, direct
     from ..atoms import match_structures
     from ..saddles import FollowingSettings
 
-    settings = settings or FollowingSettings(fmax=0.02, curvature_method="lanczos")
+    settings = settings or FollowingSettings(fmax=0.02, curvature_method="krylov")
     out = Path(directory)
     out.mkdir(parents=True, exist_ok=True)
     sites = [replace(s, position=np.asarray(s.position) * scale)   # with the lattice

@@ -163,7 +163,7 @@ def collect_rearrangements(walk: Iterable[Atoms], calculator: Any, *, check_ever
     """
     if check_every < 1:
         raise ValueError("check_every is at least 1")
-    settings = settings or FollowingSettings(fmax=0.02, curvature_method="lanczos")
+    settings = settings or FollowingSettings(fmax=0.02, curvature_method="krylov")
     report = GuardReport("rearrangements")
     energies: list = []
     moved: list = []

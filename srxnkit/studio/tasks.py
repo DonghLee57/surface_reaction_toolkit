@@ -264,7 +264,7 @@ def relax_structures(files: StepFiles, given: Mapping) -> dict:
     frames = files.structures(given["structures"])
     handle = loaded_calculator(files, given["calculator"], given["device"])
     settings = FollowingSettings(fmax=given["fmax"], max_relax_steps=given["max_steps"],
-                                 curvature_method="lanczos")
+                                 curvature_method="krylov")
     relax = _relaxed_on_slab if "slab" in given else _relaxed_each
     files.say(f"relaxing {len(frames)} structures")
     rows = relax(files, given, frames, handle, settings)
