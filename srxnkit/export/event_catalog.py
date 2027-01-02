@@ -22,7 +22,7 @@ from .msdep_handoff import (
 if TYPE_CHECKING:
     from ase import Atoms
 
-    from .transition_store import TransitionStore
+    from ..networks import TransitionStore
 
 __all__ = ["REASONS", "event_catalog", "write_event_catalog"]
 

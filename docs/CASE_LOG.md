@@ -1186,3 +1186,9 @@ for all of the 4 wrong ones.
 - **What is left** is mostly the count of the imaginary modes and the two descents, the same after a band.
 - **Approaches** keep the search with a whole Hessian: on a toy entrance the surrogate did not converge. The
   3416 calls of C46 leave out a second relaxation of the ends, as in F170.
+
+## C48: an atom hops beside a molecule that lies loosely
+
+| No. | Where | What went wrong | Cause | What was done | Held by | State |
+|---|---|---|---|---|---|---|
+| F171 | `export.measure_transition`, O on Cu(211) beside aniline, 7net-nano | two of four hops failed as `disconnected_descent`, though O came down within 0.02 A of both ends | found: at 0.01 eV/A the ends stopped 3 to 13 meV above their minima along the soft modes of aniline, which then lay 0.24 to 0.31 A beside where the descents left it; the limit is 0.2 A. With `relax` at 0.002 eV/A the descents still stopped at 0.01 | the descents go down to the force of `relax`; at 0.002 eV/A the four pairs met within 0.02 to 0.08 A. The limit stays | `test_descents_go_down_as_far_as_the_ends` | fixed |

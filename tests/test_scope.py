@@ -55,6 +55,14 @@ def test_the_package_does_not_import_what_is_built_on_it():
     assert not found
 
 
+def test_what_writes_files_for_others_computes_no_energy():
+    """``export`` takes results: no calculator, and none of the searches that ask for one."""
+    asks = re.compile(r"Calculator|get_(potential_energy|forces)|relax_to_minimum|find_saddle|minimum_energy_path\(")
+    found = [f"{path.name}: {match[0]}" for path in sorted((SRC / "export").glob("*.py"))
+             if (match := asks.search(path.read_text(encoding="utf-8")))]
+    assert not found
+
+
 @every("name", DOCUMENTS)
 def test_every_document_draws_the_same_line(name):
     text = " ".join((ROOT / name).read_text(encoding="utf-8").split())

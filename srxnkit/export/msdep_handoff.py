@@ -26,19 +26,13 @@ from __future__ import annotations
 
 import argparse
 import json
-from collections.abc import Iterable, Mapping
-from itertools import combinations
-from math import prod
 from pathlib import Path
 
 import numpy as np
 from ase import Atoms
 from ase.io import read
 
-from ..atoms.verify import CM1_PER_MEV
-from ..graphs.bonds import bond_graph_isomorphisms, bonded_neighbors, molecule_bonds
-from ..graphs.identity import refined_colors
-from ..numerics import ordered_pairs
+from ..graphs.degeneracy import path_degeneracy
 from ..surfaces.steric_fit import Body
 from ..surfaces.sterics import (
     adsorption_footprint,
@@ -49,7 +43,7 @@ from ..surfaces.sterics import (
 from ..validation.verdicts import Severity, Verdict
 
 __all__ = ["CHANNELS", "MECHANISMS", "SCHEMA_VERSION", "STEP_FIELDS", "build_handoff",
-           "mechanism_fields", "path_degeneracy", "path_fields", "species_room", "step_record", "validate_handoff", "write_handoff"]
+           "mechanism_fields", "species_room", "step_record", "validate_handoff", "write_handoff"]
 
 SCHEMA_VERSION = "srxnkit-msdep-handoff/1.0"
 CHANNELS = ("a_exchange", "b_clean", "decomp", "impurity_burn", "adsorption",
@@ -82,97 +76,6 @@ def mechanism_fields(name: str) -> dict:
     """``mechanism_tag`` and ``mechanism_detail`` of a mechanism of any name, such as that of
     a reaction family: the tag is ``other`` for one that is not in :data:`MECHANISMS`."""
     return dict(mechanism_tag=name if name in MECHANISMS else "other", mechanism_detail=name)
-
-
-def path_degeneracy(reactant: Atoms, changed_bonds: Iterable) -> int:
-    """The number of equivalent ways of a step: the distinct images of the bonds it breaks
-    or makes under the automorphisms of the reactant's bond graph.
-
-    ``changed_bonds`` -- pairs of atom numbers of the reactant.  Only the labels that a
-    bond graph cannot tell apart are counted; which side of a molecule is free is not seen.
-    """
-    pairs = sorted(ordered_pairs(changed_bonds))
-    if not pairs:
-        raise ValueError("no changed bond")
-    symbols = reactant.get_chemical_symbols()
-    bonds = molecule_bonds(reactant)
-    neighbors = bonded_neighbors(range(len(symbols)), bonds)
-
-    def marked(chosen: list) -> list:
-        return [sym + "".join(f"#{k}" for k, pair in enumerate(chosen) if i in pair)
-                for i, sym in enumerate(symbols)]
-
-    def exists(chosen: list) -> bool:
-        """An automorphism that carries the first ``len(chosen)`` changed bonds onto ``chosen``."""
-        maps = bond_graph_isomorphisms(marked(pairs[: len(chosen)]), bonds, marked(chosen), bonds)
-        return next(maps, None) is not None
-
-    def images_of_next(held: list) -> int:
-        """The images of the bond after ``held`` under the automorphisms that keep those."""
-        color = refined_colors(dict(enumerate(marked(held))), neighbors)
-        i, j = pairs[len(held)]
-        wanted, bonded = {color[i], color[j]}, (i, j) in bonds
-        return sum({color[k], color[m]} == wanted and ((k, m) in bonds) == bonded
-                   and exists([*held, (k, m)])
-                   for k, m in (bonds if bonded else combinations(range(len(symbols)), 2)))
-
-    def onto_themselves(chosen: list) -> int:
-        """The orders of the changed bonds, begun with ``chosen``, that automorphisms give."""
-        if len(chosen) == len(pairs):
-            return 1
-        return sum(onto_themselves([*chosen, pair]) for pair in pairs
-                   if pair not in chosen
-                   and ([*chosen, pair] == pairs[: len(chosen) + 1] or exists([*chosen, pair])))
-
-    # the group has a factorial number of members (every methyl permutes) and the images are many: they are
-    # counted, not listed.  In a given order they are the product of the images of each bond while the ones
-    # before it are held (orbit and stabilizer), and each set of bonds comes in as many orders as the first
-    ways = prod(images_of_next(pairs[:k]) for k in range(len(pairs))) // onto_themselves([])
-    if ways > 1000:
-        raise ValueError("more than 1000 equivalent ways: give the bonds that change")
-    return ways
-
-
-def _wavenumbers(verification: Mapping | None) -> list | None:
-    """Every mode in cm^-1, imaginary ones negative; the rigid motions left out."""
-    if verification is None:
-        return None
-    modes = sorted((float(v) for v in verification["mode_energies_meV"]), key=abs)
-    return sorted(v * CM1_PER_MEV for v in modes[verification["expected_zero_modes"]:])
-
-
-def _zero_point_eV(wavenumbers: list) -> float:
-    return sum(v for v in wavenumbers if v > 0) / CM1_PER_MEV / 2000.0
-
-
-def path_fields(path: Mapping, initial: Mapping, final: Mapping) -> dict:
-    """What a request takes from :func:`srxnkit.atoms.minimum_energy_path` or
-    :func:`~srxnkit.atoms.refine_barrier_with_calculator` and the two relaxed ends
-    (:func:`~srxnkit.atoms.relax_to_minimum`), all of one potential.  What was not computed,
-    as with ``verify=False``, is ``None``.  The descents connect the ends also when they ended on
-    one symmetric copy of both, as the verdict ``transition.connects_endpoints`` decides."""
-    waves = [_wavenumbers(run["verification"]) for run in (initial, path, final)]
-    known = waves[0] is not None and waves[1] is not None
-    sides = [side["reached"] for side in (path["descent"] or {}).values()]
-    start, end = initial["atoms"], final["atoms"]
-    changed = sorted(molecule_bonds(start) ^ molecule_bonds(end))
-    floor = (path["verification"] or {}).get("imaginary_floor_meV")
-    judged = [v["severity"] for v in (path.get("guards") or {}).get("verdicts", ())
-              if v["id"] == "transition.connects_endpoints"]
-    return dict(
-        **({} if floor is None else {"imaginary_floor_cm_inv": floor * CM1_PER_MEV}),
-        reactant_species=[start.get_chemical_formula()], gas_byproducts=[],
-        product_species=[end.get_chemical_formula()],
-        E_elec_is_eV=path["endpoint_energies_eV"]["initial"],
-        E_elec_ts_eV=path["saddle"]["energy_eV"],
-        E_elec_fs_eV=path["endpoint_energies_eV"]["final"],
-        dZPE_eV=_zero_point_eV(waves[1]) - _zero_point_eV(waves[0]) if known else None,
-        vib_is_cm_inv=waves[0], vib_ts_cm_inv=waves[1], vib_fs_cm_inv=waves[2],
-        saddle_fmax_eV_A=path["saddle"]["fmax"],
-        connectivity_ok=(judged[-1] == Severity.PASS.name if judged else
-                         sorted(map(str, sides)) == ["final", "initial"]),
-        endpoint_relaxed=bool(initial["converged"] and final["converged"]),
-        changed_bonds=[list(map(int, b)) for b in changed] or None)
 
 
 def _check(name: str, ok: bool, summary: str, value=None, expected: str = "") -> Verdict:

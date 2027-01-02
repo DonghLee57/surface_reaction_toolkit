@@ -10,6 +10,7 @@ one structure's atoms onto another's without breaking a bond.
               connected pieces, the ligands of a center); bond-graph
               isomorphisms
     contacts  how near two atoms that are not bonded may come, metals included
+    degeneracy  the number of equivalent ways of a step
     identity  a name for a bond graph, whatever the order of its atoms:
               isomers told apart
     relabeling  one structure's atoms renumbered onto another's by the least
@@ -23,7 +24,7 @@ networks, the adsorption geometry and the band starts built on top.
 
 from __future__ import annotations
 
-from . import bonds, contacts, elements, identity, relabeling, roles
+from . import bonds, contacts, degeneracy, elements, identity, relabeling, roles
 from .roles import AtomRole, StructureRoles, attach_roles, infer_roles, read_roles
 
 __all__ = [
@@ -32,6 +33,7 @@ __all__ = [
     "attach_roles",
     "bonds",
     "contacts",
+    "degeneracy",
     "elements",
     "identity",
     "infer_roles",

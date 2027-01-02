@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 from ase.io import read, write
 
+from ..atoms.path_record import FAILURES
 from ..graphs.bonds import molecule_bonds
 from ..graphs.identity import digest, graph_name
 from ..symmetry import surface_operations
@@ -25,12 +26,8 @@ from ..symmetry import surface_operations
 if TYPE_CHECKING:
     from ase import Atoms
 
-__all__ = ["FAILURES", "TransitionStore", "failure_of", "slab_name", "state_name"]
+__all__ = ["TransitionStore", "slab_name", "state_name"]
 
-#: why a record is not trusted; ``needs_saddle`` is only in stores from before approaches were searched
-FAILURES = ("wrong_saddle_order", "disconnected_descent", "barrierless", "steric_overlap",
-            "step_limit", "role_violation", "needs_saddle", "same_minimum",
-            "other_step")
 KEY_FIELDS = ("calculator", "slab", "initial", "final", "channel", "mechanism_detail", "sites")
 
 
@@ -54,19 +51,6 @@ def state_name(atoms: Atoms) -> str:
     parts = [graph_name({i: symbols[i] for i in part}, list(graph.subgraph(part).edges))
              for part in connected_components(graph)]
     return digest("|".join(sorted(parts)))
-
-
-def failure_of(path: Mapping) -> str | None:
-    """Which of :data:`FAILURES` a path search ended with, ``None`` for a trusted one."""
-    if path["trusted"]:
-        return None
-    seen = path.get("verification") or {}
-    if seen.get("order", 1) != seen.get("expected_order", 1):
-        return "wrong_saddle_order"
-    sides = [side["reached"] for side in (path.get("descent") or {}).values()]
-    if sides and sorted(map(str, sides)) != ["final", "initial"]:
-        return "disconnected_descent"
-    return "step_limit"
 
 
 class TransitionStore:

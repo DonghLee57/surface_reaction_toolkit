@@ -17,12 +17,12 @@ from srxnkit.export.msdep_handoff import (
     build_handoff,
     main,
     mechanism_fields,
-    path_degeneracy,
     species_room,
     step_record,
     validate_handoff,
 )
 from srxnkit.graphs.bonds import bond_graph_isomorphisms, molecule_bonds
+from srxnkit.graphs.degeneracy import path_degeneracy
 
 STEP = dict(step_id="s1", channel="decomp", mechanism_tag="gamma_h_alkene",
             level_of_theory="uMLIP:test", provenance="made up for a test",

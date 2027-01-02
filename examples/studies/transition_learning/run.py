@@ -12,6 +12,7 @@ import logging
 import sys
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
+from functools import partial
 from pathlib import Path
 
 import numpy as np
@@ -28,21 +29,23 @@ from _common.plotting import INK, PALE, SERIES, panels
 from srxnkit.atoms import relax_to_minimum
 from srxnkit.atoms.transition_features import (
     guessed_saddle,
-    saddle_place,
     transition_descriptors,
 )
-from srxnkit.export import TransitionStore, validate_handoff, write_event_catalog
+from srxnkit.export import validate_handoff, write_event_catalog
 from srxnkit.export.event_catalog import event_catalog
-from srxnkit.export.measured_transition import (
-    RELAX,
+from srxnkit.export.msdep_handoff import species_room
+from srxnkit.graphs import AtomRole, StructureRoles, attach_roles
+from srxnkit.networks import (
+    TransitionStore,
+    choose_steps,
+    learn_transitions,
     measure_approach,
     measure_transition,
 )
-from srxnkit.export.msdep_handoff import species_room
-from srxnkit.export.transition_store import slab_name
-from srxnkit.graphs import AtomRole, StructureRoles, attach_roles
+from srxnkit.networks.measured_transition import RELAX
+from srxnkit.networks.transition_store import slab_name
 from srxnkit.surfaces import diffusion_moves
-from srxnkit.surrogate.barrier_model import BarrierModel, error_measures, grouped_errors
+from srxnkit.surrogate.barrier_model import grouped_errors
 
 NAME = "/".join(Path(__file__).resolve().parts[-3:-1])
 METALS = ("Cu", "Pt", "Ag", "Au", "Ni", "Pd")
@@ -166,72 +169,21 @@ def approached(job: dict) -> list:
                             job["name"])
 
 
-class Learned:
-    """The barrier, and where the saddle is, from the trusted steps so far."""
-
-    def __init__(self, known: list) -> None:
-        x, dE = np.array([k["x"] for k in known]), [k["dE"] for k in known]
-        self.barrier = BarrierModel().fit(x, dE, [k["Ea"] for k in known])
-        self.place = [BarrierModel().fit(x, dE, [k["place"][i] for k in known]) for i in (0, 1)]
-
-    def places(self, steps: list) -> list:
-        x, dE = np.array([s["x"] for s in steps]), [s["dE"] for s in steps]
-        return list(zip(*(m.predict(x, dE)[0].tolist() for m in self.place)))
-
-    def barriers(self, steps: list) -> tuple:
-        return self.barrier.predict(np.array([s["x"] for s in steps]), [s["dE"] for s in steps])
-
-
-def chosen(model: Learned, left: list, count: int) -> list:
-    """Half where the model knows least, half where it expects the lowest barriers."""
-    value, sd = model.barriers(left)
-    unsure = list(np.argsort(-sd)[: count // 2])
-    low = [i for i in np.argsort(value) if i not in unsure][: count - len(unsure)]
-    return sorted(int(i) for i in unsure + low)
-
-
-def learn(bundle: Bundle, store: TransitionStore, steps: list, run, quick: bool) -> dict:
+def learn(store: TransitionStore, steps: list, run, quick: bool) -> dict:
     """The rounds.  A fixed part of the steps is held out and never learned from."""
     order = np.random.default_rng(0).permutation(len(steps))
     n_held = max(2, len(steps) // 5)
-    held, left = [steps[i] for i in order[:n_held]], [steps[i] for i in order[n_held:]]
-    first = max(4, len(left) // 4)
-    known, log, failures = [], [], Counter()
-
-    def assimilate(some, places):
-        good = 0
-        for step, (record, structures) in zip(some, run(computed, list(zip(some, places)))):
-            store.add(record, structures)
-            good += record["trusted"]
-            failures[record["failure"]] += not record["trusted"]
-            if record["trusted"]:
-                known.append({**step, "Ea": record["Ea_fwd_eV"], "place": saddle_place(
-                    structures["initial"], structures["saddle"], structures["final"])})
-        return good
-
+    held, rest = [steps[i] for i in order[:n_held]], [steps[i] for i in order[n_held:]]
     cold = list(run(computed, [(s, None) for s in held]))
-    sound = [i for i, (r, _) in enumerate(cold) if r["trusted"]]
-    truth = np.array([cold[i][0]["Ea_fwd_eV"] for i in sound])
-    now, left = left[:first], left[first:]
-    places = [None] * len(now)
-    for number in range(4 if not quick else 2):
-        good = assimilate(now, places)
-        model = Learned(known)
-        value, sd = model.barriers([held[i] for i in sound])
-        seen = error_measures(truth, value, sd)
-        log.append(dict(round=number, computed=len(now), trusted=good, known=len(known),
-                        held_out_mae_eV=seen["mae"], within_2sd=seen["within_2sd"]))
-        if not left:
-            break
-        rounds_left = (3 if not quick else 1) - number
-        pick = chosen(model, left, int(np.ceil(len(left) / max(1, rounds_left))))
-        now = [left[i] for i in pick]
-        left = [s for i, s in enumerate(left) if i not in set(pick)]
-        places = model.places(now)
-    mean = float(np.abs(truth - np.mean([k["Ea"] for k in known])).mean())
-    return dict(log=log, known=known, held=held, cold=cold, sound=sound, model=model,
-                failures={str(k): v for k, v in failures.items() if v}, mean_mae=mean,
-                predicted=model.barriers([held[i] for i in sound]), truth=truth)
+    sound = [{**s, "Ea": r["Ea_fwd_eV"]} for s, (r, _) in zip(held, cold) if r["trusted"]]
+    learned = learn_transitions(
+        rest, computed, store, first=max(4, len(rest) // 4), rounds=2 if quick else 4, held=sound,
+        choose=partial(choose_steps, deviations=0.0), run=run)
+    truth = np.array([s["Ea"] for s in sound])
+    mean = float(np.abs(truth - np.mean([k["Ea"] for k in learned.known])).mean())
+    return dict(log=learned.rounds, known=learned.known, held=held, cold=cold, model=learned.model,
+                failures=learned.failures, mean_mae=mean,
+                predicted=learned.model.barriers(sound), truth=truth)
 
 
 def compare_starts(found: dict, run) -> list:
@@ -304,7 +256,7 @@ def main(argv: list | None = None) -> int:
         for pair in run(approached, approaches):
             for record, structures in pair:
                 store.add(record, structures)
-        found = learn(bundle, store, steps, run, args.quick)
+        found = learn(store, steps, run, args.quick)
         starts = compare_starts(found, run)
     for step, (record, structures) in zip(found["held"], found["cold"]):
         store.add(record, structures)

@@ -962,7 +962,7 @@ potentials and EMT only.
 | `atoms`: minima, saddles, bands, modes, `match_structures`, `load_umlip`, `refine_barrier_with_calculator` | `atoms.force_bias_walk`, `atoms.collect_rearrangements` |
 | `surfaces` | `networks.explore_network`, `explore_gas_network` and `refine_network_bands`: no network has been computed to its end with a machine-learned potential yet |
 | `networks`: generating, drawing and building the states | `networks.decomposition_network` |
-| `export.msdep_handoff` | `export.TransitionStore`, `measure_transition`, `measure_approach`, `write_event_catalog`; `studio` |
+| `export.msdep_handoff` | `networks.TransitionStore`, `measure_transition`, `measure_approach`, `measure_network`, `learn_transitions`; `export.write_event_catalog`; `studio` |
 
 Each imports only those above it in this list.  `docs/MODULE_MAP.md` says which
 function answers which question.
@@ -1084,7 +1084,7 @@ artifact as types (`MinimumArtifact`, `SaddleArtifact`, `PathArtifact`,
 `generate_slabs`, `bidentate_candidates`, `coverage_candidates`, `coordination_numbers`,
 `relax_candidates`, `scan_slab_size` with `smallest_converged`,
 `diffusion_moves` (the distinct hops and exchanges), `approach_profile` (is there a barrier on the
-straight way in; `export.measure_approach` searches for the saddle where there is),
+straight way in; `networks.measure_approach` searches for the saddle where there is),
 `find_ligands`, `evaluate_precursor_blocking`, `steric_fit`, `sterics`
 ([4.9](#49-how-much-room-a-molecule-takes-srxnkitsurfacessterics)), `site_spacing`, and pictures.
 

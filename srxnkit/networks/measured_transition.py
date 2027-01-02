@@ -1,7 +1,7 @@
 """One transition computed and turned into a record of a store.
 
 :func:`measure_transition` relaxes both ends, finds the saddle, and returns what
-:class:`~srxnkit.export.transition_store.TransitionStore` keeps, also when the search fails.
+:class:`~srxnkit.networks.transition_store.TransitionStore` keeps, also when the search fails.
 :func:`measure_approach` does it for a species that comes to the surface or leaves it, and
 :func:`measure_network` for the steps of a network that has been computed.
 """
@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -19,14 +20,16 @@ from ..atoms import (
     minimum_energy_path,
     relax_to_minimum,
 )
+from ..atoms.path_record import failure_of, path_fields
+from ..atoms.verify import CM1_PER_MEV
 from ..graphs.bonds import molecule_bonds, ordered_pairs
+from ..graphs.degeneracy import path_degeneracy
 from ..numerics import minimum_image
 from ..paths import NEBSettings
 from ..saddles import EigenvectorFollowingSettings, FollowingSettings
 from ..surfaces import approach_profile
 from ..surrogate.saddle_following import SurrogateFollowingSettings
-from .msdep_handoff import CM1_PER_MEV, path_degeneracy, path_fields
-from .transition_store import failure_of, state_name
+from .transition_store import state_name
 
 if TYPE_CHECKING:
     from ase import Atoms
@@ -68,6 +71,8 @@ def measure_transition(initial: Atoms, final: Atoms, calculator: Calculator, nam
     structure near the saddle from the relaxed ends and the reaction energy; the search begins
     there, and falls back to the band when that saddle is not one between the two ends.
     ``identity`` -- when a descent has reached an end (:func:`~srxnkit.atoms.verify.same_minimum`).
+    ``relax`` -- how the ends are relaxed; the descents go down to the same force.  A molecule that lies
+    loosely beside the step is 0.3 A off its minimum at 0.01 eV/A: there ``fmax`` has to be lower.
     ``force_calls`` counts the search, both tries of it, and not the relaxation of the ends, which is the same
     in every way.
     """
@@ -81,22 +86,24 @@ def measure_transition(initial: Atoms, final: Atoms, calculator: Calculator, nam
     if failure is not None:
         return (_named({**record, "trusted": False, "failure": failure, "force_calls": 0},
                        *ends, name), dict(initial=ends[0], final=ends[1]))
-    record, saddle = _searched(runs, calculator, record, guess, identity, band)
+    record, saddle = _searched(runs, calculator, record, guess, identity, band, relax.fmax)
     return (_named(record, *ends, name), dict(initial=ends[0], saddle=saddle, final=ends[1]))
 
 
 def _searched(runs: list, calculator: Calculator, record: dict, guess: Callable | None,
-              identity: str, band: NEBSettings,
+              identity: str, band: NEBSettings, fmax: float,
               search: Mapping = FROM_GUESS) -> tuple[dict, Atoms]:
-    """``record`` with what a search between two relaxed ends found, and its saddle."""
+    """``record`` with what a search between two ends relaxed to ``fmax`` found, and its saddle."""
     ends = [run["atoms"] for run in runs]
+    # a descent that stops sooner than the ends did is beside them along a soft mode
+    descent = replace(QUICK_DESCENT, fmax=min(QUICK_DESCENT.fmax, fmax))
     calls, path = 0, None
     if guess is not None:
         try:
             path = find_saddle(
                 guess(*ends, record["dE_eV"]), calculator, **search,
                 initial=ends[0], final=ends[1], identity=identity,
-                descent_settings=QUICK_DESCENT, stop_below_ends=True)
+                descent_settings=descent, stop_below_ends=True)
             calls = len(ends) + _search_calls(path)
         except (RuntimeError, ValueError):             # a guess that is of no use
             path = None
@@ -104,7 +111,7 @@ def _searched(runs: list, calculator: Calculator, record: dict, guess: Callable 
             path, record["fell_back"] = None, True
     if path is None:
         path = minimum_energy_path(*ends, calculator, settings=band, refine="surrogate",
-                                   identity=identity, descent_settings=QUICK_DESCENT)
+                                   identity=identity, descent_settings=descent)
         calls += _search_calls(path)
     found = path_fields(path, *runs)
     failure = failure_of(path)
@@ -211,7 +218,8 @@ def measure_approach(adsorbed: Atoms, adsorbate: Iterable[int], bare: Atoms,
                    v for run in runs[1:] for v in _modes(run)]))
     sound = all(map(_at_a_minimum, runs))
     if whole and sound and not profile.barrierless:
-        return _approach_over_a_saddle(far, bound, profile, calculator, name, band)
+        return _approach_over_a_saddle(far, bound, profile, calculator, name, band,
+                                       relax.fmax)
     good = bool(whole and sound and profile.barrierless and profile.adsorption_eV < 0)
     failure = None if good else "other_step" if not whole else "step_limit"
     waves = {"bound": _waves(bound), "away": _waves(far)}
@@ -237,7 +245,7 @@ def measure_approach(adsorbed: Atoms, adsorbate: Iterable[int], bare: Atoms,
 
 def _approach_over_a_saddle(far: dict, bound: Mapping, profile: ApproachProfile,
                             calculator: Calculator, name: Mapping,
-                            band: NEBSettings) -> list[tuple[dict, dict]]:
+                            band: NEBSettings, fmax: float) -> list[tuple[dict, dict]]:
     """Both records of an approach whose straight way rises, from one search."""
     ends = [far["atoms"], bound["atoms"]]
     record = dict(barrierless=False, rise_eV=profile.rise_eV, E_elec_is_eV=far["energy_eV"],
@@ -245,7 +253,7 @@ def _approach_over_a_saddle(far: dict, bound: Mapping, profile: ApproachProfile,
                   started_from="guess", fell_back=False)
     # where a free molecule comes to rest on the flat side is chance: its bonds say what it is
     record, saddle = _searched([far, bound], calculator, record,
-                               lambda *_: profile.highest.copy(), "bond_graph", band, FROM_TOP)
+                               lambda *_: profile.highest.copy(), "bond_graph", band, fmax, FROM_TOP)
     record["force_calls"] += len(profile.energies_eV)
     back = dict(record, dE_eV=-record["dE_eV"])
     for one, other in (("E_elec_is_eV", "E_elec_fs_eV"), ("Ea_fwd_eV", "Ea_rev_eV"),

@@ -22,6 +22,8 @@
                 their intermediates; and :func:`barrier_between`, one band that
                 hands over to it when the band is not one elementary step;
                 connection_database holds what such a search knows
+    path_record  :func:`path_fields`, a path search in plain numbers, and :func:`failure_of`,
+                why one is not trusted
     artifact_types  the dictionaries the searches return, key by key, as types
     vibrations  the Hessian of a structure by finite displacement, and its
                 modes
@@ -60,6 +62,7 @@ if TYPE_CHECKING:
         gas_phase,
         mlip,
         objective,
+        path_record,
         search,
         structure_match,
         surrogate_path,
@@ -85,6 +88,7 @@ if TYPE_CHECKING:
         spin_coverage,
     )
     from .objective import AtomsObjective, resolve_active, rigid_kind, unwrap_to
+    from .path_record import failure_of, path_fields
     from .path_settings import (
         QUICK_DESCENT,
         ConnectedPathSettings,
@@ -119,6 +123,7 @@ __getattr__, __dir__ = on_demand(__name__, {
     "mlip": ("MLIPHandle", "load_umlip", "refine_barrier_with_calculator",
              "spin_coverage"),
     "objective": ("AtomsObjective", "resolve_active", "rigid_kind", "unwrap_to"),
+    "path_record": ("failure_of", "path_fields"),
     "path_settings": ("QUICK_DESCENT", "ConnectedPathSettings", "MinimumPathSettings",
                       "SaddleSearchSettings"),
     "search": ("SADDLE_METHODS", "find_saddle", "minimum_energy_path",
@@ -158,6 +163,7 @@ __all__ = [
     "connected_path",
     "descend_and_match",
     "endpoints",
+    "failure_of",
     "find_saddle",
     "force_bias_walk",
     "gas_phase",
@@ -169,6 +175,8 @@ __all__ = [
     "mlip",
     "modes_from_calculator",
     "objective",
+    "path_fields",
+    "path_record",
     "refine_barrier_with_calculator",
     "relax_to_minimum",
     "relaxed_molecule",
