@@ -1131,7 +1131,8 @@ back.
 A saddle that misses an end may still be of the step asked for.  `path["saddle"]["step_of_ends"]`
 is `"yes"` when the bonds that break and form across it are those of the two ends, and each side
 of `path["descent"]` has a `relation` to the end it is `related_to`: `"symmetric"`, the same
-state moved by a symmetry of the held atoms, which moves the other end along; `"same_sites"`, on other sites of the same kind;
+state moved by a symmetry of the held atoms, which moves the other end along; `"turned"`, the same but for a
+methyl or a hydroxyl that has turned; `"same_sites"`, on other sites of the same kind;
 `"same_bonds"`, held by the surface in another way, so that a minimum lies between; `"detached"`, with a molecule off
 the surface that the end holds, a shallow well.  Then
 `connected_path` joins the rest.  A step in which only bonds to the surface change, a hop or an

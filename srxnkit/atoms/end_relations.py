@@ -13,6 +13,9 @@ these apart, without a force call:
     a symmetry operation of the held atoms, with like atoms exchanged, lays the end on it,
     and the same operation lays the other end on the other side.  Two hops from one site to
     like sites near and far have each end alike by some operation, and are two steps.
+``"turned"``
+    the end with a methyl or a hydroxyl turned: the same bonds in the molecules, and no atom
+    has moved but those at the ends of them, whether or not one touches the substrate.
 ``"same_sites"``
     the same bonds, those to the substrate included, on other atoms of the substrate.
 ``"same_bonds"``
@@ -41,7 +44,12 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from ..graphs.bonds import bond_graph_mapping, connected_pieces, molecule_bonds
+from ..graphs.bonds import (
+    bond_graph_mapping,
+    bonded_neighbors,
+    connected_pieces,
+    molecule_bonds,
+)
 from ..numerics import minimum_image
 from ..symmetry import SymmetryOperation, crystal_operations, layer_operations
 from .endpoints import molecule_atoms
@@ -54,8 +62,8 @@ if TYPE_CHECKING:
 __all__ = ["RELATIONS", "end_relations", "held_operations", "same_step"]
 
 #: from the closest to the farthest
-RELATIONS = ("same", "symmetric", "same_sites", "same_bonds", "detached", "different",
-             "undecided")
+RELATIONS = ("same", "symmetric", "turned", "same_sites", "same_bonds", "detached",
+             "different", "undecided")
 #: a pair nearer than the first times its length by :func:`~srxnkit.graphs.bonds.bond_lengths`
 #: is bonded, one farther than the second is not.  In the minima of seven steps on Cu, Pt,
 #: Ru, Si, silica and alumina clusters the longest bond was at 1.2 (Si-Si) and the nearest
@@ -185,9 +193,29 @@ def _laid_together(ends, sides, operations, movable, tolerance_A) -> set | None:
     return best
 
 
-def _by_bonds(end, side, movable) -> str:
+def _turned(end, side, movable, tolerance_A) -> bool:
+    """Whether only atoms with one bond lie elsewhere, each on the atom it was on, which has
+    more bonds."""
+    at_ends = []
+    for scale in (BONDED, APART):
+        a, b = _Bonds(end, movable, scale), _Bonds(side, movable, scale)
+        if not _alike(a.graph(False), b.graph(False)):
+            return False
+        for bonds in (a, b):
+            near = bonded_neighbors(bonds.movable, bonds.inside)
+            at_ends.append({(i, j) for i, some in near.items() if len(some) == 1
+                            for j in some if len(near[j]) > 1})
+    ends = {i for i, _ in set.intersection(*at_ends)}
+    apart = minimum_image(side.positions - end.positions, end.cell[:], end.pbc)
+    return bool(ends) and all(np.linalg.norm(apart[i]) <= tolerance_A
+                              for i in range(len(end)) if i not in ends)
+
+
+def _by_bonds(end, side, movable, tolerance_A) -> str:
     if not movable:
         return "undecided"
+    if _turned(end, side, movable, tolerance_A):
+        return "turned"
     found = set()
     for scale in (BONDED, APART):
         a, b = _Bonds(end, movable, scale), _Bonds(side, movable, scale)
@@ -249,7 +277,7 @@ def end_relations(ends: Mapping[str, Atoms], sides: Mapping[str, Atoms],
             return "same"
         if side in symmetric:
             return "symmetric"
-        return _by_bonds(ends[end], sides[side], movable)
+        return _by_bonds(ends[end], sides[side], movable, tolerance_A)
 
     out = {}
     for side in names:

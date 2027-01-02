@@ -145,6 +145,8 @@ def no_flat_direction(energies_meV: ArrayLike, expected_zero: int,
 #: what a side that is not the end it was meant for is to it, in words
 _MISSED = {
     "symmetric": "the {end} state moved by a symmetry of the held atoms",
+    "turned": "the {end} state with a group turned, such as a methyl: only atoms at the ends "
+              "of its molecules lie elsewhere",
     "same_sites": "the {end} state on other, like sites: the ends lie one more move apart",
     "same_bonds": "bound to the substrate in another way than the {end} state: a minimum "
                   "lies between them, and the path has more than one step",

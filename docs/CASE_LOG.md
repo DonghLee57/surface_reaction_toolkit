@@ -1207,3 +1207,13 @@ for all of the 4 wrong ones.
   of their own for what can be trusted.
 - **Left as it is**: a band cut short is not trusted though its saddle was refined and verified and has
   the right barrier.
+
+## C50: a methyl turned, and was taken for an intermediate
+
+| No. | Where | What went wrong | Cause | What was done | Held by | State |
+|---|---|---|---|---|---|---|
+| F175 | `end_relations`, CH4 on Ni(211), 7net-nano, three of three searches | the verdict said that a minimum lies between the side and the end, bound in another way; C and H were on the same Ni atoms, within 0.2 A, and the energies 1 meV apart | found: an H of the methyl had turned from one Ni to the next, 1.8 A away, and that contact counts as a bond to the substrate | `"turned"`, where only atoms at the ends of the molecules lie elsewhere | `test_a_methyl_that_turned_is_told_from_a_fragment_that_moved` | fixed |
+
+- **Still not trusted.** The barrier from the other end is that of the step asked for. How high the turn itself is was
+  not computed, and three runs of one step are no ground for a rule of trust.
+- **`identity="bond_graph"` does not help here**: it compares the bonds to the substrate too, and the contact is one.
