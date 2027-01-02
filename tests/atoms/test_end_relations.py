@@ -73,6 +73,17 @@ def test_sites_of_another_kind_are_told_from_like_ones(places, relation):
     assert found["sides"]["minus"] == dict(relation=relation, to="final")
 
 
+def test_a_molecule_that_left_is_no_bound_intermediate():
+    """H2 above the slab against H2 that stands on two Cu, and the other way round."""
+    bound = _on_slab(("bridge", (1, 1), 1.5), ("bridge", (1, 1), 2.25))
+    between = _on_slab(("ontop", (1, 1), 2.1), ("ontop", (1, 1), 2.85))     # held by one length only
+    for end, side, relation in ((bound, _gas(), "detached"), (_gas(), bound, "same_bonds"),
+                                (bound, between, "same_bonds")):
+        found = _related(_on_slab(*APART_H), _on_slab(*APART_H), initial=end, other=side)
+        assert found["step"] == "yes"
+        assert found["sides"]["plus"] == dict(relation=relation, to="initial")
+
+
 def test_other_reactions_and_none_at_all():
     final, hopped = _on_slab(*APART_H), _on_slab(("fcc", (0, 0), 0.9), ("hcp", (1, 1), 0.9))
     assert _related(final, _gas(0.76))["step"] == "no"

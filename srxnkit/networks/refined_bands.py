@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from ..atoms.path_record import calls_by_part, counted_calls, judged
+from ..atoms.path_record import calls_by_part, counted_calls, judged, sides_of
 from ..graphs.bonds import molecule_bonds
 from ..graphs.elements import is_metal
 from ..numerics import calculator_workers, parallel_map
@@ -141,7 +141,8 @@ def _computed(calculator, fast, options, tag, band) -> dict:
     record = {k: band[k] for k in ("edge", "family", "label", "paths", "gas_exchanged",
                                    "molecules_in", "molecules_out", "adsorbate_atoms") if k in band}
     spent, parts = got["comparison"]["force_calls"], calls_by_part(got)
-    record.update(judged(got), **counted_calls(spent["initial"] + spent["final"], **parts))
+    record.update(judged(got), **sides_of(got),
+                  **counted_calls(spent["initial"] + spent["final"], **parts))
     if changed:
         record.update(trusted=False, failure="other_step", failed_checks=sorted(
             {*record["failed_checks"], "network.refined_ends"}))

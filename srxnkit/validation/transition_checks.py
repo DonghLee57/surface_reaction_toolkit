@@ -148,6 +148,8 @@ _MISSED = {
     "same_sites": "the {end} state on other, like sites: the ends lie one more move apart",
     "same_bonds": "bound to the substrate in another way than the {end} state: a minimum "
                   "lies between them, and the path has more than one step",
+    "detached": "the molecules of the {end} state with one that has left the substrate: a "
+                "shallow well, and its adsorption is a step of its own",
     "undecided": "not to be told from the {end} state by its bonds"}
 
 

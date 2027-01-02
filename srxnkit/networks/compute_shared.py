@@ -17,7 +17,13 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from ..atoms import relax_to_minimum, spin_coverage
-from ..atoms.path_record import counted_calls, ends_alike, failed_checks, judged
+from ..atoms.path_record import (
+    counted_calls,
+    ends_alike,
+    failed_checks,
+    judged,
+    sides_of,
+)
 from ..numerics import calculator_parallel_safe, calculator_workers, parallel_map
 from ..validation.verdicts import GuardReport, Severity, Verdict
 from .artifact_types import BandsArtifact, NetworkArtifact
@@ -228,7 +234,7 @@ def _computed_band(states, ends, calculator, band, rate, tag, name, e, move) -> 
                   barrier_eV=barrier,
                   reaction_energy_eV=two.final_energy_eV - two.initial_energy_eV,
                   elementary=step["elementary"], converged=step["converged"],
-                  **said, **counted_calls(**parts),
+                  **said, **counted_calls(**parts), **sides_of(step["path"]),
                   paths=e.paths, initial=two.initial.copy(), saddle=step["ts_atoms"].copy(),
                   final=two.final.copy(),
                   images=[a.copy() for a in (step["chain"]["atoms"] if step["connected"]

@@ -460,7 +460,9 @@ result["guards"].trusted
 Each band says `trusted`, and where it is not, `failure`: one of `atoms.path_record.FAILURES`, such
 as `disconnected_descent`, with the names of the checks that failed in `failed_checks`.
 `force_calls` are those of the search and its verification.  A step computed alone with
-`networks.measure_transition` has the same fields.
+`networks.measure_transition` has the same fields.  `saddle_sides` says where the saddle of a band
+leads, trusted or not: the `mode`, and for both descents the structure, the `relation` to the end
+it is `related_to` and `energy_over_end_eV`.  A refused step can be judged from it without a force call.
 
 A state or a band whose calculation raises does not stop the others: it is left out,
 its record has the `error`, and the verdict `network.computed` fails.  Only an error of the
@@ -1130,7 +1132,8 @@ A saddle that misses an end may still be of the step asked for.  `path["saddle"]
 is `"yes"` when the bonds that break and form across it are those of the two ends, and each side
 of `path["descent"]` has a `relation` to the end it is `related_to`: `"symmetric"`, the same
 state moved by a symmetry of the held atoms, which moves the other end along; `"same_sites"`, on other sites of the same kind;
-`"same_bonds"`, held by the surface in another way, so that a minimum lies between.  Then
+`"same_bonds"`, held by the surface in another way, so that a minimum lies between; `"detached"`, with a molecule off
+the surface that the end holds, a shallow well.  Then
 `connected_path` joins the rest.  A step in which only bonds to the surface change, a hop or an
 adsorption, is `"yes"` when the ends or their images under one symmetry operation were reached,
 and otherwise `"no_change"`: the bonds among the molecules say nothing of it.
